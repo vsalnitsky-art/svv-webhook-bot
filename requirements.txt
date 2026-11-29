@@ -6,7 +6,8 @@ flask>=3.0.0
 gunicorn>=21.0.0
 
 # Database
-sqlalchemy>=2.0.0
+# ⚠️ <2.2: 2.1 змінив драйвер postgresql:// на psycopg v3 (URL нормалізує config)
+sqlalchemy>=2.0.0,<2.2
 psycopg2-binary>=2.9.0
 
 # Scheduling
