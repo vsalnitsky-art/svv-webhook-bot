@@ -134,8 +134,8 @@ body.vsv-bot-body .tr-keys{background:#101215;border-color:#30343d;color:#dfe3e9
 body.vsv-bot-body .count-badge{background:#20242b;border:1px solid #343a44}
 body.vsv-bot-body .page-header{background:#15181d;border:1px solid #2e333c;border-radius:10px}
 
-body.vsv-bot-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-body.vsv-bot-body select,
+body.vsv-bot-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(table input),
+body.vsv-bot-body select:not(table select),
 body.vsv-bot-body textarea,
 body.vsv-bot-body .form-control{
   background:#101215!important;border:1px solid #363c46!important;border-radius:6px!important;color:#eef0f4!important;min-height:34px
@@ -234,13 +234,13 @@ body.vsv-bot-body .notification{background:#20242b;border:1px solid #4a515d;colo
 
 /* 25.11: єдине вирівнювання числових і текстових даних у таблицях бота */
 body.vsv-bot-body table{font-variant-numeric:tabular-nums lining-nums}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) th,
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td{vertical-align:middle}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) th,
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td{vertical-align:middle}
 body.vsv-bot-body :is(th,td):is(.r,.num,.number,.numeric,.text-right){text-align:right!important;font-variant-numeric:tabular-nums lining-nums}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td{line-height:1.3}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td>span{vertical-align:middle}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td.sym,
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td.symbol{text-align:left}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td{line-height:1.3}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td>span{vertical-align:middle}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td.sym,
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td.symbol{text-align:left}
 
 
 /* ========================================================================== 
@@ -333,18 +333,18 @@ body.vsv-bot-body :is(.badge,.count-badge,.db-chip,.sm-status-badge){border-colo
 body.vsv-bot-body :is(.alert,.notification){background:var(--vsv-panel-2);border-color:#454e5a;color:var(--vsv-text)}
 
 /* Compact, opaque table headers and aligned cells across all server tables. */
-body.vsv-bot-body table{font-family:'Inter',sans-serif;font-size:12px;font-variant-numeric:tabular-nums lining-nums}
-body.vsv-bot-body thead{background:#232830}
-body.vsv-bot-body th{
+body.vsv-bot-body table:not(.tm-table):not(.poc-tbl){font-family:'Inter',sans-serif;font-size:12px;font-variant-numeric:tabular-nums lining-nums}
+body.vsv-bot-body table:not(.tm-table):not(.poc-tbl) thead{background:#232830}
+body.vsv-bot-body th:not(:is(.tm-table,.poc-tbl) th){
   padding:8px 10px!important;background:#232830!important;color:#e5e9ef!important;border-color:#3a424d!important;
   font:600 11px/1.3 'Inter',sans-serif!important;letter-spacing:.025em;vertical-align:middle
 }
-body.vsv-bot-body td{padding:7px 10px;border-color:#292f37!important;line-height:1.35;vertical-align:middle}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl){border-collapse:separate;border-spacing:0}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) td{background:#0f1216;color:#dce1e8}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) tbody tr:nth-child(even) td{background:#15191f}
-body.vsv-bot-body :is(.data-table,.tm-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table,.poc-tbl) tbody tr:hover td{background:#20252d}
-body.vsv-bot-body :is(td,th):is(.num,.number,.numeric,.r,.size,.rows,.text-right){text-align:right!important;font-family:'IBM Plex Mono',monospace}
+body.vsv-bot-body td:not(:is(.tm-table,.poc-tbl) td){padding:7px 10px;border-color:#292f37!important;line-height:1.35;vertical-align:middle}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table){border-collapse:separate;border-spacing:0}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) td{background:#0f1216;color:#dce1e8}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) tbody tr:nth-child(even) td{background:#15191f}
+body.vsv-bot-body :is(.data-table,.tk-table,.pp-tbl,.em-table,.sv-table,.funding-table,.results-table,.db-table,.ob-table,.trades-table,.sleepers-table) tbody tr:hover td{background:#20252d}
+body.vsv-bot-body :is(td,th):not(:is(.tm-table,.poc-tbl) *):is(.num,.number,.numeric,.r,.size,.rows,.text-right){text-align:right!important;font-family:'IBM Plex Mono',monospace}
 body.vsv-bot-body :is(.table-scroll,.tbl-wrap,.tk-scroll){border-color:var(--vsv-border);border-radius:7px}
 
 /* Smart Money WATCHLIST — same proportions and density as InfoSite. */
@@ -443,3 +443,47 @@ body.vsv-auth-body th{background:#232830!important}
   body.vsv-bot-body .stat-icon .vsv-icon{animation:none!important}
   body.vsv-bot-body :is(button,.btn,.nav-link,.tab-btn,.refresh-btn,.cleanup-btn,.actbtn){transition:none}
 }
+
+/* 🧾 Власні таблиці бота (.tm-table / .poc-tbl: угоди real + paper, черги, МММ,
+   Пружини, лог) мають СВОЮ щільну розкладку, тонування рядків (📌/EXT/paper) і
+   кольори походження Manual SL/TP. Глобальні правила теми їх НЕ перекривають. */
+
+/* ═══ 29.11 ЩІЛЬНІСТЬ ЯК НА ІНФОСАЙТІ (вимога: «бот дуже розтягнутий у
+   рядках») ═══ Мірки взято з infosite/css/style.css: дані — 10-11px mono,
+   заголовки таблиць 9px uppercase, контроли 26-30px, відступи 5-8px.
+   Блок стоїть ОСТАННІМ і перекриває ранні правила теми з тією ж
+   специфічністю. Таблиці угод (.tm-table/.poc-tbl) мають власні компактні
+   стилі сторінки й тут не чіпаються. */
+body.vsv-bot-body{font-size:13px;line-height:1.38}
+body.vsv-bot-body .container.vsv-container{padding:8px 12px 20px}
+body.vsv-bot-body :is(.page-header,.sm-header,.ma-header,.ctr-header,.db-header,.page-h){min-height:0;padding:8px 12px;margin-bottom:8px}
+body.vsv-bot-body :is(.page-header,.sm-header,.ma-header,.ctr-header,.db-header,.page-h) h1{font-size:17px;line-height:1.2}
+body.vsv-bot-body .section-header{min-height:0;padding:7px 12px}
+body.vsv-bot-body :is(.section-header,.panel-header,.panel-heading) :is(h2,h3,h4),body.vsv-bot-body .section-header h2{font-size:12.5px;line-height:1.3}
+body.vsv-bot-body :is(.btn,.refresh-btn,.cleanup-btn,.actbtn,.tk-btn,button:not([class])){min-height:28px;padding:4px 10px;font:600 11px/1.25 'Inter',sans-serif}
+body.vsv-bot-body :is(.tab-btn,.tabs button,.seg .btn){min-height:27px;padding:0 10px;font-size:11px}
+body.vsv-bot-body input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(table input),
+body.vsv-bot-body select:not(table select){min-height:28px;padding-top:2px;padding-bottom:2px}
+body.vsv-bot-body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),select,textarea,.inp,.form-control){font-size:12px}
+body.vsv-bot-body .status-badge{min-height:24px;padding:0 8px}
+body.vsv-bot-body .stats-grid{gap:8px}
+body.vsv-bot-body .stat-card{padding:9px 12px;gap:10px}
+body.vsv-bot-body .stat-icon{width:32px;height:32px;font-size:16px}
+body.vsv-bot-body .stat-value{font-size:18px}
+body.vsv-bot-body .stat-label{font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+body.vsv-bot-body table:not(.tm-table):not(.poc-tbl){font-size:11px}
+body.vsv-bot-body th:not(:is(.tm-table,.poc-tbl) th){padding:6px 8px!important;font:600 9.5px/1.25 'Inter',sans-serif!important;letter-spacing:.045em;text-transform:uppercase}
+body.vsv-bot-body td:not(:is(.tm-table,.poc-tbl) td){padding:5px 8px;line-height:1.3;font-size:11px}
+body.vsv-bot-body :is(.data-table,.pp-tbl,.funding-table,.em-table,.sv-table,.tk-table) td{padding:5px 8px;font-size:11px}
+body.vsv-bot-body :is(.data-table,.pp-tbl,.funding-table,.em-table,.sv-table,.tk-table) th{padding:6px 8px}
+body.vsv-bot-body .sm-wl-header,body.vsv-bot-body .sm-chart-header{min-height:40px;padding:6px 10px}
+body.vsv-bot-body .sm-add-form{padding:7px 8px 6px}
+body.vsv-bot-body .sm-add-form input,body.vsv-bot-body .sm-add-form button{height:30px;min-height:30px}
+body.vsv-bot-body .sm-wl-item{min-height:38px;padding:3px 7px 3px 10px}
+body.vsv-bot-body .sm-chart-title{font-size:14px}
+body.vsv-bot-body .db-panel{padding:12px}
+body.vsv-bot-body .db-action-card{padding:10px}
+body.vsv-bot-body .vsv-terminal-intro{padding:10px 14px}
+body.vsv-bot-body .vsv-terminal-intro h2{font-size:18px}
+body.vsv-bot-body .vsv-bot-terminal{padding-top:8px;gap:8px}
+body.vsv-bot-body .empty-state{padding:12px}

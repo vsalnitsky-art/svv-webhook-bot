@@ -268,8 +268,7 @@
   function request(path, options) {
     options = options || {};
     var headers = { Accept: "application/json" };
-    var token = "";
-    try { token = localStorage.getItem("vsv_info_token") || ""; } catch (e) {}
+    var token = authToken();
     if (token) headers["X-Info-Token"] = token;
     if (CFG.INFO_API_KEY) headers["X-API-Key"] = CFG.INFO_API_KEY;
     if (options.body) headers["Content-Type"] = "application/json";
@@ -282,8 +281,46 @@
       return r.json();
     });
   }
+  // 🔗 Мова сайту → профіль (з нього бот бере мову особистих повідомлень у
+  // Telegram). Вибір, який не дійшов до сервера (ще не увійшли / збій),
+  // памʼятаємо як PENDING і доносимо при першому ж авторизованому запиті.
+  var PENDING_KEY = "vsv-info-language-pending";
+  function authToken() {
+    var t = "";
+    try { t = localStorage.getItem("vsv_info_token") || ""; } catch (e) {}
+    if (!t) {  // токен ще в адресі після входу (app.js ще не встиг його забрати)
+      var m = String(location.hash || "").match(/[#&]it=([^&]+)/);
+      if (m) { try { t = decodeURIComponent(m[1]); } catch (e) { t = ""; } }
+    }
+    return t;
+  }
+  function pendingGet() { try { return localStorage.getItem(PENDING_KEY) === "1"; } catch (e) { return false; } }
+  function pendingSet(on) { try { on ? localStorage.setItem(PENDING_KEY, "1") : localStorage.removeItem(PENDING_KEY); } catch (e) {} }
   function syncPreference(code) {
-    return request("/api/me/language", { method: "POST", body: { language: code } }).catch(function () { return null; });
+    pendingSet(true);
+    if (!authToken() && CROSS) return Promise.resolve(null);
+    return request("/api/me/language", { method: "POST", body: { language: code } }).then(function (d) {
+      if (d && d.ok) pendingSet(false);
+      return d;
+    }).catch(function () { return null; });
+  }
+  // Звірка мови сайту з профілем: невідісланий вибір / порожній профіль →
+  // мову сайту в профіль; інакше збережений у профілі вибір сильніший.
+  function syncProfile(signal) {
+    return request("/api/me/language", { signal: signal }).then(function (d) {
+      if (!d || !valid(d.language)) return null;
+      var explicit = d.set !== false;
+      if (pendingGet() || !explicit) {
+        if (d.language !== current || !explicit) return syncPreference(current);
+        pendingSet(false);
+        return null;
+      }
+      if (Date.now() - selectedAt > 10000 && d.language !== current) {
+        setLanguage(d.language);
+        return loadRemoteDictionary(d.language, signal);
+      }
+      return null;
+    }).catch(function () { return null; });
   }
   function setLanguage(code, options) {
     options = options || {};
@@ -326,13 +363,7 @@
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 5000) : null;
     var signal = ctl ? ctl.signal : undefined;
     var dictPromise = loadRemoteDictionary(current, signal);
-    var prefPromise = request("/api/me/language", { signal: signal }).then(function (d) {
-      if (d && valid(d.language) && Date.now() - selectedAt > 10000 && d.language !== current) {
-        setLanguage(d.language);
-        return loadRemoteDictionary(d.language, signal);
-      }
-      return null;
-    }).catch(function () { return null; });
+    var prefPromise = syncProfile(signal);
     Promise.all([dictPromise, prefPromise]).then(function () {
       if (timer) clearTimeout(timer);
       readyResolve(window.VSV_I18N);
@@ -341,7 +372,7 @@
 
   window.VSV_I18N = {
     languages: LANGS, ready: ready, t: t, translate: translate, scan: scan,
-    setLanguage: setLanguage, getLanguage: function () { return current; },
+    setLanguage: setLanguage, syncProfile: function () { return syncProfile(); }, getLanguage: function () { return current; },
     locale: function () { return meta(current).locale; },
     addDictionary: function (code, values) {
       if (!valid(code) || !values) return;

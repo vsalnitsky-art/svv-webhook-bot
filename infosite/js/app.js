@@ -17,7 +17,11 @@
 
   var TOK_KEY = "vsv_info_token";
   function getTok() { try { return localStorage.getItem(TOK_KEY) || ""; } catch (e) { return ""; } }
-  function setTok(t) { try { t ? localStorage.setItem(TOK_KEY, t) : localStorage.removeItem(TOK_KEY); } catch (e) {} }
+  function setTok(t) {
+    try { t ? localStorage.setItem(TOK_KEY, t) : localStorage.removeItem(TOK_KEY); } catch (e) {}
+    // щойно увійшли — мова сайту йде в профіль (мова особистих повідомлень бота)
+    if (t) { try { window.VSV_I18N && window.VSV_I18N.syncProfile && window.VSV_I18N.syncProfile(); } catch (e) {} }
+  }
   (function captureToken() {
     var h = window.location.hash || "";
     var m = h.match(/[#&]it=([^&]+)/);
@@ -2873,7 +2877,7 @@
     if (!n) { host.innerHTML = bal + '<div class="pp-empty">Закритих тестових угод ' + label + " немає</div>"; return; }
     var wr = st.win_rate || 0, pf = st.profit_factor;
     host.innerHTML = ppCard("Чистий P&amp;L", ppUsd(st.total_pnl_usd), '<span class="pp-up">' + ppUsd(st.gross_profit_usd) + '</span> · <span class="pp-dn">' + ppUsd(st.gross_loss_usd) + "</span>", PP.shown ? ppCls(st.total_pnl_usd) : "", "") + bal +
-      ppCard("Відсоток успішних", wr + "%", n + ' угод · <span class="pp-up">' + (st.wins || 0) + ' W</span> · <span class="pp-dn">' + (st.losses || 0) + " L</span>" + '<div class="pp-bar"><i style="width:' + Math.max(0, Math.min(100, wr)) + '%"></i></div>', wr >= 50 ? "pp-up" : "pp-dn", "") +
+      ppCard("Відсоток успішних", wr + "%", n + ' угод · <span class="pp-up">' + (st.wins || 0) + ' W</span> · <span class="pp-dn">' + (st.losses || 0) + " L</span>" + (st.breakeven ? " · " + st.breakeven + " БЗ" : "") + '<div class="pp-bar"><i style="width:' + Math.max(0, Math.min(100, wr)) + '%"></i></div>', wr >= 50 ? "pp-up" : "pp-dn", "") +
       ppCard("Profit factor", pf == null ? (st.gross_profit_usd > 0 ? "∞" : "—") : Number(pf).toFixed(2), 'сер. <span class="pp-up">' + ppUsd(st.avg_win_usd) + '</span> / <span class="pp-dn">' + ppUsd(st.avg_loss_usd) + "</span>", pf == null ? (st.gross_profit_usd > 0 ? "pp-up" : "") : (pf >= 1 ? "pp-up" : "pp-dn"), "") +
       ppCard("Найкраща / найгірша", '<span class="' + (PP.shown ? ppCls(st.best_usd) : "") + '">' + ppUsd(st.best_usd) + "</span>", '<span class="' + ppCls(st.worst_usd) + '">' + ppUsd(st.worst_usd) + "</span> · сер. рух " + ppPct(st.avg_pnl_pct), "", "") +
       ppCard("Комісії (оцінка)", ppAmt("$" + Number(st.total_fees_usd || 0).toFixed(2)), "вхід + вихід", "", "");
@@ -3265,9 +3269,10 @@
     if (!it.on) return '<span class="mm4-chip off" title="' + esc(tip + "блок вимкнено в боті — у зведенні не бере участі") + '">' + mm4Icon(it.key) + '<span class="mm4-name">' + esc(nm) + '</span><span class="mm4-v flat">вимк</span></span>';
     if (!it.data) return '<span class="mm4-chip off" title="' + esc(tip + "даних ще немає") + '">' + mm4Icon(it.key) + '<span class="mm4-name">' + esc(nm) + '</span><span class="mm4-v flat">—</span></span>';
     var cls = it.dir === "LONG" ? "up" : it.dir === "SHORT" ? "dn" : "flat", pct = Math.max(0, Math.min(100, Number(it.pct) || 0));
-    /* Напрямок завжди домінує і стоїть ПІД підписом (праворуч): LONG — зелена
-       більша частина, SHORT — червона; ліва менша частина — протилежний бік. */
-    var split = 50 - pct / 2;
+    /* Колір = РІВНО число в чипі (29.11): «▲ LONG 42%» — 42% ширини зелені
+       праворуч, решта — нейтральна сіра. Протилежним кольором залишок НЕ
+       фарбуємо: важіль 42% не означає «58% за SHORT». */
+    var split = 100 - pct;
     tip += (it.dir === "LONG" ? "LONG" : it.dir === "SHORT" ? "SHORT" : "⚖ рівновага") + " · важіль " + (it.pct != null ? Number(it.pct).toFixed(0) + "%" : "—");
     return '<span class="mm4-chip ' + cls + '" style="--split:' + split.toFixed(1) + '%" title="' + esc(tip) + '">' + mm4Icon(it.key) + '<span class="mm4-name">' + esc(nm) + "</span>" + mm4DirTxt(it.dir, it.pct) + "</span>";
   }

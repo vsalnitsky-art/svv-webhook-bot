@@ -68,11 +68,12 @@ def test_infosite_renders_total_chips_and_agreement():
     for w in ('VSV · СИНХРОН', 'mm4-up', 'mm4-dn', 'items.map(mm4Chip)'):
         assert w in f, w
     assert 'mm4Render(d.mm4)' in APP
-    # Колір: напрямок стоїть ПІД підписом — більша частина чипа праворуч.
-    assert 'var split = 50 - pct / 2;' in APP
-    assert ('.mm4-chip.up{background:linear-gradient(90deg,#a92b3c 0%,#a92b3c var(--split),'
+    # 29.11: колір = рівно відсоток банера (64% LONG → 64% зеленого праворуч),
+    # решта — нейтральне тло (не протилежний колір, якого банер не стверджує).
+    assert 'var split = 100 - pct;' in APP
+    assert ('.mm4-chip.up{background:linear-gradient(90deg,#252a32 0%,#252a32 var(--split),'
             '#08775b var(--split),#08775b 100%)}') in CSS
-    assert ('.mm4-chip.dn{background:linear-gradient(90deg,#08775b 0%,#08775b var(--split),'
+    assert ('.mm4-chip.dn{background:linear-gradient(90deg,#252a32 0%,#252a32 var(--split),'
             '#a92b3c var(--split),#a92b3c 100%)}') in CSS
     src = open(os.path.join(_HERE, 'web', 'info_portal.py'), encoding='utf-8').read()
     assert "'mm4': mm4" in src and 'mm4_view()' in src

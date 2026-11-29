@@ -218,7 +218,7 @@ def _shell(title, active, me_email, info_url, body, script, nav=None, brand='ADM
             '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
             f'<link rel="stylesheet" href="{FONTS}">'
             f'<style>{CSS}</style>'
-            '<link rel="stylesheet" href="/static/css/vsv-theme.css?v=300"></head>'
+            '<link rel="stylesheet" href="/static/css/vsv-theme.css?v=302"></head>'
             '<body class="vsv-bot-body vsv-admin-body">'
             f'<header class="topbar"><a class="brand" href="{escape(home)}">'
             '<img src="/info/img/logo.png" alt="VSV">'
@@ -228,7 +228,7 @@ def _shell(title, active, me_email, info_url, body, script, nav=None, brand='ADM
             '<a class="btn btn-sm btn-danger" href="/logout">Вийти</a></div></header>'
             f'<main class="wrap">{body}</main>'
             f'<script>{COMMON_JS}{ADMIN_JS if admin_js else ""}{script}</script>'
-            '<script src="/static/js/vsv-theme.js?v=300"></script></body></html>')
+            '<script src="/static/js/vsv-theme.js?v=301"></script></body></html>')
 
 
 # ── 1. список користувачів ───────────────────────────────────────────────

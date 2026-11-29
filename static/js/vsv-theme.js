@@ -63,6 +63,10 @@
     if (root.querySelectorAll) Array.prototype.push.apply(nodes, root.querySelectorAll(SELECTOR));
     nodes.forEach(function (el) {
       if (el.closest('table') && !el.matches('button,.btn')) return;
+      // Власні таблиці бота (угоди real + paper, черги, VSV, Пружини, лог)
+      // перемальовуються кожні кілька секунд — емодзі в їхніх кнопках НЕ
+      // підміняємо: це не ламає ширину колонок і не навантажує сторінку.
+      if (el.closest('.tm-table,.poc-tbl')) return;
       var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
         acceptNode: function (node) {
           if (!node.nodeValue || !/[^\s]/.test(node.nodeValue)) return NodeFilter.FILTER_REJECT;

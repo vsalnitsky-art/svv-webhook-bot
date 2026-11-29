@@ -152,6 +152,13 @@ def _trade_usd(c) -> float:
         return 0.0
 
 
+def _has_usd(c) -> bool:
+    """Чи є в угоди $-результат (real `pnl_usd` / paper `net_usd`)."""
+    if c.get('pnl_usd') is not None:
+        return True
+    return (c.get('paper_result') or {}).get('net_usd') is not None
+
+
 def _trade_fees(c) -> float:
     """Комісії угоди: факт біржі (real) або оцінка paper (`paper_result`)."""
     ex = c.get('exchange') or {}
@@ -170,8 +177,12 @@ def closed_stats(trades) -> Dict:
     n = len(trades)
     pnls = [_trade_usd(c) for c in trades]
     pcts = [float(c.get('pnl_pct') or 0) for c in trades]
-    wins = sum(1 for v in pcts if v > 0)
-    losses = sum(1 for v in pcts if v < 0)
+    # W / L — з ТОГО САМОГО числа, що й $-підсумок і Profit Factor (нетто з
+    # комісіями); немає $ → рух ціни. Інакше угода «+0.02% руху, −$0.05 після
+    # комісії» рахувалась у W, а 0% — ні в W, ні в L (44 ≠ 29 + 14).
+    res = [(_trade_usd(c) if _has_usd(c) else p) for c, p in zip(trades, pcts)]
+    wins = sum(1 for v in res if v > 0)
+    losses = sum(1 for v in res if v < 0)
     win_usd = [v for v in pnls if v > 0]
     loss_usd = [v for v in pnls if v < 0]
     gp, gl = sum(win_usd), sum(loss_usd)
@@ -180,6 +191,7 @@ def closed_stats(trades) -> Dict:
         'total_closed': n,
         'wins': wins,
         'losses': losses,
+        'breakeven': n - wins - losses,
         'win_rate': round(wins / n * 100, 1) if n else 0,
         'total_pnl_usd': round(sum(pnls), 2),
         'gross_profit_usd': round(gp, 2),

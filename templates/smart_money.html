@@ -13839,6 +13839,7 @@ function renderTmStats(st, label, note, book) {
         balCard +
         card('Відсоток успішних', `${wr}%`,
              `${n} угод · <span class="bb-up">${st.wins || 0} W</span> · <span class="bb-dn">${st.losses || 0} L</span>` +
+             (st.breakeven ? ` · <span title="Беззбиток: нетто рівно 0 — ні в W, ні в L">${st.breakeven} БЗ</span>` : '') +
              (!paper && st.not_exchange ? ` · <span class="bb-warn">⏳ ${st.not_exchange}</span>` : '') +
              `<div class="bb-bar"><i style="width:${Math.max(0, Math.min(100, wr))}%"></i></div>`,
              wr >= 50 ? 'bb-up' : 'bb-dn',
@@ -20497,7 +20498,7 @@ async function loadTMState(isPoll) {
         document.getElementById('tm-shadow-open-count').textContent = `(${shadowPositions.length})`;
         
         // Inline stats
-        const sStats = `${shadowStats.total_closed || 0} закрито · ${shadowStats.wins || 0}W / ${shadowStats.losses || 0}L · ${shadowStats.win_rate || 0}% успішних · сер. ${(shadowStats.avg_pnl_pct >= 0 ? '+' : '') + (shadowStats.avg_pnl_pct || 0)}%`;
+        const sStats = `за весь час: ${shadowStats.total_closed || 0} закрито · ${shadowStats.wins || 0}W / ${shadowStats.losses || 0}L${shadowStats.breakeven ? ' / ' + shadowStats.breakeven + ' БЗ' : ''} · ${shadowStats.win_rate || 0}% успішних · сер. ${(shadowStats.avg_pnl_pct >= 0 ? '+' : '') + (shadowStats.avg_pnl_pct || 0)}%`;
         document.getElementById('tm-shadow-stats-inline').textContent = sStats;
         
         // Open shadow positions

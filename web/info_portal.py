@@ -3105,7 +3105,10 @@ def register_info_portal(app):
         u = _me()
         if u is None:
             return jsonify({'ok': False, 'error': 'auth_required'}), 401
-        current = language_from_prefs(_load_prefs(u))
+        _pr = _load_prefs(u) or {}
+        current = language_from_prefs(_pr)
+        explicit = bool(normalize_language(_pr.get('language'), default='')
+                        in SUPPORTED_LANGUAGES)
         if request.method == 'POST':
             body = request.get_json(silent=True) or {}
             code = normalize_language(body.get('language'), default='')
@@ -3113,5 +3116,9 @@ def register_info_portal(app):
                 return jsonify({'ok': False, 'error': 'unsupported_language'}), 400
             set_user_pref(u.id, 'language', code)
             current = code
-        return jsonify({'ok': True, 'language': current, 'source': 'profile',
+            explicit = True
+        # set=False → мову в профілі ще не обирали (віддано дефолт): сайт
+        # мусить надіслати свою, а не перейти на дефолтну.
+        return jsonify({'ok': True, 'language': current, 'set': explicit,
+                        'source': 'profile',
                         'supported': list(SUPPORTED_LANGUAGES)})
