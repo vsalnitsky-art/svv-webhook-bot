@@ -50,6 +50,15 @@ def test_render_gif_when_pillow_available():
     assert g is None or g[:6] in (b'GIF89a', b'GIF87a')
 
 
+def test_no_sbr_score_tag_and_seamless_wave():
+    src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
+    body = src[src.index('def render_gif('):]
+    assert 'SCORE 100%' not in body and "f'SBR" not in body
+    for u in (0.0, 17.3, 250.0):
+        assert abs(vs._wave_y(u, 480.0) - vs._wave_y(u + 480.0, 480.0)) < 1e-9
+    assert vs.WAVE_COL['LONG'] != vs.WAVE_COL['SHORT']
+
+
 def _engine():
     sb = _load('_t_sbr', 'detection/sbr_signals.py')
     e = sb.SbrEngine(db=None, get_watchlist=lambda: [], fetch=lambda *a: None, notify=None)
