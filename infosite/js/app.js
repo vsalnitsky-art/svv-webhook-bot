@@ -668,7 +668,9 @@
       if (me.perms) applyPerms(me.perms);
       // ЗМІНА: Динамічна назва вкладки з ім'ям користувача
       var uname = me.email ? me.email.split('@')[0] : "Користувач";
-      document.title = uname + " - Мій кабінет";
+      // 🌐 Назва вкладки — мовою інтерфейсу (спостерігач перекладу title
+      // документа не бачить) і оновлюється при зміні мови.
+      IW_TITLE_USER = uname; setDocTitle();
       
       var nc = $("#nav-cabinet"); if (nc) { nc.href = botUrl("/cabinet?from=info"); nc.hidden = false; }
       el.innerHTML =
@@ -3105,6 +3107,13 @@
   // 🧭 Ймовірний напрямок (25.11): зведення доказів бота + впевненість моделі +
   // фактична точність журналу перевірки; 🔄 — напрямок нещодавно розвернувся.
   function recAccCol(a) { return a >= 60 ? "#00e676" : a >= 50 ? "#facc15" : "#ff4d5e"; }
+  var IW_TITLE_USER = "";
+  function setDocTitle() {
+    if (!IW_TITLE_USER) return;
+    var tr = (window.VSV_I18N && VSV_I18N.translate) ? VSV_I18N.translate : function (x) { return x; };
+    document.title = IW_TITLE_USER + " - " + tr("Мій кабінет");
+  }
+  document.addEventListener("vsv:language", setDocTitle);
   function recDirCell(r) {
     var h = r.hint;
     if (!h) return '<span class="muted" title="' + esc(recT("Напрямок ще не порахований")) + '">—</span>';
@@ -3146,13 +3155,43 @@
     var on = !!REC.anOpen[r.symbol];
     return '<button type="button" class="rec-an-btn' + (on ? " on" : "") + '" data-an="' + esc(r.symbol) + '" aria-expanded="' + (on ? "true" : "false") + '" title="' + esc(recT("Аналіз VSV·AI: показники, сценарії LONG / SHORT, що підтвердить рух")) + '">🧠</button>';
   }
-  function recAnRow(sym) {
-    return '<tr class="rec-an-row" data-an-row="' + esc(sym) + '"><td colspan="9">' + recAnHTML(sym) + "</td></tr>";
+  /* 🪟 Аналіз — у ВІКНІ поверх сторінки (вимога 01.12): прочитав — закрив
+     (✕, Esc або клік поза вікном). Відкрите вікно оновлюється разом із
+     аналізом бота (`an_t` рядка). */
+  function recAnModal() {
+    var m = document.getElementById("rec-an-modal");
+    if (m) return m;
+    m = document.createElement("div");
+    m.id = "rec-an-modal"; m.className = "rec-an-ovl"; m.hidden = true;
+    m.innerHTML = '<div class="rec-an-dlg" role="dialog" aria-modal="true"><button type="button" class="rec-an-x" title="' + esc(recT("Закрити")) + '" aria-label="' + esc(recT("Закрити")) + '">✕</button><div class="rec-an-body"></div></div>';
+    m.addEventListener("click", function (e) {
+      if (e.target === m || (e.target.closest && e.target.closest(".rec-an-x"))) recAnClose();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !m.hidden) recAnClose(); });
+    document.body.appendChild(m);
+    return m;
+  }
+  function recAnPaint(sym) {
+    var m = document.getElementById("rec-an-modal");
+    if (!m || m.hidden || m.dataset.sym !== sym) return;
+    m.querySelector(".rec-an-body").innerHTML = recAnHTML(sym);
+  }
+  function recAnClose() {
+    var m = document.getElementById("rec-an-modal");
+    if (m) { m.hidden = true; m.dataset.sym = ""; }
+    REC.anOpen = {};
+    document.body.classList.remove("rec-an-lock");
+    recRender();
   }
   function recAnToggle(sym) {
-    if (REC.anOpen[sym]) delete REC.anOpen[sym]; else REC.anOpen[sym] = true;
+    var m = recAnModal();
+    REC.anOpen = {}; REC.anOpen[sym] = true;
+    m.dataset.sym = sym; m.hidden = false;
+    document.body.classList.add("rec-an-lock");
+    recAnPaint(sym);
+    m.querySelector(".rec-an-dlg").scrollTop = 0;
     recRender();
-    if (REC.anOpen[sym]) recAnLoad(sym);
+    recAnLoad(sym);
   }
   function recAnLoad(sym) {
     var c = REC.an[sym] || (REC.an[sym] = {});
@@ -3162,8 +3201,7 @@
       c.d = d && d.ok ? d : null; c.err = d && !d.ok ? (d.error || "error") : null; c.at = Date.now();
     }).catch(function () { c.err = "net"; c.at = Date.now(); }).then(function () {
       c.busy = false;
-      var tr = document.querySelector('#rec-tbl tr[data-an-row="' + sym + '"] td');
-      if (tr) tr.innerHTML = recAnHTML(sym);
+      recAnPaint(sym);
     });
   }
   function recAnRefresh() {
@@ -3183,7 +3221,8 @@
     var d = c.d, a = d.analysis || {}, rg = a.regime || {}, pr = a.prob || {}, cn = a.conclusion || {}, h = [];
     h.push('<div class="rec-an"><div class="rec-an-head"><b>🧠 ' + esc("Аналіз показників і прогноз руху ціни") + "</b> <span class=\"rec-an-sym\">" + esc(sym) + "</span>");
     h.push('<span class="rec-an-meta"><span>' + esc("оновлено") + "</span> <b>" + locHM(d.updated) + "</b> · <span>" + esc("оновлень") + "</span> <b>" + (d.n || 0) + "</b> · <span>" + esc("у таблиці з") + "</span> <b>" + locHM(d.first) + "</b></span></div>");
-    h.push('<p class="rec-an-sum">' + esc(a.summary || "") + "</p>");
+    var sp = a.summary_parts;
+    h.push('<p class="rec-an-sum">' + (sp && sp.length ? sp.map(function (x, i) { return "<span>" + esc(x) + "</span>" + (i < sp.length - 2 ? ", " : i === sp.length - 2 ? " — " : ""); }).join("") : esc(a.summary || "")) + "</p>");
     h.push('<div class="rec-an-grid"><section><h4>' + esc("1. Аналіз показників") + '</h4><table class="rec-an-tbl"><thead><tr><th>' + esc("Показник") + "</th><th>" + esc("Значення") + "</th><th>" + esc("Що це означає") + "</th></tr></thead><tbody>");
     (a.metrics || []).forEach(function (m) {
       h.push("<tr><td>" + esc(m.name) + '</td><td class="v ' + recAnTone(m.tone) + '">' + esc(m.value) + "</td><td>" + esc(m.meaning) + "</td></tr>");
@@ -3236,7 +3275,7 @@
     if (tb) {
       var oldIcons = {};
       tb.querySelectorAll(".coin-ic[data-coin]").forEach(function (el) { oldIcons[el.getAttribute("data-coin")] = el; });
-      tb.innerHTML = vis.length ? vis.map(function (r) { return recRow(r) + (REC.anOpen[r.symbol] ? recAnRow(r.symbol) : ""); }).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
+      tb.innerHTML = vis.length ? vis.map(function (r) { return recRow(r); }).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
       keepCoinIcons(tb, oldIcons);
     }
     var c = (REC.meta || {}).counts || {}, rn = $("#rec-note");

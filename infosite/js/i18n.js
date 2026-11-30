@@ -118,42 +118,80 @@
     if (hit == null) hit = patternLookup(cap, code);
     return hit == null ? null : String(hit).toLocaleUpperCase(meta(code).locale);
   }
+  /* 🧩 НІКОЛИ НЕ ЗМІШУЄМО МОВИ (01.12). Складений текст (рядки підказки,
+     «поле: значення», частини через « · ») перекладається по частинах, але
+     віддається ЛИШЕ якщо перекладено ВСІ частини; інакше — увесь вихідний
+     текст без змін. Підстановка окремих слів у невідоме речення дозволена
+     лише коли поза підставленими фразами не лишилось жодної кириличної
+     літери. Неперекладене складаємо у VSV_I18N.missing — для діагностики. */
+  var CYR = /[А-Яа-яЇїІіЄєҐґ]/;
+  var missing = window.VSV_I18N_MISSING || (window.VSV_I18N_MISSING = {});
+  function trx(raw, code) {
+    var direct = lookup(raw, code);
+    if (direct != null) return [direct, true];
+    var dynamic = patternLookup(raw, code);
+    if (dynamic != null) return [dynamic, true];
+    var loose = looseLookup(raw, code);
+    if (loose != null) return [loose, true];
+    if (!CYR.test(raw)) return [raw, true];
+    function all(parts, glue) {
+      var ok = true, out = parts.map(function (p) {
+        if (!p || !CYR.test(p)) return p;
+        var r = trx(p, code); ok = ok && r[1]; return r[0];
+      });
+      return [out.join(glue), ok];
+    }
+    if (/\r?\n/.test(raw)) {
+      var lines = raw.split(/\r?\n/), ok = true;
+      var outl = lines.map(function (line) {
+        if (!line || !CYR.test(line)) return line;
+        var r = trx(line.trim(), code); ok = ok && r[1];
+        return line.match(/^\s*/)[0] + r[0];
+      });
+      return [outl.join("\n"), ok];
+    }
+    if (raw.indexOf("→ ") === 0) { var ar = trx(raw.slice(2), code); return ["→ " + ar[0], ar[1]]; }
+    var metrics = raw.match(/^(.*) \(([▲▼·].*)\)$/);
+    if (metrics) {
+      var m1 = trx(metrics[1], code), m2 = trx(metrics[2], code);
+      return [m1[0] + " (" + m2[0] + ")", m1[1] && m2[1]];
+    }
+    var colon = raw.indexOf(": ");
+    if (colon > 0) {
+      var head = trx(raw.slice(0, colon), code), tail = trx(raw.slice(colon + 2), code);
+      if (head[1] && tail[1]) return [head[0] + ": " + tail[0], true];
+    }
+    if (raw.indexOf(" · ") >= 0) {
+      var dot = all(raw.split(" · "), " · ");
+      if (dot[1]) return dot;
+    }
+    if (raw.indexOf(" — ") > 0) {
+      var dash = all(raw.split(" — "), " — ");
+      if (dash[1]) return dash;
+    }
+    var phrases = phraseEntries(code), out = raw, rest = raw;
+    for (var i = 0; i < phrases.length; i++) {
+      var key = phrases[i];
+      if (rest.indexOf(key) < 0) continue;
+      var value = lookup(key, code);
+      if (!value) continue;
+      out = replacePhrase(out, key, value);
+      rest = replacePhrase(rest, key, " ");
+    }
+    if (!CYR.test(rest)) return [out, true];
+    return [raw, false];
+  }
   function translate(source, code) {
     code = code || current;
     if (code === "uk") return String(source == null ? "" : source);
-    var raw = String(source == null ? "" : source), direct = lookup(raw, code);
-    if (direct != null) return direct;
-    var dynamic = patternLookup(raw, code);
-    if (dynamic != null) return dynamic;
-    var loose = looseLookup(raw, code);
-    if (loose != null) return loose;
-    /* Підказки й коментарі таблиць складаються з незалежних фрагментів.
-       Спочатку рядки, далі назва поля перед двокрапкою, потім роздільник.
-       Так динамічні значення й числа не губляться у складеному title. */
-    if (/\r?\n/.test(raw)) {
-      return raw.split(/(\r?\n)/).map(function (line) {
-        return /^\r?\n$/.test(line) || !line ? line : translate(line, code);
-      }).join("");
+    var raw = String(source == null ? "" : source);
+    var r = trx(raw, code);
+    if (!r[1]) {
+      var mk = clean(raw);
+      if (mk.length < 400) missing[mk] = (missing[mk] || 0) + 1;
+      return raw;
     }
-    if (raw.indexOf("→ ") === 0) return "→ " + translate(raw.slice(2), code);
-    var metrics = raw.match(/^(.*) \(([▲▼·].*)\)$/);
-    if (metrics) {
-      return translate(metrics[1], code) + " (" + translate(metrics[2], code) + ")";
-    }
-    var colon = raw.indexOf(": ");
-    if (colon > 0 && lookup(raw.slice(0, colon), code) != null) {
-      return translate(raw.slice(0, colon), code) + ": " + translate(raw.slice(colon + 2), code);
-    }
-    if (raw.indexOf(" · ") >= 0) {
-      return raw.split(" · ").map(function (part) { return translate(part, code); }).join(" · ");
-    }
-    if (!/[А-Яа-яЇїІіЄєҐґ]/.test(raw)) return raw;
-    var phrases = phraseEntries(code), out = raw;
-    for (var i = 0; i < phrases.length; i++) {
-      var key = phrases[i], value = lookup(key, code);
-      if (value && out.indexOf(key) >= 0) out = replacePhrase(out, key, value);
-    }
-    return out;
+    return r[0];
   }
   function t(key, vars) {
     var out = lookup(key, current);
@@ -396,7 +434,7 @@
   }
 
   window.VSV_I18N = {
-    languages: LANGS, ready: ready, t: t, translate: translate, scan: scan,
+    languages: LANGS, ready: ready, t: t, translate: translate, scan: scan, missing: missing,
     setLanguage: setLanguage, syncProfile: function () { return syncProfile(); }, getLanguage: function () { return current; },
     locale: function () { return meta(current).locale; },
     addDictionary: function (code, values) {

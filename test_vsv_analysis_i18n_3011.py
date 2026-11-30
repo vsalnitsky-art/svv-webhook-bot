@@ -96,9 +96,13 @@ def test_wiring():
     src = _rd('web/info_portal.py')
     assert 'vsv_analysis_attach(rows, now)' in src and "/api/info/vsv-analysis" in src
     js = _rd('infosite/js/app.js')
-    for name in ('function recAnBtn(', 'function recAnHTML(', 'function recAnRefresh(', 'recAnRefresh(); return d;'):
+    for name in ('function recAnBtn(', 'function recAnHTML(', 'function recAnRefresh(', 'recAnRefresh(); return d;',
+                 'function recAnModal(', 'function recAnClose('):
         assert name in js, name
-    assert '.rec-an-btn' in _rd('infosite/css/style.css')
+    css = _rd('infosite/css/style.css')
+    assert '.rec-an-btn' in css and '.rec-an-ovl' in css
+    # 🪟 01.12: аналіз — у вікні, а не рядком під монетою.
+    assert 'recAnRow' not in js and 'Escape' in js[js.index('function recAnModal('):js.index('function recAnPaint(')]
 
 
 def test_ui_dictionary_loaded_before_engine_everywhere():
@@ -160,6 +164,60 @@ def test_analysis_texts_are_translated_into_every_language():
             if lang != 'ru' and re.search('[А-Яа-я]', t):
                 bad.append((lang, src, t))
     assert not bad, bad[:10]
+
+
+STRICT = r"""
+global.window=global;global.localStorage={getItem:()=>null,setItem(){},removeItem(){}};
+global.navigator={language:'uk'};global.location={origin:'x',hash:''};
+global.document={getElementById:()=>null,documentElement:{},body:null,addEventListener(){},dispatchEvent(){}};
+global.MutationObserver=class{observe(){}disconnect(){}};global.CustomEvent=class{};
+global.fetch=()=>Promise.reject(new Error('x'));global.Node={TEXT_NODE:3,ELEMENT_NODE:1,DOCUMENT_NODE:9};
+const R=process.argv[2];for(const f of ['i18n-dictionaries','i18n-patterns','i18n-market','i18n-ui','i18n'])require(R+f+'.js');
+const T=s=>VSV_I18N.translate(s,'en');
+console.log(JSON.stringify([
+  T('Перекіс «Пружини»: якесь зовсім нове речення без перекладу'),
+  T('Сильне стиснення волатильності, якась нова фраза'),
+  T('Заряд'),
+  T('Сильне стиснення волатильності, накопичення потенційної енергії, перекіс у SHORT — сигнал на напрямок поки неоднозначний.'),
+  Object.keys(VSV_I18N.missing).length]));
+"""
+
+
+def test_engine_never_mixes_languages():
+    """01.12: «речення збираються з різних мов». Невідомий складений текст
+    лишається ЦІЛИМ, а не перекладається шматками; відомий — повністю."""
+    if not shutil.which('node'):
+        return
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        js = os.path.join(d, 's.js')
+        open(js, 'w').write(STRICT)
+        a, b, c, full, miss = json.loads(subprocess.check_output(['node', js, os.path.join(ROOT, 'infosite', 'js') + '/']))
+    assert a == 'Перекіс «Пружини»: якесь зовсім нове речення без перекладу', a
+    assert b == 'Сильне стиснення волатильності, якась нова фраза', b
+    assert c and not re.search('[А-Яа-я]', c)
+    assert not re.search('[А-Яа-я]', full), full
+    assert miss >= 2
+
+
+def test_summary_is_given_as_whole_phrases():
+    a = _va().analyze(SCREEN)
+    ps = a['summary_parts']
+    assert ps[0][0].isupper() and ps[-1].endswith('.')
+    assert a['summary'] == ', '.join(ps[:-1]) + ' — ' + ps[-1]
+
+
+def test_decision_book_does_not_depend_on_decision_center_toggle():
+    """01.12: «VSV-Decision — де всі монети?» (0 з 58). Тумблер блоку — сам
+    по собі рішення людини; «Enable Decision Center» книгу не гасить, а будь-яка
+    причина відмови видна в таблиці."""
+    tm = _rd('detection/trade_manager.py')
+    seg = tm[tm.index('    def compute_decision('):][:2500]
+    assert 'force: bool = False' in seg and "if not force and not self._settings.get('entry_score_enabled'" in seg
+    assert seg.count('self._decision_err') >= 3
+    ff = _rd('detection/fuel_filter.py')
+    assert 'tm.compute_decision(S, price, force=True)' in ff and "'dec_run':" in ff
+    assert 'dec_run' in _rd('templates/smart_money.html')
 
 
 if __name__ == '__main__':

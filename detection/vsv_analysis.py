@@ -682,22 +682,21 @@ def conclusion(f: Dict, pr: Dict, rg: Dict) -> Dict:
     return {'head': head, 'bullets': bl, 'acc': acc}
 
 
+def summary_parts(f: Dict, pr: Dict, rg: Dict) -> List[str]:
+    """Підсумок ЦІЛИМИ фразами: кожна — окремий ключ перекладу (склеєне
+    речення інфосайт перекладав би шматками — «мішанина мов»)."""
+    parts = [{'squeeze': 'Сильне стиснення волатильності, накопичення потенційної енергії',
+              'expansion': 'Імпульс уже почався'}.get(rg['code'], 'Енергія ще накопичується')]
+    if pr['lead'] in ('SHORT', 'LONG') and pr['gap'] >= 5:
+        parts.append(('слабкий перекіс у ' if pr['gap'] < 15 else 'перекіс у ') + pr['lead'])
+    parts.append('сигнал на напрямок поки неоднозначний.' if pr['gap'] < 30
+                 else 'напрямок помітний, але потребує підтвердження.')
+    return parts
+
+
 def summary(f: Dict, pr: Dict, rg: Dict) -> str:
-    parts = []
-    if rg['code'] == 'squeeze':
-        parts.append('сильне стиснення волатильності, накопичення потенційної енергії')
-    elif rg['code'] == 'expansion':
-        parts.append('імпульс уже почався')
-    else:
-        parts.append('енергія ще накопичується')
-    if pr['lead'] == 'SHORT' and pr['gap'] >= 5:
-        parts.append('слабкий перекіс у SHORT' if pr['gap'] < 15 else 'перекіс у SHORT')
-    elif pr['lead'] == 'LONG' and pr['gap'] >= 5:
-        parts.append('слабкий перекіс у LONG' if pr['gap'] < 15 else 'перекіс у LONG')
-    head = ', '.join(parts)
-    tail = ('сигнал на напрямок поки неоднозначний.' if pr['gap'] < 30
-            else 'напрямок помітний, але потребує підтвердження.')
-    return head[:1].upper() + head[1:] + ' — ' + tail
+    ps = summary_parts(f, pr, rg)
+    return ', '.join(ps[:-1]) + ' — ' + ps[-1]
 
 
 def analyze(row: Dict) -> Dict:
@@ -721,7 +720,7 @@ def analyze(row: Dict) -> Dict:
     sides.sort(key=lambda s: -s['prob'])
     return {
         'v': VERSION, 'symbol': (row or {}).get('symbol'),
-        'summary': summary(f, pr, rg), 'metrics': metrics, 'regime': rg,
+        'summary': summary(f, pr, rg), 'summary_parts': summary_parts(f, pr, rg), 'metrics': metrics, 'regime': rg,
         'scenarios': scs, 'sides': sides, 'prob': pr,
         'expect': expectation(f, pr),
         'confirm': [{'signal': a, 'meaning': b} for a, b in CONFIRMATIONS],

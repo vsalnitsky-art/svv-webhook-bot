@@ -5316,16 +5316,27 @@ class FuelFilterDaemon:
             except Exception:
                 tm = None
         done = failed = 0
+        last_err = ''
+        if batch and (tm is None or not hasattr(tm, 'compute_decision')):
+            last_err = 'Trade Manager недоступний'
         if tm is not None and hasattr(tm, 'compute_decision'):
             _t0 = time.monotonic()
             for _px, _ts, S in batch:
                 if time.monotonic() - _t0 > MMD_TICK_BUDGET_SEC:
                     break
+                _why = ''
                 try:
                     price = float(syms[S].get('mark_price') or 0) or self._live_price(S) or 0
-                    dec = tm.compute_decision(S, price)
-                except Exception:
-                    dec = None
+                    try:
+                        dec = tm.compute_decision(S, price, force=True)
+                    except TypeError:          # старіший TM без `force`
+                        dec = tm.compute_decision(S, price)
+                    if not dec:
+                        _why = str(getattr(tm, '_decision_err', '') or 'Decision не дав вердикту')
+                except Exception as e:
+                    dec, _why = None, f'{type(e).__name__}: {e}'
+                if _why:
+                    last_err = _why
                 tried[S] = now
                 if S in _fresh_pos:
                     # Перший вердикт пачкою, а черга — рівномірно: зсуваємо
@@ -5344,8 +5355,14 @@ class FuelFilterDaemon:
                       f'{time.monotonic() - _t0:.1f}с (черга {len(todo)})'
                       + (f' · без вердикту {failed}' if failed else '')
                       + (' · ⏱ стеля часу' if done < len(batch) else ''))
+        _prev = getattr(self, '_mmd_last_run', None) or {}
         self._mmd_last_run = {'due': len(todo), 'quota': quota, 'done': done,
-                              'failed': failed, 'period': per, 'ts': now}
+                              'failed': failed, 'period': per, 'ts': now,
+                              # Причина невдачі тримається, доки не прийде
+                              # хоч один вердикт (інакше «чому порожньо» губилось
+                              # на тактах без черги).
+                              'err': last_err if (failed or last_err) else
+                              ('' if done else _prev.get('err', ''))}
         # Застарілий вердикт ВИКИДАЄМО з кешу, а не ховаємо при читанні: кеш
         # читають ще таблиці угод і 🧱-автомат (`dec_trade_for`) — усі мусять
         # бачити ОДНЕ й те саме «свіже або невідомо». Викидаємо лише ПІСЛЯ
@@ -6087,6 +6104,11 @@ class FuelFilterDaemon:
             # вужчий (без черг і фандингу). Мовчати про це не можна: коротший
             # список читався б як «бот половину монет загубив».
             'queues_off': not bool(s.get('enabled')),
+            # 🧠 ЧОМУ У VSV-Decision НЕМАЄ ВЕРДИКТІВ (01.12, «0 з 58» без
+            # пояснення): причина останньої невдалої спроби + ротація.
+            'dec_run': ({k: (getattr(self, '_mmd_last_run', None) or {}).get(k)
+                         for k in ('done', 'failed', 'err', 'ts', 'due', 'quota')}
+                        if (_bk == 'dec' and _on) else {}),
         }
 
     def mm_snapshot_for(self, symbols) -> Dict:

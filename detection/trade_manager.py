@@ -6676,7 +6676,7 @@ class TradeManager:
             return None
     
     def compute_decision(self, symbol: str,
-                          current_price: float) -> Optional[Dict]:
+                          current_price: float, force: bool = False) -> Optional[Dict]:
         """The single source of truth for "what does the bot think about
         this symbol right now?". Returns a Decision Center verdict ready
         to render in UI / quote in Telegram / log to history.
@@ -6687,13 +6687,18 @@ class TradeManager:
         
         Returns None when the feature is disabled. Never raises.
         """
-        if not self._settings.get('entry_score_enabled', True):
+        # `force` — книга 🧠 VSV-Decision: її власний тумблер і є рішенням
+        # людини, тож «Enable Decision Center» (entry_score_enabled) її НЕ
+        # гасить (01.12: блок стояв порожній «0 з 58» без жодного пояснення).
+        if not force and not self._settings.get('entry_score_enabled', True):
+            self._decision_err = 'Enable Decision Center вимкнено'
             return None
         
         try:
             from detection.position_evaluator import evaluate_entry
             from detection import decision_center
-        except Exception:
+        except Exception as e:
+            self._decision_err = f'модуль Decision недоступний: {e}'
             return None
         
         try:
@@ -6704,6 +6709,7 @@ class TradeManager:
             res_short = evaluate_entry(config=cfg, **ctx_short)
         except Exception as e:
             print(f"[TM] compute_decision evaluator error for {symbol}: {e}")
+            self._decision_err = f'помилка оцінювача ({symbol}): {type(e).__name__}: {e}'
             return None
         
         # Position context — provide health/PnL if a position exists on this

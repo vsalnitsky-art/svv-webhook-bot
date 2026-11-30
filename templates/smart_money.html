@@ -15874,7 +15874,7 @@ function mmRender(bk) {
         r.rdy_l, r.rdy_s, r.rdy_grade || '', r.rdy_hot ? 1 : 0,
         r.sbr_tfs || '', r.sbr_fresh ? 1 : 0, (r.sbr_sig ? r.sbr_sig.t : ''),
         (r.pd ? [r.pd.zone, r.pd.pct, r.pd.fit].join('/') : ''),
-        B.sel.has(r.symbol) ? 1 : 0].join(':')).join(',');
+        B.sel.has(r.symbol) ? 1 : 0].join(':')).join(',') + '|' + ((B.meta.dec_run || {}).err || '');
     if (tb.dataset.sig !== sig) {
         tb.dataset.sig = sig;
         if (!rows.length) {
@@ -15889,7 +15889,9 @@ function mmRender(bk) {
                    : (_p === 'boot'
                       ? '⏳ Перший знімок після старту ще рахується…'
                       : (B.rows.length ? 'Немає монет під цей фільтр'
-                                       : `Немає даних ${B.src}`)));
+                                       : ((B.meta.dec_run || {}).err
+                                          ? `⚠️ Немає вердиктів ${B.src}: ${String((B.meta.dec_run || {}).err).replace(/&/g, '&amp;').replace(/</g, '&lt;')}`
+                                          : `Немає даних ${B.src}`))));
             tb.innerHTML = `<tr><td colspan="${B.cols.length + 3}" class="tm-empty-msg">${_why}</td></tr>`;
         } else {
             tb.innerHTML = rows.map(r => {
@@ -16125,6 +16127,7 @@ function mmApplyState(mm, bk) {
                coverage: (mm && mm.coverage) || {},
                pending: (mm && mm.pending) || {},
                queues_off: !!(mm && mm.queues_off),
+               dec_run: (mm && mm.dec_run) || {},
                restored: !!(mm && mm.restored) };
     // 🔌 ВИМКНЕНО → увесь блок мовчить (вимога 01.10): банер, фільтри і список
     // ховаються, лишається один напис. Застиглий банер виглядав би як живий.

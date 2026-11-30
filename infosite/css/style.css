@@ -713,7 +713,7 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 /* 🧠 VSV·AI · аналіз монети (30.11) */
 .rec-an-btn{flex:0 0 auto;width:22px;height:20px;padding:0;margin-left:2px;border:1px solid var(--line,#2a2f38);border-radius:5px;background:transparent;font-size:12px;line-height:18px;cursor:pointer;opacity:.75}
 .rec-an-btn:hover,.rec-an-btn.on{opacity:1;border-color:#a78bfa;background:rgba(167,139,250,.14)}
-#rec-tbl tr.rec-an-row>td{padding:0!important;background:var(--surface,#14171d);cursor:default;white-space:normal}
+.rec-an-ovl{position:fixed;inset:0;z-index:1000;background:rgba(5,7,10,.72);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:4vh 16px}.rec-an-ovl[hidden]{display:none}.rec-an-dlg{position:relative;width:min(1180px,100%);max-height:92vh;overflow:auto;background:var(--surface,#14171d);border:1px solid var(--line,#2a2f38);border-left:3px solid #a78bfa;border-radius:10px;box-shadow:0 18px 60px rgba(0,0,0,.55)}.rec-an-x{position:sticky;top:8px;float:right;margin:8px 8px 0 0;z-index:2;width:30px;height:30px;border-radius:7px;border:1px solid var(--line,#2a2f38);background:var(--bg,#0d1015);color:var(--text,#e6e9ef);cursor:pointer;font-size:14px;line-height:1}.rec-an-x:hover{border-color:#a78bfa;color:#c4b5fd}body.rec-an-lock{overflow:hidden}.rec-an-dlg .rec-an{border-left:0}
 .rec-an{padding:14px 16px 16px;border-left:3px solid #a78bfa;font-size:12.5px;line-height:1.5;color:var(--text,#dde3ee)}
 .rec-an.muted{color:var(--muted,#8b93a1)}
 .rec-an-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;margin-bottom:6px}
@@ -756,3 +756,11 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 .rec-an-concl{border-top:1px solid var(--line,#2a2f38);margin-top:10px}
 .rec-an-acc{color:#facc15}
 .rec-an-note{margin-top:10px!important;font-size:11px;color:var(--muted,#8b93a1)}
+
+/* 01.12: назва монети у VSV SIGNALS — завжди повністю (без «PIE…»). Котирування USDT
+   ховаємо (воно однакове в усіх рядках), повний символ — у підказці посилання. */
+#rec-tbl .rec-sym{flex:0 1 auto;min-width:0;overflow:visible;text-overflow:clip}
+#rec-tbl .rec-sym .sym-q{display:none}
+#rec-tbl td.sym{overflow:visible}
+#rec-tbl .rec-ai-slot{flex:0 0 auto;min-width:0;margin-left:auto}
+.rec-an-dlg .rec-an-head{padding-right:40px}
