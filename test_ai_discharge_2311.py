@@ -91,7 +91,7 @@ def test_entry_block_requires_confirmed_discharge():
                            discharge={'state': 'live', 'note': 'пробій лише на живій'}, scen_key='E2')
     assert why.startswith('💥 розряд не підтверджено')
     assert A.ai_entry_block({}, 'LONG', s, brain, None, 0, [], None, 1e9,
-                            discharge={'state': 'confirmed', 'vob1h': {'ok': True}}, scen_key='E2') == ''
+                            discharge={'state': 'confirmed', 'vob15': {'ok': True}}, scen_key='E2') == ''
     # інші сценарії цієї перевірки не мають
     assert A.ai_entry_block({}, 'LONG', s, brain, None, 0, [], None, 1e9, scen_key='E1') == ''
     # вимкнено → не діє
@@ -445,53 +445,53 @@ def test_vob_last_shadow():
     assert "row('vobl')" in src and "'vobl': '5m VOB останній'" in src and 'value="vobl"' not in src
 
 
-def test_vob1h_is_the_confirmation_2411():
-    """📦 Спосіб підтвердження «VOB 1H» (24.11): звичайний СТАРТ розряду (без утримання
-    закритими свічками) + САМИЙ ОСТАННІЙ VOB 1H на графіку в його бік."""
+def test_vob15_is_the_confirmation_2411():
+    """📦 Спосіб підтвердження «VOB 15m» (24.11): звичайний СТАРТ розряду (без утримання
+    закритими свічками) + САМИЙ ОСТАННІЙ VOB 15m на графіку в його бік."""
     ob = lambda typ, ft, br=False: {'type': typ, 'formation_time': ft * 1000, 'start_time': ft * 1000,
                                     'top': 101.0, 'bottom': 100.0, 'breaker': br}
     T0 = 1_800_000_000
     # останній блок — і лише він
-    assert A.vob1h_check({'latest_ob': ob('Bull', T0 + 2000)}, 'LONG')['ok'] is True
-    r = A.vob1h_check({'latest_ob': ob('Bear', T0 + 3000), 'all_bullish': [ob('Bull', T0 + 2000)]}, 'LONG')
+    assert A.vob15_check({'latest_ob': ob('Bull', T0 + 2000)}, 'LONG')['ok'] is True
+    r = A.vob15_check({'latest_ob': ob('Bear', T0 + 3000), 'all_bullish': [ob('Bull', T0 + 2000)]}, 'LONG')
     assert r['ok'] is False and r['side'] == 'SHORT' and 'проти' in r['note']
-    assert A.vob1h_check({'latest_ob': ob('Bull', T0 + 2000, True)}, 'LONG')['ok'] is False
-    assert A.vob1h_check({'latest_ob': None}, 'SHORT')['ok'] is False
-    assert A.vob1h_check(None, 'SHORT')['ok'] is False
-    good = A.vob1h_check({'latest_ob': ob('Bull', T0 + 2000)}, 'LONG')
-    bad = A.vob1h_check({'latest_ob': ob('Bear', T0 + 3000)}, 'LONG')
-    # старт розряду лише на живій свічці (утримання НЕ треба) + VOB 1H у бік → підтверджено
-    st = A.discharge_state_v1h({'state': 'live', 'edge': 100.0, 't': T0 + 1000}, good)
-    assert st['state'] == 'confirmed' and st['tf'] == 'v1h' and st['t'] == T0 + 2000
-    assert A.discharge_state_v1h({'state': 'pending', 'edge': 100.0}, good)['state'] == 'confirmed'
-    # VOB 1H проти → чекаємо; хибний старт / пробою немає → не підтверджено
-    assert A.discharge_state_v1h({'state': 'live', 'edge': 100.0}, bad)['state'] == 'pending'
-    assert A.discharge_state_v1h({'state': 'false'}, good)['state'] == 'false'
-    assert A.discharge_state_v1h({'state': 'none'}, good)['state'] == 'none'
-    # обрано «📦 VOB 1H» → ворота E2 пропускають саме цей стан
-    s = A.ai_settings_norm({'discharge_tf': 'v1h'})
-    assert s['discharge_tf'] == 'v1h' and 'discharge_vob1h' not in s
+    assert A.vob15_check({'latest_ob': ob('Bull', T0 + 2000, True)}, 'LONG')['ok'] is False
+    assert A.vob15_check({'latest_ob': None}, 'SHORT')['ok'] is False
+    assert A.vob15_check(None, 'SHORT')['ok'] is False
+    good = A.vob15_check({'latest_ob': ob('Bull', T0 + 2000)}, 'LONG')
+    bad = A.vob15_check({'latest_ob': ob('Bear', T0 + 3000)}, 'LONG')
+    # старт розряду лише на живій свічці (утримання НЕ треба) + VOB 15m у бік → підтверджено
+    st = A.discharge_state_v15({'state': 'live', 'edge': 100.0, 't': T0 + 1000}, good)
+    assert st['state'] == 'confirmed' and st['tf'] == 'v15' and st['t'] == T0 + 2000
+    assert A.discharge_state_v15({'state': 'pending', 'edge': 100.0}, good)['state'] == 'confirmed'
+    # VOB 15m проти → чекаємо; хибний старт / пробою немає → не підтверджено
+    assert A.discharge_state_v15({'state': 'live', 'edge': 100.0}, bad)['state'] == 'pending'
+    assert A.discharge_state_v15({'state': 'false'}, good)['state'] == 'false'
+    assert A.discharge_state_v15({'state': 'none'}, good)['state'] == 'none'
+    # обрано «📦 VOB 15m» → ворота E2 пропускають саме цей стан
+    s = A.ai_settings_norm({'discharge_tf': 'v15'})
+    assert s['discharge_tf'] == 'v15' and 'discharge_vob15' not in s
     brain = {'ok': True, 'confidence': 70}
-    both = {'1h': {'state': 'live', 'tf': '1h'}, 'v1h': st}
+    both = {'1h': {'state': 'live', 'tf': '1h'}, 'v15': st}
     assert A.ai_entry_block({}, 'LONG', s, brain, None, 0, [], None, 1e9,
-                            discharge=A.dis_pick(both, 'v1h'), scen_key='E2') == ''
-    pend = A.discharge_state_v1h({'state': 'live', 'edge': 100.0}, bad)
+                            discharge=A.dis_pick(both, 'v15'), scen_key='E2') == ''
+    pend = A.discharge_state_v15({'state': 'live', 'edge': 100.0}, bad)
     why = A.ai_entry_block({}, 'LONG', s, brain, None, 0, [], None, 1e9,
-                           discharge=A.dis_pick({'1h': {'state': 'live'}, 'v1h': pend}, 'v1h'), scen_key='E2')
-    assert why.startswith('💥 розряд не підтверджено') and 'VOB 1H' in why
-    # рушій: старт 1h + VOB 1H з кешу → стан 'v1h' і тінь
+                           discharge=A.dis_pick({'1h': {'state': 'live'}, 'v15': pend}, 'v15'), scen_key='E2')
+    assert why.startswith('💥 розряд не підтверджено') and 'VOB 15m' in why
+    # рушій: старт 1h + VOB 15m з кешу → стан 'v15' і тінь
     NOW_E = 1.8e9
     eng = A.AiEngine(db=None, clock=lambda: NOW_E)
-    eng._ai_s = A.ai_settings_norm({'discharge_tf': 'v1h'})
+    eng._ai_s = A.ai_settings_norm({'discharge_tf': 'v15'})
     eng._ai_s_at = 1e15
     eng._pro_bars['X'] = {'1h': (NOW_E, _bars(FLAT, t0=int(NOW_E) - 40 * 3600))}
-    eng._vob1h_obs = lambda sym: {'latest_ob': ob('Bull', int(NOW_E) - 3600)}
+    eng._vob15_obs = lambda sym: {'latest_ob': ob('Bull', int(NOW_E) - 3600)}
     b2 = eng.discharge_both('X', 'LONG', NOW_E, 100.5)
-    assert b2['v1h']['tf'] == 'v1h' and b2['vob1h']['ok'] is True
-    assert eng.discharge_for('X', 'LONG', NOW_E, 100.5)['tf'] == 'v1h'
-    assert 'v1h' in A.DIS_SHADOW_TFS
+    assert b2['v15']['tf'] == 'v15' and b2['vob15']['ok'] is True
+    assert eng.discharge_for('X', 'LONG', NOW_E, 100.5)['tf'] == 'v15'
+    assert 'v15' in A.DIS_SHADOW_TFS
     src = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
-    assert 'value="v1h"' in src and "row('v1h')" in src and 'aip-dis-vob1h' not in src
+    assert 'value="v15"' in src and "row('v15')" in src and 'aip-dis-vob15' not in src
 
 if __name__ == '__main__':
     n = 0

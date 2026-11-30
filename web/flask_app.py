@@ -6390,6 +6390,19 @@ def register_api_routes(app):
         except (TypeError, ValueError) as e:
             return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
 
+    @app.route('/api/tm/exchange-stats')
+    def api_tm_exchange_stats():
+        """🏦 P&L реальних угод за період з ФАКТУ Bybit (closed-pnl) + звірка з
+        ботом: ?from=<epoch>&to=<epoch> (кеш 60с у TM)."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm or not hasattr(tm, 'exchange_stats_for_period'):
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        try:
+            return jsonify(tm.exchange_stats_for_period(request.args.get('from'), request.args.get('to')))
+        except (TypeError, ValueError) as e:
+            return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
+
     @app.route('/api/tm/trade-days')
     def api_tm_trade_days():
         """📅 Час закриття і результат кожної закритої угоди (?book=real|paper)

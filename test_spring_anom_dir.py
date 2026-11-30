@@ -73,30 +73,19 @@ _FLAT = {'state': 'flat', 'pot_long': 2, 'pot_short': 1, 'charge': 5}
 _TAB_LONG = {'state': 'charged', 'pot_long': 60, 'pot_short': 10, 'charge': 80}
 
 
-def test_flat_coin_passes_when_anomalies_point_the_signal_way():
-    """Кейс 18.11: «монета у вкладці ⚖ без напрямку, а сигнал LONG»."""
-    ad = A.anomaly_direction(_UP, NOW, L.LV)
-    ap, ok, chip, why = G.book_decide(G.TAG_WL, _FLAT, None, 'LONG', adir=ad)
-    _check(ap and ok and 'аномалії LONG' in chip, (chip, why))
-
-
-def test_anomalies_override_a_lagging_spring_tab():
+def test_gate_is_membership_plus_spring_gates_not_direction():
+    """29.11 (ЗАМІЩУЄ «бік за аномаліями» 18.11): «Через Пружину-WL» = монета
+    в таблиці + ворота Пружини (якщо увімкнені); напрямок аномалій / вкладки
+    сигнал більше не ріже."""
     ad = A.anomaly_direction(_DN, NOW, L.LV)
-    ap, ok, chip, why = G.book_decide(G.TAG_WL, _TAB_LONG, None, 'LONG', adir=ad)
-    _check(ap and not ok and 'аномалії обсягу показують рух SHORT' in why, why)
-    _check(G.book_decide(G.TAG_WL, _TAB_LONG, None, 'SHORT', adir=ad)[1], 'SHORT пропускається')
-
-
-def test_mixed_moves_reject_and_silence_falls_back_to_the_tab():
-    mixed = A.anomaly_direction(_UP + _DN, NOW, L.LV)
-    _check(not G.book_decide(G.TAG_WL, _TAB_LONG, None, 'LONG', adir=mixed)[1], 'суперечливі → відмова')
-    none = A.anomaly_direction([], NOW, L.LV)
-    ap, ok, chip, why = G.book_decide(G.TAG_WL, _TAB_LONG, None, 'LONG', adir=none)
-    _check(ok and 'вкладка LONG' in chip, chip)
-    ap, ok, chip, why = G.book_decide(G.TAG_WL, _FLAT, None, 'LONG', adir=none)
-    _check(not ok and 'аномалій немає' in why, why)
-    # рушій ШІ недоступний (adir=None) — стара поведінка
-    _check(G.book_decide(G.TAG_WL, _TAB_LONG, None, 'LONG')[1], 'без adir — вкладка')
+    off = {'spring_gate_enabled': False, 'spring_charge_gate_enabled': False}
+    _check(G.book_decide(G.TAG_WL, _TAB_LONG, None, 'SHORT', adir=ad, settings=off)[1], 'ворота вимк.')
+    _check(G.book_decide(G.TAG_WL, _FLAT, None, 'LONG', adir=ad, settings=off)[1], '⚖ теж у таблиці')
+    on = {'spring_gate_enabled': True, 'spring_min_pot': 40}
+    _check(G.book_decide(G.TAG_WL, _TAB_LONG, None, 'LONG', adir=ad, settings=on)[1],
+           'потенціал LONG 60 ≥ 40 — аномалії SHORT не ріжуть')
+    ap, ok, chip, why = G.book_decide(G.TAG_WL, _TAB_LONG, None, 'SHORT', adir=ad, settings=on)
+    _check(ap and not ok and 'потенціал SHORT 10 < 40' in why, why)
 
 
 def test_no_row_is_still_no_row():

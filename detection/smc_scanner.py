@@ -4181,10 +4181,15 @@ class SMCScanner:
                 wl_on = False
         _gad = getattr(self, '_anom_dir', None)
         ad = _gad(S) if callable(_gad) else None
+        try:
+            _pot = getattr(_sibling_mod('spring_coil', '_SPRING_MOD'), 'potential', None)
+        except Exception:
+            _pot = None
         if wl_on:
             bn = sg.banner_side(self.spring_banner()) if s.get('sprw_gate_banner') else None
             out.append(sg.book_decide(sg.TAG_WL, wl_rec, bn, side,
-                                      bool(s.get('sprw_gate_banner')), adir=ad))
+                                      bool(s.get('sprw_gate_banner')), adir=ad,
+                                      settings=s, potential=_pot))
         if xs_on:
             # ⚠️ Той самий екземпляр, що веде flask_app (не копія модуля):
             # рушій скану не піднято → умова не діє.
@@ -4198,7 +4203,8 @@ class SMCScanner:
                 bn = (sg.banner_side(eng.banner_agg()) if s.get('sprx_gate_banner')
                       and hasattr(eng, 'banner_agg') else None)
                 out.append(sg.book_decide(sg.TAG_XS, rec, bn, side,
-                                          bool(s.get('sprx_gate_banner')), src, adir=ad))
+                                          bool(s.get('sprx_gate_banner')), src, adir=ad,
+                                          settings=s, potential=_pot))
         return out
 
     def spring_for(self, symbols=None) -> Dict[str, Dict]:

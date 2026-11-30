@@ -96,11 +96,12 @@ AI_RDY_FILTER_UA = {'off': 'вимк', 'banner': 'за банером', 'coin': 
                     'both': 'банер + вкладка монети'}
 DISCHARGE_LOOK = 6             # закритих 1h-свічок назад — шукаємо пробій коробки
 DISCHARGE_LOOK_LTF = 16        # закритих 15m-свічок назад (4 год)
-# TF / спосіб підтвердження розряду (рівень — завжди коробка 1h). 'v1h' (24.11) —
-# звичайний старт розряду, підтверджений САМИМ ОСТАННІМ VOB 1H на графіку в його бік.
-DISCHARGE_TFS = ('1h', '15m', '5m', 'v1h')
+# TF / спосіб підтвердження розряду (рівень — завжди коробка 1h). 'v15' (24.11) —
+# звичайний старт розряду, підтверджений САМИМ ОСТАННІМ VOB 15m на графіку в його бік
+# (29.11: було VOB 1H — ключ 'v1h' нормалізується в 'v15').
+DISCHARGE_TFS = ('1h', '15m', '5m', 'v15')
 DISCHARGE_TF_UA = {'1h': '1H закриття', '15m': '15m закриття', '5m': '5m CHoCH+BOS',
-                   'v1h': '📦 VOB 1H у бік розряду',
+                   'v15': '📦 VOB 15m у бік розряду',
                    'auto': '🎓 авто (найкращий за тінню)'}
 SL_DB = 'ai_selflearn_v1'      # 🎓 журнал самонавчання (окремо від стану рушія)
 SL_LEARN_SEC = 600             # перерахунок ваг — раз на 10 хв
@@ -171,7 +172,9 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['book'] = r['book']
     if r.get('sl_source') in AI_SL_SOURCES:
         s['sl_source'] = r['sl_source']
-    if r.get('discharge_tf') in DISCHARGE_TFS + ('auto',):
+    if r.get('discharge_tf') == 'v1h':      # 29.11: VOB 1H → VOB 15m
+        s['discharge_tf'] = 'v15'
+    elif r.get('discharge_tf') in DISCHARGE_TFS + ('auto',):
         s['discharge_tf'] = r['discharge_tf']
     if r.get('rdy_filter') in AI_RDY_FILTERS:
         s['rdy_filter'] = r['rdy_filter']
@@ -518,12 +521,12 @@ def discharge_state_ltf(closed_1h: List[Dict], closed_ltf: List[Dict], side: str
 
 
 def dis_pick(both: Dict, tf: str) -> Dict:
-    """Стан розряду ОБРАНОГО TF + `alts` (інші TF — для показу й тіні) + `vob1h`
-    (друге підтвердження — останній VOB 1H). ЧИСТА."""
+    """Стан розряду ОБРАНОГО TF + `alts` (інші TF — для показу й тіні) + `vob15`
+    (друге підтвердження — останній VOB 15m). ЧИСТА."""
     tf = tf if tf in DISCHARGE_TFS else '1h'
     out = dict((both or {}).get(tf) or (both or {}).get('1h') or {})
-    if (both or {}).get('vob1h') is not None:
-        out['vob1h'] = both['vob1h']
+    if (both or {}).get('vob15') is not None:
+        out['vob15'] = both['vob15']
     out['alts'] = [{k: ((both or {}).get(a) or {}).get(k) for k in ('state', 'tf', 'held', 'need', 't', 'note')}
                    for a in DIS_SHADOW_TFS if a != tf and (both or {}).get(a)]
     return out
@@ -644,22 +647,22 @@ def vob_detect(closed_5m: List[Dict], params: Optional[Dict] = None) -> Optional
                                 combine_obs=bool(p.get('combine_obs', False)))
 
 
-def vob1h_check(obs: Optional[Dict], side: str) -> Dict:
+def vob15_check(obs: Optional[Dict], side: str) -> Dict:
     """📦 Друге підтвердження розряду (24.11). ЧИСТА.
-    `obs` — результат детектора Volumized OB над 1h-свічками (з ЖИВОЮ, як на
+    `obs` — результат детектора Volumized OB над 15m-свічками (з ЖИВОЮ, як на
     графіку). Береться РІВНО `latest_ob` — самий останній блок, що бот малює
     останнім; старіший блок у бік НЕ підставляється.
-    → {ok, side, t, top, bottom, breaker, note}: ok лише коли останній VOB 1H
+    → {ok, side, t, top, bottom, breaker, note}: ok лише коли останній VOB 15m
     у бік `side` і не зламаний (breaker)."""
     sd = str(side).upper()
     out = {'ok': False, 'side': None, 't': None, 'top': None, 'bottom': None,
            'breaker': False, 'note': ''}
     if obs is None:
-        out['note'] = 'VOB 1H не порахувався (немає закритих свічок 1h)'
+        out['note'] = 'VOB 15m не порахувався (немає свічок 15m)'
         return out
     lo = (obs or {}).get('latest_ob')
     if not lo:
-        out['note'] = 'останнього VOB 1H на графіку немає'
+        out['note'] = 'останнього VOB 15m на графіку немає'
         return out
     vs = 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
     try:
@@ -669,25 +672,25 @@ def vob1h_check(obs: Optional[Dict], side: str) -> Dict:
     out.update(side=vs, t=_bar_sec({'t': lo.get('formation_time') or lo.get('start_time')}),
                breaker=bool(lo.get('breaker')))
     if vs != sd:
-        out['note'] = f'останній VOB 1H — {vs}, проти розряду {sd}'
+        out['note'] = f'останній VOB 15m — {vs}, проти розряду {sd}'
     elif lo.get('breaker'):
-        out['note'] = f'останній VOB 1H ({vs}) зламано — breaker'
+        out['note'] = f'останній VOB 15m ({vs}) зламано — breaker'
     else:
-        out.update(ok=True, note=f'останній VOB 1H — {vs}, у бік розряду')
+        out.update(ok=True, note=f'останній VOB 15m — {vs}, у бік розряду')
     return out
 
 
-def discharge_state_v1h(st_1h: Optional[Dict], v1: Optional[Dict]) -> Dict:
-    """📦 Підтвердження розряду САМИМ ОСТАННІМ VOB 1H (вимога 24.11). ЧИСТА.
+def discharge_state_v15(st_1h: Optional[Dict], v1: Optional[Dict]) -> Dict:
+    """📦 Підтвердження розряду САМИМ ОСТАННІМ VOB 15m (вимога 24.11). ЧИСТА.
     «Має бути звичайний старт розряду, а підтвердженням — саме існуючий на
-    графіку VOB 1H в його сторону.» Старт — 1h-стан розряду (пробій коробки,
+    графіку VOB 15m в його сторону.» Старт — 1h-стан розряду (пробій коробки,
     і на живій свічці теж), без вимоги утримання закритими свічками:
-    • старт є + останній VOB 1H у бік і не зламаний → 'confirmed';
-    • старт є, VOB 1H немає / проти / breaker → 'pending' (чекаємо блок);
+    • старт є + останній VOB 15m у бік і не зламаний → 'confirmed';
+    • старт є, VOB 15m немає / проти / breaker → 'pending' (чекаємо блок);
     • хибний старт 1h ('false') → 'false'; пробою немає → 'none'."""
     st, v1 = dict(st_1h or {}), v1 or {}
-    out = {'state': 'none', 'tf': 'v1h', 'edge': st.get('edge'), 'box_hi': st.get('box_hi'),
-           'box_lo': st.get('box_lo'), 't': None, 'held': 0, 'need': 1, 'vob1h': v1,
+    out = {'state': 'none', 'tf': 'v15', 'edge': st.get('edge'), 'box_hi': st.get('box_hi'),
+           'box_lo': st.get('box_lo'), 't': None, 'held': 0, 'need': 1, 'vob15': v1,
            'note': ''}
     s1 = st.get('state')
     if s1 == 'false':
@@ -699,10 +702,10 @@ def discharge_state_v1h(st_1h: Optional[Dict], v1: Optional[Dict]) -> Dict:
     if v1.get('ok'):
         ts = [t for t in (st.get('t'), v1.get('t')) if t]
         out.update(state='confirmed', held=1, t=max(ts) if ts else None,
-                   note='старт розряду + ' + (v1.get('note') or 'останній VOB 1H у бік розряду'))
+                   note='старт розряду + ' + (v1.get('note') or 'останній VOB 15m у бік розряду'))
     else:
         out.update(state='pending', t=st.get('t'),
-                   note='розряд стартував, чекаємо VOB 1H у бік: ' + (v1.get('note') or 'немає даних'))
+                   note='розряд стартував, чекаємо VOB 15m у бік: ' + (v1.get('note') or 'немає даних'))
     return out
 
 
@@ -2758,19 +2761,20 @@ class AiEngine:
         except Exception as e:
             for k in ('vob', 'vobl'):
                 out.setdefault(k, {'state': 'none', 'tf': k, 'note': f'помилка VOB: {e}'[:120]})
-        try:        # 📦 спосіб підтвердження «VOB 1H у бік розряду»
-            out['vob1h'] = vob1h_check(self._vob1h_obs(symbol), side)
+        try:        # 📦 спосіб підтвердження «VOB 15m у бік розряду»
+            out['vob15'] = vob15_check(self._vob15_obs(symbol), side)
         except Exception as e:
-            out['vob1h'] = {'ok': False, 'note': f'помилка VOB 1H: {e}'[:120]}
-        out['v1h'] = discharge_state_v1h(out.get('1h'), out['vob1h'])
+            out['vob15'] = {'ok': False, 'note': f'помилка VOB 15m: {e}'[:120]}
+        out['v15'] = discharge_state_v15(out.get('1h'), out['vob15'])
         return out
 
-    def _vob1h_obs(self, symbol: str) -> Optional[Dict]:
-        """VOB 1H «як на графіку»: 1h-свічки кешу рушія РАЗОМ із живою, параметри
-        «📦 Volumized OB Trend» разом із Zone Count / Combine. Без мережі."""
+    def _vob15_obs(self, symbol: str) -> Optional[Dict]:
+        """VOB 15m «як на графіку» (вимога 29.11, ЗАМІЩУЄ VOB 1H): 15m-свічки кешу
+        рушія РАЗОМ із живою, параметри «📦 Volumized OB Trend» разом із Zone
+        Count / Combine. Без мережі."""
         vp = self._vob_params()
         with self._pro_lock:
-            hit = (self._pro_bars.get(str(symbol or '').upper()) or {}).get('1h')
+            hit = (self._pro_bars.get(str(symbol or '').upper()) or {}).get('15m')
         rows = list(hit[1]) if hit else []
         if len(rows) < int(vp['swing_length']) + 5:
             return None
@@ -2855,7 +2859,7 @@ class AiEngine:
                     pass
             if tf == '1h':
                 lead = {}
-                for ltf in ('15m', '5m', 'vob', 'vobl', 'v1h'):
+                for ltf in ('15m', '5m', 'vob', 'vobl', 'v15'):
                     early = [r for r in self._dis_shadow if r.get('S') == S and r.get('side') == side
                              and r.get('tf') == ltf and 0 <= now - float(r.get('t') or 0) <= 4 * 3600]
                     if early:
@@ -3954,7 +3958,7 @@ class AiEngine:
                       'done': len([r for r in self._sl_exits if r.get('done') and r.get('res')])}
         L['dis_tf'] = self.dis_tf()
         L['last'] = [{k: r.get(k) for k in ('S', 'side', 'scen', 't', 'px', 'risk', 'res', 'r',
-                                            'mfe', 'mae', 'conf', 'vob1h', 'block')}
+                                            'mfe', 'mae', 'conf', 'vob15', 'block')}
                      for r in self._sl_entries[-12:]][::-1]
         L['last_exits'] = [{k: r.get(k) for k in ('S', 'side', 'verdict', 't', 'px', 'res', 'mfe', 'mae')}
                            for r in self._sl_exits[-8:]][::-1]

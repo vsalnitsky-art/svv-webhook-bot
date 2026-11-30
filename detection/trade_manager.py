@@ -207,6 +207,93 @@ def closed_stats(trades) -> Dict:
     }
 
 
+def exchange_period_stats(records, bot_trades, skew_sec=60, tail_sec=180) -> Dict:
+    """🏦 ЧИСТА: панель «P&L · закриті угоди» з ФАКТУ БІРЖІ (вимога 29.11).
+
+    `records` — записи Bybit closed-pnl за період (усі монети); `bot_trades` —
+    закриті РЕАЛЬНІ угоди бота (для групування). Bybit пише запис на КОЖНЕ
+    закриття (TP-1 і фінальне закриття — два записи однієї угоди), тож записи
+    групуються в угоди за ТИМ САМИМ правилом, що `exchange_close_summary`
+    (монета · бік ордера закриття · час від відкриття до закриття + хвіст).
+    Запис, що не належить жодній угоді бота (закрито вручну на біржі / угода
+    поза ботом), — окрема угода (`outside`). Числа — сума closedPnl біржі
+    (нетто з комісіями й фандингом); бот рахує лише похідні (W/L, PF, %)."""
+    recs = [r for r in (records or []) if isinstance(r, dict)]
+
+    def _ts(r):
+        return int(r.get('updated_time') or r.get('created_time') or 0) / 1000.0
+
+    used = set()
+    groups = []
+    matched_bot = 0
+    for c in sorted(bot_trades or [], key=lambda x: float(x.get('closed_at') or 0)):
+        side = c.get('side')
+        if side not in ('LONG', 'SHORT'):
+            continue
+        sym = str(c.get('symbol') or '').upper()
+        want = 'Sell' if side == 'LONG' else 'Buy'
+        try:
+            o = float(c.get('opened_at') or 0)
+            cl = float(c.get('closed_at') or 0)
+        except (TypeError, ValueError):
+            continue
+        lo = (o - skew_sec) if o > 0 else (cl - 86400)
+        hi = cl + tail_sec
+        g = [i for i, r in enumerate(recs)
+             if i not in used and str(r.get('symbol') or '').upper() == sym
+             and r.get('side') == want and lo <= _ts(r) <= hi]
+        if g:
+            used.update(g)
+            matched_bot += 1
+            groups.append(([recs[i] for i in g], side, sym, False))
+    for i, r in enumerate(recs):
+        if i not in used:
+            side = 'LONG' if r.get('side') == 'Sell' else 'SHORT'
+            groups.append(([r], side, str(r.get('symbol') or '').upper(), True))
+
+    def _f(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+
+    nets, pcts, fees = [], [], 0.0
+    for rs, side, _sym, _out in groups:
+        nets.append(sum(_f(r.get('closed_pnl')) or 0.0 for r in rs))
+        for r in rs:
+            fees += (_f(r.get('open_fee')) or 0.0) + (_f(r.get('close_fee')) or 0.0)
+        ev = sum(_f(r.get('cum_entry_value')) or 0.0 for r in rs)
+        xv = sum(_f(r.get('cum_exit_value')) or 0.0 for r in rs)
+        if ev > 0 and xv > 0:
+            pcts.append((xv - ev) / ev * 100.0 * (1 if side == 'LONG' else -1))
+    n = len(nets)
+    wins = sum(1 for v in nets if v > 0)
+    losses = sum(1 for v in nets if v < 0)
+    win_v = [v for v in nets if v > 0]
+    loss_v = [v for v in nets if v < 0]
+    gp, gl = sum(win_v), sum(loss_v)
+    return {
+        'source': 'exchange',
+        'records': len(recs),
+        'total_closed': n,
+        'outside': sum(1 for g in groups if g[3]),
+        'matched_bot': matched_bot,
+        'wins': wins, 'losses': losses, 'breakeven': n - wins - losses,
+        'win_rate': round(wins / n * 100, 1) if n else 0,
+        'total_pnl_usd': round(sum(nets), 2),
+        'gross_profit_usd': round(gp, 2),
+        'gross_loss_usd': round(gl, 2),
+        'profit_factor': (round(gp / abs(gl), 2) if gl < 0 else None),
+        'avg_win_usd': round(gp / len(win_v), 2) if win_v else 0,
+        'avg_loss_usd': round(gl / len(loss_v), 2) if loss_v else 0,
+        'best_usd': round(max(nets), 2) if nets else 0,
+        'worst_usd': round(min(nets), 2) if nets else 0,
+        'avg_pnl_pct': round(sum(pcts) / len(pcts), 2) if pcts else 0,
+        'not_exchange': 0,
+        'total_fees_usd': round(fees, 4),
+    }
+
+
 def paper_margin_pct_of(settings):
     """🧪 ЧИСТА: % депозиту на угоду (маржа) — `paper_margin_pct`, 0.01…100,
     деф. 3."""
@@ -9792,6 +9879,57 @@ class TradeManager:
             _trade_usd(c) for c in src
             if lo is None or float(c.get('closed_at') or 0) >= lo), 2)
         return st
+
+    EXCH_STATS_TTL_SEC = 60.0
+    EXCH_STATS_MAX_DAYS = 180
+
+    def exchange_stats_for_period(self, t_from=None, t_to=None) -> Dict:
+        """🏦 Панель P&L реальної книги з ФАКТУ Bybit за [t_from, t_to) + звірка з
+        ботом (вимога 29.11). Кеш EXCH_STATS_TTL_SEC на період; без меж →
+        від найстарішої закритої угоди бота (≤ EXCH_STATS_MAX_DAYS діб)."""
+        now = time.time()
+        with self._lock:
+            src = list(self._closed_trades)
+        hi = float(t_to) if t_to not in (None, '') else now
+        hi = min(hi, now)
+        if t_from not in (None, ''):
+            lo = float(t_from)
+        else:
+            olds = [float(c.get('opened_at') or c.get('closed_at') or 0) for c in src]
+            olds = [x for x in olds if x > 0]
+            lo = (min(olds) - 3600) if olds else (now - 30 * 86400)
+        lo = max(lo, now - self.EXCH_STATS_MAX_DAYS * 86400)
+        key = (int(lo // 60), int(hi // 60))
+        cache = getattr(self, '_exch_stats_cache', None)
+        if cache is None:
+            cache = self._exch_stats_cache = {}
+        hit = cache.get(key)
+        if hit and now - hit[0] < self.EXCH_STATS_TTL_SEC:
+            return hit[1]
+        bot_in = [c for c in src if lo <= float(c.get('closed_at') or 0) < hi]
+        bot = closed_stats(bot_in)
+        fn = getattr(self.bybit, 'get_closed_pnl_range', None) if self.bybit else None
+        if not callable(fn):
+            out = {'ok': False, 'reason': 'Bybit недоступний', 'bot': bot}
+        else:
+            recs, err = fn(lo, hi)
+            if err:
+                out = {'ok': False, 'reason': err, 'bot': bot}
+                if hit:                      # біржа лягла — останній відомий факт
+                    out = dict(hit[1], stale=True)
+            else:
+                recs = [r for r in recs
+                        if lo <= int(r.get('updated_time') or r.get('created_time') or 0) / 1000.0 < hi]
+                ex = exchange_period_stats(recs, src)
+                out = {'ok': True, 'stats': ex, 'bot': bot,
+                       'delta_usd': round(ex['total_pnl_usd'] - bot['total_pnl_usd'], 2),
+                       'from': lo, 'to': hi, 'at': now}
+        if out.get('ok') and not out.get('stale'):
+            cache[key] = (now, out)
+            if len(cache) > 32:
+                for k in sorted(cache, key=lambda k: cache[k][0])[:len(cache) - 32]:
+                    cache.pop(k, None)
+        return out
 
     def trade_days(self, shadow: bool = False):
         """📅 Закриті угоди для календаря: [[closed_at, $ нетто, рух %]] —

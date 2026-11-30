@@ -624,34 +624,73 @@ class BybitConnector:
             result = self._handle_response(response)
             if result is None:
                 return []
-            out = []
-            for r in (result.get('list') or []):
-                out.append({
-                    'symbol': r.get('symbol'),
-                    # Bybit side тут — напрямок ОРДЕРА ЗАКРИТТЯ (протилежний
-                    # до напрямку позиції): Buy = закриття SHORT, Sell = закриття LONG.
-                    'side': r.get('side'),
-                    'qty': self._safe_float(r.get('qty')),
-                    'avg_entry_price': self._safe_float(r.get('avgEntryPrice')),
-                    'avg_exit_price': self._safe_float(r.get('avgExitPrice')),
-                    'closed_pnl': self._safe_float(r.get('closedPnl')),
-                    # Факт біржі: вартість входу/виходу, комісії, плече.
-                    # Поля, яких біржа не віддала, лишаються None (не 0) —
-                    # «невідомо» не можна показувати як «нуль комісії».
-                    'cum_entry_value': self._opt_float(r.get('cumEntryValue')),
-                    'cum_exit_value': self._opt_float(r.get('cumExitValue')),
-                    'open_fee': self._opt_float(r.get('openFee')),
-                    'close_fee': self._opt_float(r.get('closeFee')),
-                    'leverage': self._opt_float(r.get('leverage')),
-                    'fill_count': self._opt_float(r.get('fillCount')),
-                    'order_id': r.get('orderId'),
-                    'created_time': int(r.get('createdTime') or 0),
-                    'updated_time': int(r.get('updatedTime') or 0),
-                })
-            return out
+            return [self._closed_rec(r) for r in (result.get('list') or [])]
         except Exception as e:
             print(f"[BYBIT] get_closed_pnl error for {symbol}: {e}")
             return []
+
+    def _closed_rec(self, r: Dict) -> Dict:
+        """Один запис Bybit closed-pnl → наш словник (ЄДИНЕ місце розбору)."""
+        return {
+            'symbol': r.get('symbol'),
+            # Bybit side тут — напрямок ОРДЕРА ЗАКРИТТЯ (протилежний
+            # до напрямку позиції): Buy = закриття SHORT, Sell = закриття LONG.
+            'side': r.get('side'),
+            'qty': self._safe_float(r.get('qty')),
+            'avg_entry_price': self._safe_float(r.get('avgEntryPrice')),
+            'avg_exit_price': self._safe_float(r.get('avgExitPrice')),
+            'closed_pnl': self._safe_float(r.get('closedPnl')),
+            # Факт біржі: вартість входу/виходу, комісії, плече.
+            # Поля, яких біржа не віддала, лишаються None (не 0) —
+            # «невідомо» не можна показувати як «нуль комісії».
+            'cum_entry_value': self._opt_float(r.get('cumEntryValue')),
+            'cum_exit_value': self._opt_float(r.get('cumExitValue')),
+            'open_fee': self._opt_float(r.get('openFee')),
+            'close_fee': self._opt_float(r.get('closeFee')),
+            'leverage': self._opt_float(r.get('leverage')),
+            'fill_count': self._opt_float(r.get('fillCount')),
+            'order_id': r.get('orderId'),
+            'created_time': int(r.get('createdTime') or 0),
+            'updated_time': int(r.get('updatedTime') or 0),
+        }
+
+    CLOSED_RANGE_WINDOW_SEC = 7 * 86400   # ліміт Bybit на одне вікно startTime..endTime
+    CLOSED_RANGE_MAX_PAGES = 10           # ×100 записів на вікно
+
+    def get_closed_pnl_range(self, start_s: float, end_s: float):
+        """🏦 УСІ записи closed-pnl рахунку (усі монети) за [start_s, end_s).
+        Вікна по 7 діб (ліміт Bybit) × сторінки по 100 (cursor).
+        → (записи, None) або ([], причина). Без ключа / помилка — причина."""
+        if not self.api_key:
+            return [], 'немає API-ключа'
+        out, seen = [], set()
+        try:
+            t = float(start_s)
+            end = float(end_s)
+            while t < end:
+                w_end = min(end, t + self.CLOSED_RANGE_WINDOW_SEC)
+                cursor = None
+                for _ in range(self.CLOSED_RANGE_MAX_PAGES):
+                    kw = dict(category='linear', startTime=int(t * 1000),
+                              endTime=int(w_end * 1000) - 1, limit=100)
+                    if cursor:
+                        kw['cursor'] = cursor
+                    result = self._handle_response(self.session.get_closed_pnl(**kw))
+                    if result is None:
+                        return [], 'біржа не віддала closed-pnl'
+                    for r in (result.get('list') or []):
+                        rec = self._closed_rec(r)
+                        k = (rec['order_id'], rec['updated_time'], rec['symbol'])
+                        if k not in seen:
+                            seen.add(k)
+                            out.append(rec)
+                    cursor = result.get('nextPageCursor') or None
+                    if not cursor or not (result.get('list') or []):
+                        break
+                t = w_end
+            return out, None
+        except Exception as e:
+            return [], f'помилка closed-pnl: {e}'[:160]
 
 
 # ===== Singleton =====

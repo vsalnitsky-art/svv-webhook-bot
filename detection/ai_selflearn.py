@@ -94,11 +94,11 @@ def entry_new(S, side, scen, t, px, risk_pct=None, feat=None, conf=None,
     if not p or p <= 0 or str(side).upper() not in ('LONG', 'SHORT'):
         return None
     d = dis or {}
-    v1 = d.get('vob1h') or {}
+    v1 = d.get('vob15') or {}
     return {'k': f'{S}|{str(side).upper()}|{scen}|{int(t)}', 'S': S, 'side': str(side).upper(),
             'scen': scen or '', 'src': src, 't': int(t), 'px': p, 'risk': round(risk_of(risk_pct), 3),
             'feat': dict(feat or {}), 'conf': _f(conf), 'dis_tf': d.get('tf'),
-            'dis_state': d.get('state'), 'vob1h': v1.get('ok') if v1 else None,
+            'dis_state': d.get('state'), 'vob15': v1.get('ok') if v1 else None,
             'block': (block or '')[:120], 'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
 
 
@@ -230,7 +230,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
                          'exp_r': round(sum(float(r.get('r') or 0) for r in rs) / len(rs), 3)})
     v1 = {}
     for key, cond in (('ok', True), ('no', False)):
-        rs = [r for r in done if r.get('scen') == 'E2' and r.get('vob1h') is cond]
+        rs = [r for r in done if r.get('scen') == 'E2' and r.get('vob15') is cond]
         if rs:
             v1[key] = {'n': len(rs), 'wr': round(100.0 * sum(1 for r in rs if r['res'] == 'win') / len(rs), 1),
                        'exp_r': round(sum(float(r.get('r') or 0) for r in rs) / len(rs), 3)}
@@ -250,10 +250,10 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         al = _f((st or {}).get('avg_last'))
         by[tf] = {'done': dn, 'avg_last': al}
     cands = [(v['avg_last'], tf) for tf, v in by.items()
-             if tf in ('1h', '15m', '5m', 'v1h') and v['done'] >= DIS_MIN_DONE and v['avg_last'] is not None]
+             if tf in ('1h', '15m', '5m', 'v15') and v['done'] >= DIS_MIN_DONE and v['avg_last'] is not None]
     if cands:
         best = max(cands)[1]
-    return {'scen': scen, 'conf': conf, 'vob1h': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
+    return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},
             'exits': {'n': len(exits or []), 'done': len(xd)}}

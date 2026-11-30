@@ -54,8 +54,17 @@ def test_banner_side_needs_enough_coins():
 def test_book_decide_like_mm_gates():
     ok = sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'SHORT')
     assert ok[0] and ok[1] and ok[2].endswith(':✓')
-    no = sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'LONG')
-    assert no[0] and not no[1] and 'SHORT' in no[3]
+    # 29.11: напрямку вкладки більше немає — ворота вимкнені → проходить
+    # кожна монета таблиці; увімкнені → потенціал у бік сигналу.
+    assert sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'LONG')[1]
+    s = {'spring_gate_enabled': True, 'spring_min_pot': 40}
+    no = sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'LONG', settings=s)
+    assert no[0] and not no[1] and 'потенціал LONG 10 < 40' in no[3]
+    assert sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'SHORT', settings=s)[1]
+    s2 = {'spring_gate_enabled': False, 'spring_charge_gate_enabled': True, 'spring_min_charge': 80}
+    assert not sg.book_decide(sg.TAG_WL, _rec(10, 50), None, 'SHORT', settings=s2)[1], 'заряд 70 < 80'
+    s3 = {'spring_gate_enabled': False, 'spring_charge_gate_enabled': False}
+    assert sg.book_decide(sg.TAG_WL, _rec(0, 0, state='flat'), None, 'LONG', settings=s3)[1], 'вимкнені → уся таблиця'
     miss = sg.book_decide(sg.TAG_XS, None, None, 'LONG')
     assert not miss[1] and 'немає в таблиці' in miss[3], '«невідомо» ≠ «за напрямком»'
     bn = sg.book_decide(sg.TAG_WL, _rec(10, 50), 'LONG', 'SHORT', need_banner=True)
@@ -71,7 +80,7 @@ def test_passes_gates_uses_enabled_spring_gates():
     assert not sg.passes_gates(_rec(10, 35), s)[0], 'потенціал < порогу'
     s2 = dict(s, spring_charge_gate_enabled=True, spring_min_charge=80)
     assert not sg.passes_gates(_rec(10, 58, charge=70), s2)[0], 'заряд < порогу'
-    assert not sg.passes_gates(_rec(10, 58, state='flat'), s)[0], 'без напрямку'
+    assert sg.passes_gates(_rec(10, 58, state='flat'), s)[:2] == (True, 'SHORT'), '29.11: ворота, а не вкладка'
     pot = lambda rec, side: 99
     assert sg.passes_gates(_rec(10, 35), s, pot)[0], 'потенціал — через spring_coil.potential'
 

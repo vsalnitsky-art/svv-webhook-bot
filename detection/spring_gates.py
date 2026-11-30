@@ -79,30 +79,26 @@ def banner_side(agg: Optional[Dict]) -> Optional[str]:
 
 def passes_gates(rec: Optional[Dict], settings: Dict, potential=None,
                  adir: Optional[Dict] = None) -> Tuple[bool, Optional[str], str]:
-    """Монета 🌀 WATCHLIST «проходить ворота» → (ok, бік, причина).
-
-    Бік = вкладка монети; далі КОЖНІ увімкнені ворота «Пружини» мусять
-    пропустити сигнал саме в цей бік: потенціал ≥ порогу (`spring_gate_enabled`)
-    і заряд ≥ порогу (`spring_charge_gate_enabled`). `potential(rec, side)` —
-    `spring_coil.potential` (враховує вистріл); без нього — сирий pot_*."""
-    s = settings or {}
+    """Монета «проходить ворота» Пружини → (ok, бік, причина) — для кантa в
+    таблиці й «Рекомендованих». ТЕ САМЕ правило, що «Через Пружину-…»
+    (`gates_check`, вимога 29.11): ворота Пружини увімкнені → бік, у який вони
+    пропускають; вимкнені → кожна монета таблиці. Бік для показу — за ⚠
+    аномаліями / вкладкою, інакше більший потенціал."""
     if not isinstance(rec, dict) or rec.get('ok') is False:
         return False, None, 'немає запису'
-    side, _src, lbl = dir_of(rec, adir)
+    side, _src, _lbl = dir_of(rec, adir)
     if side is None:
-        return False, None, lbl
-    if s.get('spring_gate_enabled', True):
-        need = _f(s.get('spring_min_pot', 40))
-        pot = potential(rec, side) if potential else None
-        if pot is None:
-            pot = _f(rec.get('pot_long' if side == 'LONG' else 'pot_short'))
-        if _f(pot) < need:
-            return False, side, f'потенціал {side} {_f(pot):.0f} < {need:.0f}'
-    if s.get('spring_charge_gate_enabled', False):
-        need = _f(s.get('spring_min_charge', 50))
-        if _f(rec.get('charge')) < need:
-            return False, side, f'заряд {_f(rec.get("charge")):.0f} < {need:.0f}'
-    return True, side, ''
+        pl, ps = _f(rec.get('pot_long')), _f(rec.get('pot_short'))
+        order = ['LONG', 'SHORT'] if pl >= ps else ['SHORT', 'LONG']
+    else:
+        order = [side] + [x for x in SIDES if x != side]
+    first_why = ''
+    for sd in order:
+        ok, _l, why = gates_check(rec, sd, settings, potential)
+        if ok:
+            return True, sd, ''
+        first_why = first_why or why
+    return False, order[0], first_why
 
 
 STATE_UA = {'building': '⏳ заряджається', 'flat': '😴 без заряду',
@@ -129,16 +125,48 @@ def scan_member(row: Optional[Dict], wl_rec: Optional[Dict], min_charge) -> Tupl
     return None, ''
 
 
+def gates_check(rec: Optional[Dict], side: str, settings: Optional[Dict] = None,
+                potential=None) -> Tuple[bool, str, str]:
+    """Ворота самої «Пружини» для монети в бік сигналу → (ok, підпис, причина).
+
+    ТІ САМІ пороги, що 🌀 «потенціал ≥» (`spring_gate_enabled`/`spring_min_pot`)
+    і 🔋 «заряд ≥» (`spring_charge_gate_enabled`/`spring_min_charge`); вимкнені
+    ворота не діють (монета проходить уже тим, що стоїть у таблиці)."""
+    if settings is None:            # налаштувань не дали → лише «в таблиці»
+        return True, 'в таблиці', ''
+    s = settings
+    lbl = []
+    if s.get('spring_gate_enabled', True):
+        need = _f(s.get('spring_min_pot', 40))
+        pot = potential(rec, side) if potential else None
+        if pot is None:
+            pot = _f(rec.get('pot_long' if side == 'LONG' else 'pot_short'))
+        lbl.append(f'пот.{side[0]} {_f(pot):.0f}≥{need:.0f}')
+        if _f(pot) < need:
+            return False, ' · '.join(lbl), f'потенціал {side} {_f(pot):.0f} < {need:.0f}'
+    if s.get('spring_charge_gate_enabled', False):
+        need = _f(s.get('spring_min_charge', 50))
+        lbl.append(f'заряд {_f(rec.get("charge")):.0f}≥{need:.0f}')
+        if _f(rec.get('charge')) < need:
+            return False, ' · '.join(lbl), f'заряд {_f(rec.get("charge")):.0f} < {need:.0f}'
+    return True, ' · '.join(lbl) or 'в таблиці', ''
+
+
 def book_decide(tag: str, rec: Optional[Dict], banner: Optional[str], side: str,
                 need_banner: bool = False, src: str = '',
-                adir: Optional[Dict] = None) -> Tuple[bool, bool, str, str]:
-    """(applies, ok, chip, reason) воріт однієї «Пружини». Монета мусить бути в
-    таблиці (запис Пружини), а БІК — за ⚠ аномаліями (`dir_of`)."""
+                adir: Optional[Dict] = None, settings: Optional[Dict] = None,
+                potential=None) -> Tuple[bool, bool, str, str]:
+    """(applies, ok, chip, reason) воріт однієї «Пружини».
+
+    🌀 ВИМОГА 29.11 (ЗАМІЩУЄ «бік за ⚠ аномаліями / вкладкою» 10.11-18.11):
+    «Через Пружину-…» = монета Є в таблиці цієї Пружини і проходить ворота
+    самої Пружини (🌀 потенціал у бік сигналу ≥ / 🔋 заряд ≥), коли вони
+    увімкнені; ворота вимкнені → проходить кожна монета таблиці. Напрямку
+    вкладки / аномалій тут більше НЕМАЄ (`adir` лишився для сумісності)."""
     side = str(side or '').upper()
     name = NAME.get(tag, tag)
     if side not in SIDES:
         return (False, True, '', '')
-    cs, how, lbl = dir_of(rec, adir)
     bn = f' · банер {banner or "⚖"}' if need_banner else ''
     where = f' · {src}' if src and src != 'скан' else ''
     if rec is None:
@@ -147,14 +175,10 @@ def book_decide(tag: str, rec: Optional[Dict], banner: Optional[str], side: str,
                     f'{name}: {src} — у таблицю скану не пройшла б (сигнал {side} відхилено)')
         return (True, False, f'{tag}[немає в таблиці{bn}]:✗',
                 f'{name}: монети немає в таблиці (сигнал {side} відхилено)')
-    if cs != side:
-        if how == 'anom':
-            why = f'{name}: ⚠ аномалії обсягу показують рух {cs}, а сигнал {side}'
-        elif how == 'mixed':
-            why = f'{name}: {lbl} — напрямку немає, сигнал {side} відхилено'
-        else:
-            why = f'{name}: {lbl.replace("вкладка", "монета у вкладці")}, а сигнал {side}'
-        return (True, False, f'{tag}[{lbl}{bn}{where}]:✗', why)
+    ok, lbl, why = gates_check(rec, side, settings, potential)
+    if not ok:
+        return (True, False, f'{tag}[{lbl}{bn}{where}]:✗',
+                f'{name}: {why} (сигнал {side} відхилено)')
     if need_banner and banner != side:
         return (True, False, f'{tag}[{lbl}{bn}{where}]:✗',
                 f'{name}: банер «Куди накручено» {banner or "⚖"}, а сигнал {side}')

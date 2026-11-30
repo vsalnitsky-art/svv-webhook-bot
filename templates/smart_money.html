@@ -1164,6 +1164,9 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .bb-bar { height: 4px; border-radius: 2px; background: #ef454a; margin-top: 5px; overflow: hidden; }
 .bb-bar > i { display: block; height: 100%; background: #20b26c; }
 .bb-empty { color: #71757a; font-size: 0.76rem; padding: 14px 4px; }
+.bb-recon { font-size: 0.7rem; color: #8b929e; padding: 6px 2px 0; font-variant-numeric: tabular-nums; }
+.bb-recon b { color: #dde3ee; font-weight: 600; }
+.bb-recon .ok { color: #20b26c; } .bb-recon .bad { color: #f7a600; }
 .bb-eye { background: #101115; border: 1px solid #2b2f36; color: #adb1b8; font-size: 0.7rem;
     padding: 3px 10px; border-radius: 6px; cursor: pointer; font-weight: 600; white-space: nowrap; }
 .bb-eye:hover { color: #fff; border-color: #3a3f47; }
@@ -2699,7 +2702,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                         <input type="checkbox" id="sm-mms-gate-banner" onchange="updateMmGate()">
                         за банером VSV-SBR
                     </label>
-                    <label class="sm-checkbox" title="🌀 Ворота «Через Пружину-WL»: монета з таблиці 🌀 Пружина (WATCHLIST), а НАПРЯМОК — за ⚠ аномаліями обсягу (вимога 18.11): у який бік ішли рухи ціни за останні 6 год (поглинання, кульмінації, зміна ініціативи, продовження — те саме читання, що в 🤖 ШІ). Аномалії за LONG → проходить лише LONG-сигнал, за SHORT → лише SHORT; рухи в обидва боки (⇄) → сигнал відхиляється. Аномалії мовчать → береться вкладка таблиці (потенціал LONG/SHORT). Поки ворота увімкнені, аномалії ведуться для ВСІХ монет WATCHLIST (у статистику дослідження вони не йдуть). Напрямок аномалій видно значком ⚠▲/⚠▼ у колонці «Напрямок». ВИМК (дефолт).">
+                    <label class="sm-checkbox" title="🌀 Ворота «Через Пружину-WL»: сигнал проходить, лише коли монета Є в таблиці 🌀 Пружина (WATCHLIST) і проходить ворота самої Пружини — 🌀 «сигнали лише з потенціалом ≥» (потенціал у бік сигналу) і 🔋 «заряд ≥», якщо вони увімкнені. Обидва ворота Пружини вимкнені → проходить КОЖНА монета таблиці. Напрямок вкладки / аномалій сигнал не ріже. ВИМК (дефолт).">
                         <input type="checkbox" id="sm-sprw-gate" onchange="updateMmGate()">
                         🌀 Через Пружину-WL
                     </label>
@@ -2707,7 +2710,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                         <input type="checkbox" id="sm-sprw-gate-banner" onchange="updateMmGate()">
                         за банером Пружини-WL
                     </label>
-                    <label class="sm-checkbox" title="🔭 Ворота «Через Пружину-скан»: монета з таблиці 🔭 Пружина — скан біржі (монети WATCHLIST — за відбором скану: 🌀 заряджена і заряд ≥ фільтра), а НАПРЯМОК — за ⚠ аномаліями обсягу (вимога 18.11): у який бік ішли рухи ціни за останні 6 год. Рухи в обидва боки (⇄) → відмова; аномалії мовчать → вкладка таблиці. Напрямок аномалій — значок ⚠▲/⚠▼ у колонці «Напрямок». ВИМК (дефолт).">
+                    <label class="sm-checkbox" title="🔭 Ворота «Через Пружину-скан»: сигнал проходить, лише коли монета Є в таблиці 🔭 Пружина — скан біржі і проходить ворота Пружини — 🌀 потенціал у бік сигналу ≥ і 🔋 заряд ≥, якщо вони увімкнені; вимкнені → проходить кожна монета таблиці. Монета WATCHLIST (коли «Через Пружину-WL» вимкнено) судиться за відбором скану. Увімкнені обидва — кожна монета лише своєю таблицею. ВИМК (дефолт).">
                         <input type="checkbox" id="sm-sprx-gate" onchange="updateMmGate()">
                         🔭 Через Пружину-скан
                     </label>
@@ -5022,7 +5025,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         </div>
         <div class="aip-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2a2a">
             <label class="sm-checkbox" title="💥 «Пробій після стиснення» (E2) — лише ПІДТВЕРДЖЕНИЙ: пробій 24-год діапазону має закритись 1h-свічкою, і ще N закритих свічок мусять утримати ціну за межею (acceptance). Пробій лише на живій свічці або повернення в діапазон = хибний пробій, угоду не відкриваємо."><input type="checkbox" id="aip-dis-on" onchange="aipSave()"> 💥 розряд лише підтверджений</label>
-            <label title="TF, закриттям свічок якого підтверджується розряд. Рівень пробою — завжди межа 24-год коробки 1h (як і сама Пружина). 1H — надійніше, вхід до ~1-2 год пізніше; 15m — вхід на 30-45 хв раніше, але більше хибних стартів; 5m CHoCH+BOS — напрямок і сигнал дає внутрішня структура 5m: CHoCH у бік розряду, далі BOS, і свічка BOS закрилась за межею коробки 1h (CHoCH усередині коробки — шум, не сигнал); структура розвернулась після BOS — хибний старт. Вихід на хибному старті — завжди за закриттям 1h. Обидва варіанти бот веде в тіньовій статистиці нижче.">підтвердження <select id="aip-dis-tf" onchange="aipSave()"><option value="1h">1H (закриття)</option><option value="15m">15m (закриття)</option><option value="5m">5m CHoCH+BOS (структура)</option><option value="v1h" title="Звичайний старт розряду (пробій коробки 24 год, утримувати закритими свічками не треба) + САМИЙ ОСТАННІЙ Volumized OB на 1H (детектор і параметри «📦 Volumized OB Trend», свічки з живою — як на графіку) у бік розряду і не зламаний">📦 VOB 1H у бік розряду</option><option value="auto">🎓 авто (найкращий за тінню)</option></select></label>
+            <label title="TF, закриттям свічок якого підтверджується розряд. Рівень пробою — завжди межа 24-год коробки 1h (як і сама Пружина). 1H — надійніше, вхід до ~1-2 год пізніше; 15m — вхід на 30-45 хв раніше, але більше хибних стартів; 5m CHoCH+BOS — напрямок і сигнал дає внутрішня структура 5m: CHoCH у бік розряду, далі BOS, і свічка BOS закрилась за межею коробки 1h (CHoCH усередині коробки — шум, не сигнал); структура розвернулась після BOS — хибний старт. Вихід на хибному старті — завжди за закриттям 1h. Обидва варіанти бот веде в тіньовій статистиці нижче.">підтвердження <select id="aip-dis-tf" onchange="aipSave()"><option value="1h">1H (закриття)</option><option value="15m">15m (закриття)</option><option value="5m">5m CHoCH+BOS (структура)</option><option value="v15" title="Звичайний старт розряду (пробій коробки 24 год, утримувати закритими свічками не треба) + САМИЙ ОСТАННІЙ Volumized OB на 15m (детектор і параметри «📦 Volumized OB Trend», свічки з живою — як на графіку) у бік розряду і не зламаний">📦 VOB 15m у бік розряду</option><option value="auto">🎓 авто (найкращий за тінню)</option></select></label>
             <label id="aip-dis-bars-l" title="Скільки закритих 1h-свічок після пробою мусять утримати ціну за межею коробки">утримати ≥ <input type="number" id="aip-dis-bars" min="1" max="4" step="1" style="width:42px" onchange="aipSave()"> св. 1H</label>
             <label id="aip-dis-bars15-l" title="Скільки закритих 15m-свічок після пробою мусять утримати ціну за межею коробки 1h">утримати ≥ <input type="number" id="aip-dis-bars15" min="1" max="8" step="1" style="width:42px" onchange="aipSave()"> св. 15m</label>
             <label class="sm-checkbox" title="🪤 Угода ШІ, відкрита на «Старті розряду»: якщо закрита після входу 1h-свічка повернулась у коробку за межу пробою — розряду не було, вихід одразу (захисний, діє в обох режимах і попри заряд)."><input type="checkbox" id="aip-fs-exit" onchange="aipSave()"> 🪤 вихід на хибному старті</label>
@@ -5866,6 +5869,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                             title="Показати / сховати суми в панелі. За замовчуванням суми СХОВАНІ; вибір запамʼятовується в цьому браузері.">👁 Показати суми</button>
                 </div>
                 <div class="bb-kpis" id="tm-stats"></div>
+                <div class="bb-recon" id="tm-stats-recon"></div>
             </div>
             <!-- Decision Validation breakdown — shows win rate / avg PnL
                  grouped by the verdict the bot assigned at open. Critical
@@ -6004,10 +6008,10 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <span class="tm-es-cell" data-bucket="poor"></span>
             </div>
 
-            <h3 style="font-size:0.85rem;color:#a5b4fc;margin:12px 0 4px 0">
+            <h3 style="font-size:0.85rem;color:#a5b4fc;margin:12px 0 4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 Open Paper Positions <span id="tm-shadow-open-count" style="color:#666;font-weight:normal">(0)</span>
                 <span id="tm-shadow-stats-inline" style="color:#888;font-weight:normal;font-size:0.72rem;margin-left:8px"></span>
-                <span class="tm-cols-wrap" style="float:right;margin-left:8px"><button type="button" class="tm-copy-btn" style="font-size:0.7rem;padding:2px 10px" onclick="tmColsMenu('tm-shadow-open-table', this)" title="Показати / приховати колонки таблиць відкритих угод (вибір памʼятається в цьому браузері; спільний для реальних і paper)">👁 Колонки</button></span><button type="button" id="tm-shadow-close-all" onclick="closeAllTMShadow()" title="Закрити ВСІ відкриті paper-позиції за поточною ціною. Реальні угоди не чіпаються." style="float:right;font-size:0.7rem;font-weight:600;padding:3px 10px;border-radius:4px;border:1px solid rgba(239,68,68,0.5);background:rgba(239,68,68,0.12);color:#f87171;cursor:pointer">✖ Закрити всі</button>
+                <span class="tm-cols-wrap" style="margin-left:0;order:3"><button type="button" class="tm-copy-btn" style="font-size:0.7rem;padding:2px 10px" onclick="tmColsMenu('tm-shadow-open-table', this)" title="Показати / приховати колонки таблиць відкритих угод (вибір памʼятається в цьому браузері; спільний для реальних і paper)">👁 Колонки</button></span><button type="button" id="tm-shadow-close-all" onclick="closeAllTMShadow()" title="Закрити ВСІ відкриті paper-позиції за поточною ціною. Реальні угоди не чіпаються." style="order:2;margin-left:auto;font-size:0.7rem;font-weight:600;padding:3px 10px;border-radius:4px;border:1px solid rgba(239,68,68,0.5);background:rgba(239,68,68,0.12);color:#f87171;cursor:pointer">✖ Закрити всі</button>
             </h3>
             <div class="tm-hscroll"><table class="tm-table" id="tm-shadow-open-table">
                 <thead>
@@ -7005,7 +7009,7 @@ function _aiDecision(c) {
 }
 // 💥 Стан розряду для «💥 Старт розряду» (E2): пробій закрито й утримано /
 // чекаємо підтвердження / лише жива свічка / 🪤 хибний старт (вимога 23.11).
-const _AI_DIS_TF = {'1h': '1H', '15m': '15m', '5m': '5m CHoCH+BOS', 'vob': '5m VOB', 'vobl': '5m VOB останній', 'v1h': '📦 VOB 1H', auto: '🎓 авто'};
+const _AI_DIS_TF = {'1h': '1H', '15m': '15m', '5m': '5m CHoCH+BOS', 'vob': '5m VOB', 'vobl': '5m VOB останній', 'v15': '📦 VOB 15m', auto: '🎓 авто'};
 const _AI_DIS = {confirmed: ['💥 розряд підтверджено', '#4ade80'], pending: ['⏳ розряд: чекаємо підтвердження', '#fbbf24'],
     live: ['⏳ пробій лише на живій свічці', '#fbbf24'], false: ['🪤 хибний старт', '#f87171'], none: ['· пробою коробки немає', '#6b7280']};
 function _aiDisLine(c) {
@@ -7017,8 +7021,8 @@ function _aiDisLine(c) {
     const tip = (ds.note || '') + (ds.edge ? ' · межа пробою ' + fmtPriceJS(ds.edge) : '')
         + (ds.t ? ' · ' + _pcDM(ds.t) + ' ' + _pcHM(ds.t) : '')
         + alts.map(a => '\n' + nm(a.tf) + ' (тінь): ' + ((_AI_DIS[a.state] || [a.state])[0]) + (a.note ? ' — ' + a.note : '')).join('');
-    const altTxt = alts.filter(a => _AI_DIS[a.state]).map(a => ` <span style="color:#6b7280">· ${a.tf === '5m' ? '5M' : (a.tf === 'vob' ? 'VOB' : (a.tf === 'vobl' ? 'VOB↻' : (a.tf === 'v1h' ? 'VOB1H' : String(a.tf).toUpperCase())))}:${a.state === 'confirmed' ? '✓' : (a.state === 'false' ? '🪤' : '⏳')}</span>`).join('');
-    const pend = ds.state === 'pending' && ds.tf !== '5m' && ds.tf !== 'v1h' ? ' ' + (ds.held || 0) + '/' + (ds.need || 1) : '';
+    const altTxt = alts.filter(a => _AI_DIS[a.state]).map(a => ` <span style="color:#6b7280">· ${a.tf === '5m' ? '5M' : (a.tf === 'vob' ? 'VOB' : (a.tf === 'vobl' ? 'VOB↻' : (a.tf === 'v15' ? 'VOB15' : String(a.tf).toUpperCase())))}:${a.state === 'confirmed' ? '✓' : (a.state === 'false' ? '🪤' : '⏳')}</span>`).join('');
+    const pend = ds.state === 'pending' && ds.tf !== '5m' && ds.tf !== 'v15' ? ' ' + (ds.held || 0) + '/' + (ds.need || 1) : '';
     return `<div class="ai-sub" style="color:${col}" title="${tip.replace(/"/g, '&quot;')}">${t} <b>${nm(ds.tf || '1h')}</b>${pend}${altTxt}</div>`;
 }
 // 🏆🧠 Вердикт ГОЛОВНОГО МОЗКУ (база еталонів) для монети.
@@ -7211,8 +7215,8 @@ function _aipSelfLearnHTML(L) {
     }).join(' · ');
     const exv = Object.entries(L.exit || {}).map(([k, v]) =>
         `<span style="color:${v.ok ? '#cbd5e1' : '#f87171'}" title="${v.n} виходів: зарано ${v.early}, вчасно ${v.right}">${_AI_EXV_NM[k] || k}: вчасно ${Math.round((v.trust || 0) * 100)}%${v.ok ? '' : ' ⛔ сама не закриває'}</span>`).join(' · ');
-    const v1 = L.vob1h || {};
-    const v1t = (v1.ok || v1.no) ? `<div>📦 E2 з VOB 1H у бік: ${v1.ok ? v1.ok.wr + '% · ' + v1.ok.exp_r + 'R (' + v1.ok.n + ')' : '—'} · без: ${v1.no ? v1.no.wr + '% · ' + v1.no.exp_r + 'R (' + v1.no.n + ')' : '—'}</div>` : '';
+    const v1 = L.vob15 || {};
+    const v1t = (v1.ok || v1.no) ? `<div>📦 E2 з VOB 15m у бік: ${v1.ok ? v1.ok.wr + '% · ' + v1.ok.exp_r + 'R (' + v1.ok.n + ')' : '—'} · без: ${v1.no ? v1.no.wr + '% · ' + v1.no.exp_r + 'R (' + v1.no.n + ')' : '—'}</div>` : '';
     return `<div>${head}</div>`
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
@@ -7233,7 +7237,7 @@ function _aipDisStatsHTML(sh) {
             + (x.zone_n ? ` · 🛑 стоп за зоною VOB: ${x.avg_risk != null ? x.avg_risk + '%' : '—'}, вибило б <b>${x.zone_hit_pct}%</b>`
                 + (x.avg_mfe_r != null ? ` · макс ↑ ${x.avg_mfe_r}R` : '') : '') + '</span>';
     };
-    return `<div title="Угод не відкриває — лише записує, що було б, якби вхід підтверджувався кожним способом. Рух — % від ціни в момент підтвердження в бік входу, за 24 год; 🪤 хибний — закрита після цього 1h-свічка повернулась у коробку. 5m VOB — перший блок, що народився за межею коробки; 5m VOB останній — САМИЙ ОСТАННІЙ блок на графіку (той, що бот малює останнім) уже стоїть у бік розряду, що стартував; старіший блок не підставляється. Обидва лише для порівняння (для входу не обираються); стоп за зоною блоку: середня відстань від входу і як часто ціна до неї доходила.">📊 <b>Тінь розряду 1H / 15m / 5m CHoCH+BOS / 5m VOB / 5m VOB останній / 📦 VOB 1H</b>:<div>${row('1h')}</div><div>${row('15m')}</div><div>${row('5m')}</div><div>${row('vob')}</div><div>${row('vobl')}</div><div>${row('v1h')}</div></div>`;
+    return `<div title="Угод не відкриває — лише записує, що було б, якби вхід підтверджувався кожним способом. Рух — % від ціни в момент підтвердження в бік входу, за 24 год; 🪤 хибний — закрита після цього 1h-свічка повернулась у коробку. 5m VOB — перший блок, що народився за межею коробки; 5m VOB останній — САМИЙ ОСТАННІЙ блок на графіку (той, що бот малює останнім) уже стоїть у бік розряду, що стартував; старіший блок не підставляється. Обидва лише для порівняння (для входу не обираються); стоп за зоною блоку: середня відстань від входу і як часто ціна до неї доходила.">📊 <b>Тінь розряду 1H / 15m / 5m CHoCH+BOS / 5m VOB / 5m VOB останній / 📦 VOB 15m</b>:<div>${row('1h')}</div><div>${row('15m')}</div><div>${row('5m')}</div><div>${row('vob')}</div><div>${row('vobl')}</div><div>${row('v15')}</div></div>`;
 }
 // 📊 Закриті угоди за банером «VSV-Готовність» на вході (вимога 23.11).
 function _aipRdyStatsHTML(st) {
@@ -13770,12 +13774,72 @@ function paperPnlCellHTML(p) {
         `<br>${pnlUsdChip(usd, n.net_usd)}<span style="font-size:0.68rem;opacity:0.8">${roi ? ` ${roi} ×${z.lev}` : ''}</span></td>`;
 }
 
+// 🏦 Факт Bybit для панелі РЕАЛЬНОЇ книги (вимога 29.11): /api/tm/exchange-stats
+// за той самий період; угоди групуються з записів closed-pnl на бекенді.
+async function tmLoadExchange(key, r, book) {
+    const B = _tmB(book);
+    const now = Date.now();
+    if (B.exBusy || (B.ex && B.ex.key === key && now - B.ex.at < 60000)) return;
+    B.exBusy = true;
+    try {
+        const q = `${r.from != null ? `from=${r.from}` : ''}${r.to != null ? `&to=${r.to}` : ''}`;
+        const res = await fetch(`/api/tm/exchange-stats?${q}`);
+        const j = await res.json();
+        B.ex = { key, at: Date.now(), data: res.ok ? j : { ok: false, reason: 'HTTP ' + res.status } };
+    } catch (e) {
+        B.ex = { key, at: Date.now(), data: { ok: false, reason: 'немає звʼязку' } };
+    } finally {
+        B.exBusy = false;
+    }
+    if (B.last && _tmPeriodRange(B.period) && `${_tmPeriodRange(B.period).from}|${_tmPeriodRange(B.period).to}` === key)
+        renderTmStats(...B.last);
+}
+
+function _tmReconHTML(ex, bot, loading) {
+    const usd = v => _tmAmt(`${(v || 0) >= 0 ? '+' : '−'}$${Math.abs(v || 0).toFixed(2)}`);
+    if (loading) return '⏳ звіряю з Bybit…';
+    if (!ex || !ex.ok || !ex.stats) {
+        return `<span class="bad">⚠ Bybit: ${(ex && ex.reason) || 'немає даних'}</span> — у картках розрахунок бота` +
+               (bot && bot.not_exchange ? ` (⏳ ${bot.not_exchange} угод ще не звірено)` : '');
+    }
+    const x = ex.stats, b = ex.bot || {};
+    const d = ex.delta_usd || 0;
+    const same = Math.abs(d) < 0.01 && (x.total_closed || 0) === (b.total_closed || 0);
+    return `⇄ Картки — <b>факт Bybit</b>: ${x.total_closed || 0} угод (${x.records || 0} закриттів` +
+        (x.outside ? ` · ${x.outside} поза ботом` : '') + `) · P&amp;L ${usd(x.total_pnl_usd)}` +
+        ` · комісії ${_tmAmt('$' + (x.total_fees_usd || 0).toFixed(2))}` +
+        ` &nbsp;│&nbsp; бот: ${b.total_closed || 0} угод · ${usd(b.total_pnl_usd)}` +
+        (b.not_exchange ? ` · ⏳ ${b.not_exchange} не звірено` : '') +
+        (same ? ' · <span class="ok">✓ збігається</span>'
+              : ` · <span class="bad">Δ ${usd(d)}</span>`) +
+        (ex.stale ? ' · <span class="bad">⚠ Bybit не відповідає — останній отриманий факт</span>' : '');
+}
+
 function renderTmStats(st, label, note, book) {
     const paper = book === 'paper';
     const B = _tmB(book);
     B.last = [st, label, note, paper ? 'paper' : 'real'];
     const host = document.getElementById(`${B.pfx}-stats`);
     if (!host) return;
+    // 🏦 Реальна книга: числа карток — ФАКТ Bybit за той самий період, а
+    // розрахунок бота — у рядку звірки (вимога 29.11 «розбіжність із біржею»).
+    if (!paper) {
+        const rr = _tmPeriodRange(B.period);
+        const recon = document.getElementById(`${B.pfx}-stats-recon`);
+        if (rr) {
+            const k = `${rr.from}|${rr.to}`;
+            const ex = (B.ex && B.ex.key === k) ? B.ex.data : null;
+            if (recon) recon.innerHTML = _tmReconHTML(ex, st, !ex);
+            tmLoadExchange(k, rr, book);
+            if (ex && ex.ok && ex.stats)
+                st = Object.assign({}, ex.stats, {
+                    pnl_since_from_usd: (st || {}).pnl_since_from_usd,
+                    entry_score_breakdown: (st || {}).entry_score_breakdown,
+                });
+        } else if (recon) {
+            recon.innerHTML = '';
+        }
+    }
     _tmPeriodSync(book);
     _tmAmtSync();
     const noteEl = document.getElementById(`${B.pfx}-stats-note`);
@@ -13835,7 +13899,9 @@ function renderTmStats(st, label, note, book) {
              `<span class="bb-up">${usd(st.gross_profit_usd)}</span> · <span class="bb-dn">${usd(st.gross_loss_usd)}</span>`,
              _tmAmtShown ? cls(st.total_pnl_usd) : '',
              paper ? 'Сумарний результат закритих paper-угод у $ — нетто з оцінкою комісій (розмір позиції paper на відкритті). Під числом — сума прибуткових і сума збиткових угод.'
-                   : 'Сумарний результат закритих угод у $. Для угод, звірених із Bybit, — closedPnl біржі (нетто: з плечем, комісіями й фандингом). Під числом — сума прибуткових і сума збиткових угод.') +
+                   : (st.source === 'exchange'
+                      ? 'ФАКТ Bybit: сума closedPnl усіх закриттів рахунку за період (нетто: з плечем, комісіями й фандингом), згрупованих в угоди. Під числом — сума прибуткових і сума збиткових угод. Розрахунок бота — у рядку звірки під картками.'
+                      : 'Сумарний результат закритих угод у $ (розрахунок бота; Bybit зараз недоступний — див. рядок під картками). Для угод, звірених із Bybit, — closedPnl біржі. Під числом — сума прибуткових і сума збиткових угод.')) +
         balCard +
         card('Відсоток успішних', `${wr}%`,
              `${n} угод · <span class="bb-up">${st.wins || 0} W</span> · <span class="bb-dn">${st.losses || 0} L</span>` +
