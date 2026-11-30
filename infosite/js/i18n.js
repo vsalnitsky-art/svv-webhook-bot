@@ -95,6 +95,29 @@
     cache[key] = { local: local, en: english, list: out };
     return out;
   }
+  /* ВЕРХНІЙ РЕГІСТР і службові значки на початку рядка (30.11): «⚖ РІВНОВАГА»,
+     «ЗАМАЛО», «🧠 Аналіз…» мають той самий переклад, що й звичайні
+     «Рівновага» / «Аналіз…». Регістр результату відновлюємо. */
+  function looseLookup(raw, code) {
+    var text = clean(raw);
+    if (!/[А-Яа-яЇїІіЄєҐґ]/.test(text)) return null;
+    var pre = text.match(/^([^A-Za-zА-Яа-яЇїІіЄєҐґ0-9]+)(.+)$/);
+    if (pre && pre[2]) {
+      var inner = lookup(pre[2], code);
+      if (inner == null) inner = patternLookup(pre[2], code);
+      if (inner == null) inner = caseLookup(pre[2], code);
+      if (inner != null) return pre[1] + inner;
+    }
+    return caseLookup(text, code);
+  }
+  function caseLookup(text, code) {
+    if (text !== text.toUpperCase() || text === text.toLowerCase()) return null;
+    var lower = text.toLowerCase(), cap = lower.charAt(0).toUpperCase() + lower.slice(1);
+    var hit = lookup(cap, code);
+    if (hit == null) hit = lookup(lower, code);
+    if (hit == null) hit = patternLookup(cap, code);
+    return hit == null ? null : String(hit).toLocaleUpperCase(meta(code).locale);
+  }
   function translate(source, code) {
     code = code || current;
     if (code === "uk") return String(source == null ? "" : source);
@@ -102,6 +125,8 @@
     if (direct != null) return direct;
     var dynamic = patternLookup(raw, code);
     if (dynamic != null) return dynamic;
+    var loose = looseLookup(raw, code);
+    if (loose != null) return loose;
     /* Підказки й коментарі таблиць складаються з незалежних фрагментів.
        Спочатку рядки, далі назва поля перед двокрапкою, потім роздільник.
        Так динамічні значення й числа не губляться у складеному title. */

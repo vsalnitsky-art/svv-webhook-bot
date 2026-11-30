@@ -709,3 +709,50 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 #rec-tbl td:nth-child(5)>span,#rec-tbl td:nth-child(6)>span,#rec-tbl td:nth-child(7)>span,#rec-tbl td:nth-child(8)>span{display:inline-block;min-width:6ch;text-align:right;font-variant-numeric:tabular-nums lining-nums}
 #pp-open td:not(.sym),#pp-closed td:not(.sym){font-variant-numeric:tabular-nums lining-nums}
 @media(max-width:1200px){#rec-tbl .rec-score{grid-template-columns:34px 22px;min-width:77px}}
+
+/* 🧠 VSV·AI · аналіз монети (30.11) */
+.rec-an-btn{flex:0 0 auto;width:22px;height:20px;padding:0;margin-left:2px;border:1px solid var(--line,#2a2f38);border-radius:5px;background:transparent;font-size:12px;line-height:18px;cursor:pointer;opacity:.75}
+.rec-an-btn:hover,.rec-an-btn.on{opacity:1;border-color:#a78bfa;background:rgba(167,139,250,.14)}
+#rec-tbl tr.rec-an-row>td{padding:0!important;background:var(--surface,#14171d);cursor:default;white-space:normal}
+.rec-an{padding:14px 16px 16px;border-left:3px solid #a78bfa;font-size:12.5px;line-height:1.5;color:var(--text,#dde3ee)}
+.rec-an.muted{color:var(--muted,#8b93a1)}
+.rec-an-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 12px;margin-bottom:6px}
+.rec-an-head b{font-size:14px}
+.rec-an-sym{font-family:var(--mono,monospace);color:#a78bfa}
+.rec-an-meta{margin-left:auto;font-size:11px;color:var(--muted,#8b93a1)}
+.rec-an-meta b{font-family:var(--mono,monospace);color:var(--text,#dde3ee);font-weight:500}
+.rec-an-sum{margin:0 0 10px;font-weight:600}
+.rec-an h4{margin:12px 0 6px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted,#8b93a1)}
+.rec-an p{margin:4px 0}
+.rec-an ul{margin:4px 0 4px 18px;padding:0}
+.rec-an li{margin:2px 0}
+.rec-an-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:0 22px}
+@media(max-width:900px){.rec-an-grid{grid-template-columns:minmax(0,1fr)}}
+.rec-an-tbl{width:100%;border-collapse:collapse;font-size:12px}
+.rec-an-tbl th{text-align:left;font-weight:500;font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted,#8b93a1);border-bottom:1px solid var(--line,#2a2f38);padding:4px 8px}
+.rec-an-tbl td{padding:4px 8px;border-bottom:1px solid var(--line,#2a2f38);vertical-align:top}
+.rec-an-tbl td.v{font-family:var(--mono,monospace);white-space:nowrap;font-weight:600}
+.rec-an-tbl td.v.up{color:#00e676}.rec-an-tbl td.v.dn{color:#ff4d5e}.rec-an-tbl td.v.mid{color:#facc15}
+.rec-an-view{color:var(--muted,#8b93a1)}
+.rec-an-sides{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:900px){.rec-an-sides{grid-template-columns:1fr}}
+.rec-an-side{border:1px solid var(--line,#2a2f38);border-radius:8px;padding:8px 10px}
+.rec-an-side h5{margin:0 0 4px;font-size:12.5px}
+.rec-an-side.l h5{color:#00e676}.rec-an-side.s h5{color:#ff4d5e}
+.rec-an-side.lead.l{border-color:rgba(0,230,118,.55)}.rec-an-side.lead.s{border-color:rgba(255,77,94,.55)}
+.rec-an-fc{border:1px solid var(--line,#2a2f38);border-radius:8px;padding:10px 12px;max-width:560px}
+.rec-an-fc-h{font-weight:600;margin-bottom:6px}
+.rec-an-bar{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin:6px 0}
+.rec-an-bar span{font-weight:600}.rec-an-bar.l span{color:#00e676}.rec-an-bar.s span{color:#ff4d5e}
+.rec-an-bar b{font-family:var(--mono,monospace)}
+.rec-an-bar i{grid-column:1/3;height:7px;border-radius:4px;background:#252a32;overflow:hidden}
+.rec-an-bar em{display:block;height:100%;border-radius:4px}
+.rec-an-bar.l em{background:#00c853}.rec-an-bar.s em{background:#ff3d3d}
+.rec-an-fc-n{font-size:11px;color:var(--muted,#8b93a1)}
+.rec-an-kb,.rec-an-hist{margin-top:8px}
+.rec-an-kb summary,.rec-an-hist summary{cursor:pointer;color:#a78bfa}
+.rec-an-sc{margin:6px 0;padding:6px 8px;border-left:2px solid var(--line,#2a2f38)}
+.rec-an-sc small{color:var(--muted,#8b93a1)}
+.rec-an-concl{border-top:1px solid var(--line,#2a2f38);margin-top:10px}
+.rec-an-acc{color:#facc15}
+.rec-an-note{margin-top:10px!important;font-size:11px;color:var(--muted,#8b93a1)}

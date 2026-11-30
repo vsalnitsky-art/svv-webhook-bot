@@ -1728,7 +1728,7 @@
   }
   document.addEventListener("dblclick", function (e) {
     var tr = e.target && e.target.closest ? e.target.closest("#rec-tbl tr.rec-row[data-sym]") : null;
-    if (!tr) return;
+    if (!tr || e.target.closest(".rec-an-btn")) return;
     try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
     recOpenOnChart(tr.getAttribute("data-sym"));
   });
@@ -3032,7 +3032,7 @@
 
   // 🛰 VSV SIGNALS (вимога 24.11): монети ОБОХ Пружин з найвищим VSV Score —
   // radar волатильності; 25.11 — ЙМОВІРНИЙ напрямок з фактичною точністю.
-  var REC = { f: "all", grade: "all", rows: [], meta: {} };
+  var REC = { f: "all", grade: "all", rows: [], meta: {}, anOpen: {}, an: {} };
   var REC_F = ["all", "charged", "impulse", "ai"], REC_GRADES = ["A", "B", "C", "all"];
   try {
     var _rf = localStorage.getItem("vsv_rec_f"); if (REC_F.indexOf(_rf) >= 0) REC.f = _rf;
@@ -3134,9 +3134,92 @@
     var icon = '<span class="rec-coin">' + coinIcon(r.symbol) + '<span class="rec-ex" title="' + exTitle + '">' + (SPB_ICON[ex] || "") + "</span></span>";
     var nb = r.bybit === false ? ' <span class="rec-nb" title="' + esc(recT("Інструмент не торгується на Bybit")) + '">⚠</span>' : "";
     var aiCell = '<span class="rec-ai-slot">' + (r.ai_ready ? '<span class="rec-ai on" title="' + esc(recT("VSV·AI бачить сформований сетап") + (r.ai_scenario ? " · " + recT(r.ai_scenario) : "")) + '">' + AI_BRAND + "<b>" + recT("СЕТАП") + "</b></span>" : "") + "</span>";
-    return '<tr class="rec-row' + (r.impulse ? " imp" : "") + (r.ai_ready ? " ai-pick" : "") + '" data-sym="' + esc(r.symbol) + '" title="' + esc(recT("Подвійний клік — відкрити на графіку на весь екран")) + '"><td class="sym"><span class="rec-symw">' + icon + '<span class="rec-sym">' + tvSym(r.symbol) + nb + "</span>" + aiCell + "</span></td><td>" + recDirCell(r) + "</td>" +
+    return '<tr class="rec-row' + (r.impulse ? " imp" : "") + (r.ai_ready ? " ai-pick" : "") + '" data-sym="' + esc(r.symbol) + '" title="' + esc(recT("Подвійний клік — відкрити на графіку на весь екран")) + '"><td class="sym"><span class="rec-symw">' + icon + '<span class="rec-sym">' + tvSym(r.symbol) + nb + "</span>" + aiCell + recAnBtn(r) + "</span></td><td>" + recDirCell(r) + "</td>" +
       '<td class="r">' + recScoreCell(r) + '</td><td class="r">' + recChargeCell(r) + '</td><td class="r">' + recSqCell(r) + '</td><td class="r">' + recVolatCell(r) +
       '</td><td class="r">' + recVolCell(r) + '</td><td class="r">' + recAmpCell(r) + "</td><td>" + recPhaseCell(r) + "</td></tr>";
+  }
+
+  // 🧠 VSV·AI · АНАЛІЗ МОНЕТИ (вимога 30.11): розгорнутий аналіз під рядком
+  // VSV SIGNALS. Рахує бот (detection/vsv_analysis) і перераховує, поки монета
+  // в таблиці; сторінка лише показує і дочитує свіже (позначка `an_t` рядка).
+  function recAnBtn(r) {
+    var on = !!REC.anOpen[r.symbol];
+    return '<button type="button" class="rec-an-btn' + (on ? " on" : "") + '" data-an="' + esc(r.symbol) + '" aria-expanded="' + (on ? "true" : "false") + '" title="' + esc(recT("Аналіз VSV·AI: показники, сценарії LONG / SHORT, що підтвердить рух")) + '">🧠</button>';
+  }
+  function recAnRow(sym) {
+    return '<tr class="rec-an-row" data-an-row="' + esc(sym) + '"><td colspan="9">' + recAnHTML(sym) + "</td></tr>";
+  }
+  function recAnToggle(sym) {
+    if (REC.anOpen[sym]) delete REC.anOpen[sym]; else REC.anOpen[sym] = true;
+    recRender();
+    if (REC.anOpen[sym]) recAnLoad(sym);
+  }
+  function recAnLoad(sym) {
+    var c = REC.an[sym] || (REC.an[sym] = {});
+    if (c.busy) return;
+    c.busy = true;
+    api("/api/info/vsv-analysis?symbol=" + encodeURIComponent(sym)).then(function (d) {
+      c.d = d && d.ok ? d : null; c.err = d && !d.ok ? (d.error || "error") : null; c.at = Date.now();
+    }).catch(function () { c.err = "net"; c.at = Date.now(); }).then(function () {
+      c.busy = false;
+      var tr = document.querySelector('#rec-tbl tr[data-an-row="' + sym + '"] td');
+      if (tr) tr.innerHTML = recAnHTML(sym);
+    });
+  }
+  function recAnRefresh() {
+    Object.keys(REC.anOpen).forEach(function (sym) {
+      var c = REC.an[sym] || {}, row = (REC.rows || []).filter(function (r) { return r.symbol === sym; })[0];
+      var srv = row && row.an_t ? Number(row.an_t) : 0, have = c.d ? Number(c.d.updated) || 0 : 0;
+      if (!c.at || (srv && srv > have) || Date.now() - c.at > 60000) recAnLoad(sym);
+    });
+  }
+  function recAnTone(t) { return t === "up" ? "up" : t === "dn" ? "dn" : "mid"; }
+  function recAnUl(list) {
+    return list && list.length ? "<ul>" + list.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>" : "";
+  }
+  function recAnHTML(sym) {
+    var c = REC.an[sym] || {};
+    if (!c.d) return '<div class="rec-an muted">' + esc(c.err ? (c.err === "not_in_table" ? "Монети вже немає в таблиці VSV SIGNALS" : "Аналіз тимчасово недоступний") : "⏳ Аналіз готується…") + "</div>";
+    var d = c.d, a = d.analysis || {}, rg = a.regime || {}, pr = a.prob || {}, cn = a.conclusion || {}, h = [];
+    h.push('<div class="rec-an"><div class="rec-an-head"><b>🧠 ' + esc("Аналіз показників і прогноз руху ціни") + "</b> <span class=\"rec-an-sym\">" + esc(sym) + "</span>");
+    h.push('<span class="rec-an-meta"><span>' + esc("оновлено") + "</span> <b>" + locHM(d.updated) + "</b> · <span>" + esc("оновлень") + "</span> <b>" + (d.n || 0) + "</b> · <span>" + esc("у таблиці з") + "</span> <b>" + locHM(d.first) + "</b></span></div>");
+    h.push('<p class="rec-an-sum">' + esc(a.summary || "") + "</p>");
+    h.push('<div class="rec-an-grid"><section><h4>' + esc("1. Аналіз показників") + '</h4><table class="rec-an-tbl"><thead><tr><th>' + esc("Показник") + "</th><th>" + esc("Значення") + "</th><th>" + esc("Що це означає") + "</th></tr></thead><tbody>");
+    (a.metrics || []).forEach(function (m) {
+      h.push("<tr><td>" + esc(m.name) + '</td><td class="v ' + recAnTone(m.tone) + '">' + esc(m.value) + "</td><td>" + esc(m.meaning) + "</td></tr>");
+    });
+    h.push("</tbody></table></section>");
+    h.push("<section><h4>" + esc("2. Що відбувається на ринку") + "</h4><p><b>" + esc(rg.title || "") + "</b></p><p>" + esc(rg.lead || "") + "</p>" + recAnUl(rg.bullets) + '<p class="rec-an-view">' + esc(rg.view || "") + "</p></section></div>");
+    h.push("<section><h4>" + esc("3. Який напрямок виглядає більш імовірним?") + '</h4><div class="rec-an-sides">');
+    (a.sides || []).forEach(function (sd) {
+      var L = sd.side === "LONG";
+      h.push('<div class="rec-an-side ' + (L ? "l" : "s") + (sd.lead ? " lead" : "") + '"><h5>' + (L ? "▲ " : "▼ ") + esc(sd.title) + "</h5>" + recAnUl(sd.bullets) + "</div>");
+    });
+    h.push("</div></section>");
+    var bar = function (cls, label, p) { return '<div class="rec-an-bar ' + cls + '"><span>' + esc(label) + "</span><b>" + Math.round(Number(p) || 0) + '%</b><i><em style="width:' + Math.max(0, Math.min(100, Number(p) || 0)) + '%"></em></i></div>'; };
+    h.push("<section><h4>" + esc("4. Оцінка сценаріїв") + '</h4><div class="rec-an-fc"><div class="rec-an-fc-h">' + esc("Попередня оцінка") + "</div>" +
+      (Number(pr.short) >= Number(pr.long) ? bar("s", "SHORT / рух вниз", pr.short) + bar("l", "LONG / рух вгору", pr.long) : bar("l", "LONG / рух вгору", pr.long) + bar("s", "SHORT / рух вниз", pr.short)) +
+      '<div class="rec-an-fc-n">' + esc(pr.note || "") + "</div></div>");
+    h.push("<p><b>" + esc("Що очікувати далі") + "</b><br>" + esc(a.expect || "") + "</p>");
+    if ((a.scenarios || []).length) {
+      h.push('<details class="rec-an-kb"><summary>' + esc("📚 Сценарії з бази VSV·AI, що збіглися") + " <small>" + a.scenarios.length + "</small></summary>");
+      a.scenarios.forEach(function (sc) {
+        h.push('<div class="rec-an-sc"><b>' + esc(sc.title) + '</b> <small class="w">' + Math.round((Number(sc.w) || 0) * 100) + "%</small><br>" + esc(sc.text) +
+          '<br><small>✓ ' + esc(sc.confirm) + (sc.cancel && sc.cancel !== "—" ? " · ✗ " + esc(sc.cancel) : "") + "</small></div>");
+      });
+      h.push("</details>");
+    }
+    h.push("</section><section><h4>" + esc("5. Що буде підтвердженням руху") + '</h4><table class="rec-an-tbl"><thead><tr><th>' + esc("Сигнал") + "</th><th>" + esc("Інтерпретація") + "</th></tr></thead><tbody>");
+    (a.confirm || []).forEach(function (x) { h.push("<tr><td>" + esc(x.signal) + "</td><td>" + esc(x.meaning) + "</td></tr>"); });
+    h.push("</tbody></table></section>");
+    h.push('<section class="rec-an-concl"><h4>' + esc("Висновок") + "</h4><p><b>" + esc(cn.head || "") + "</b></p><p>" + esc("Зараз я б:") + "</p>" + recAnUl(cn.bullets) + (cn.acc ? '<p class="rec-an-acc">' + esc(cn.acc) + "</p>" : "") + "</section>");
+    if ((d.history || []).length) {
+      h.push('<details class="rec-an-hist"><summary>' + esc("🔁 Що змінилось між аналізами") + " <small>" + d.history.length + "</small></summary>");
+      d.history.forEach(function (x) { h.push('<div><small>' + locHM(x.t) + "</small> " + recAnUl(x.ch) + "</div>"); });
+      h.push("</details>");
+    }
+    h.push('<p class="rec-an-note">' + esc(a.note || "") + "</p></div>");
+    return h.join("");
   }
   function recRender() {
     var rows = REC.rows || [], n = {}, gradeRows = rows.filter(function (r) { return recGradePass(r, REC.grade); });
@@ -3153,7 +3236,7 @@
     if (tb) {
       var oldIcons = {};
       tb.querySelectorAll(".coin-ic[data-coin]").forEach(function (el) { oldIcons[el.getAttribute("data-coin")] = el; });
-      tb.innerHTML = vis.length ? vis.map(recRow).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
+      tb.innerHTML = vis.length ? vis.map(function (r) { return recRow(r) + (REC.anOpen[r.symbol] ? recAnRow(r.symbol) : ""); }).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
       keepCoinIcons(tb, oldIcons);
     }
     var c = (REC.meta || {}).counts || {}, rn = $("#rec-note");
@@ -3292,11 +3375,13 @@
     recBusy = true;
     return api("/api/info/recommended").then(function (d) {
       if (!d || !d.ok) { card.style.display = "none"; spbRender(null); return d; }
-      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; recRender(); spbRender(d); return d;
+      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; recRender(); spbRender(d); recAnRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { recBusy = false; return d; });
   }
   document.addEventListener("click", function (e) {
     if (!e.target.closest) return;
+    var ab = e.target.closest(".rec-an-btn[data-an]");
+    if (ab) { recAnToggle(ab.getAttribute("data-an")); return; }
     var ib = e.target.closest("#rec-info-btn");
     if (ib) { var box = $("#rec-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
     var b = e.target.closest("#rec-tabs button[data-d]"); if (!b) return;

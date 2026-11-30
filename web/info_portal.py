@@ -2575,6 +2575,10 @@ def recommended_payload(now=None):
     rows, counts = vsv_signal_rows(wl_shaped, scan_rows, amap, scan_meta.get('exchange'),
                                    adir_map=adir)
     dir_acc = vsv_dir_attach(rows, now)
+    try:
+        vsv_analysis_attach(rows, now)
+    except Exception:
+        pass
     ai_n = counts.get('ai', 0)
     try:
         banners = spring_banners(sc, eng, now)
@@ -2592,6 +2596,133 @@ def recommended_payload(now=None):
          'scan': scan_meta, 'wl_n': len(wl_recs), 'ai_ready': ai_n, 'ts': now}
     _rec_cache['p'] = (now, p)
     return p
+
+
+# ─── 🧠 VSV·AI · АНАЛІЗ МОНЕТИ VSV SIGNALS (вимога 30.11) ──────────────────
+# Розгорнутий аналіз (показники → режим → сценарії LONG/SHORT → оцінка →
+# підтвердження → висновок) рахує ЧИСТИЙ `detection/vsv_analysis.analyze`
+# з ТОГО САМОГО рядка таблиці. Живе, ПОКИ МОНЕТА В ТАБЛИЦІ: перерахунок раз
+# на `VSV_AN_REFRESH` (або одразу, коли розвернулась перевага / змінився
+# режим), історія змін ≤ `VSV_AN_HIST`. Монета вийшла з таблиці → аналіз
+# забуваємо через `VSV_AN_GRACE`. Стан — БД `VSV_AN_KEY` (переживає рестарт).
+# Підтримується фоновим потоком VSV (той кличе `recommended_payload` щохвилини),
+# тож аналіз оновлюється й без відкритої сторінки.
+VSV_AN_KEY = 'vsv_analysis_v1'
+VSV_AN_REFRESH = 300.0
+VSV_AN_GRACE = 1800.0
+VSV_AN_HIST = 12
+_vsv_an = {'m': None, 'saved': 0.0, 'dirty': False}
+_vsv_an_lock = threading.Lock()
+
+
+def _van():
+    """🧠 detection/vsv_analysis.py — один екземпляр на процес (без пакета)."""
+    import sys
+    m = sys.modules.get('detection.vsv_analysis')
+    if m is not None:
+        return m
+    import importlib.util
+    import os
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     'detection', 'vsv_analysis.py')
+    spec = importlib.util.spec_from_file_location('detection.vsv_analysis', p)
+    m = importlib.util.module_from_spec(spec)
+    sys.modules['detection.vsv_analysis'] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+def _vsv_an_load():
+    if _vsv_an['m'] is not None:
+        return
+    m = {}
+    try:
+        db = _vsv_db()
+        raw = db.get_setting(VSV_AN_KEY, None) if db is not None else None
+        if isinstance(raw, dict):
+            m = {str(k): v for k, v in (raw.get('m') or {}).items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    _vsv_an['m'] = m
+
+
+def vsv_analysis_step(st, row, now, refresh=VSV_AN_REFRESH):
+    """ЧИСТА: стан аналізу монети + рядок таблиці → (новий стан, змінено?).
+    Перерахунок: перший показ · минув `refresh` · розвернулась перевага /
+    змінився режим (тоді одразу). Історія — що змінилось між аналізами."""
+    van = _van()
+    st = dict(st) if isinstance(st, dict) else {}
+    st['seen'] = now
+    st.setdefault('first', now)
+    prev = st.get('a')
+    fresh = van.analyze(row)
+    old_key = (prev or {}).get('key') or {}
+    k = fresh['key']
+    due = (prev is None or (prev or {}).get('v') != van.VERSION
+           or now - float(st.get('t') or 0) >= refresh
+           or old_key.get('lead') != k.get('lead') or old_key.get('regime') != k.get('regime'))
+    if not due:
+        return st, False
+    ch = van.changes(old_key, k) if prev else []
+    hist = list(st.get('h') or [])
+    if ch:
+        hist.append({'t': now, 'ch': ch})
+        hist = hist[-VSV_AN_HIST:]
+    st.update(a=fresh, t=now, n=int(st.get('n') or 0) + 1, h=hist)
+    return st, True
+
+
+def vsv_analysis_attach(rows, now):
+    """Підтримує аналіз КОЖНОЇ монети таблиці; рядку — лише позначки
+    (`an_t` — час аналізу, `an_n` — скільки разів перераховано)."""
+    with _vsv_an_lock:
+        _vsv_an_load()
+        m = _vsv_an['m']
+        live = set()
+        for r in rows or []:
+            S = str((r or {}).get('symbol') or '').upper()
+            if not S:
+                continue
+            live.add(S)
+            st, ch = vsv_analysis_step(m.get(S), r, now)
+            m[S] = st
+            if ch:
+                _vsv_an['dirty'] = True
+            r['an_t'], r['an_n'] = st.get('t'), st.get('n')
+        for S in [S for S, v in m.items()
+                  if S not in live and now - float(v.get('seen') or 0) > VSV_AN_GRACE]:
+            m.pop(S, None)
+            _vsv_an['dirty'] = True
+        save = _vsv_an['dirty'] and now - _vsv_an['saved'] >= 60
+        blob = {'m': dict(m)} if save else None
+        if save:
+            _vsv_an['saved'], _vsv_an['dirty'] = now, False
+    if blob is not None:
+        try:
+            db = _vsv_db()
+            if db is not None:
+                db.set_setting(VSV_AN_KEY, blob)
+        except Exception:
+            pass
+
+
+def vsv_analysis_get(symbol, now=None):
+    """Аналіз монети для сторінки (None — монети немає в таблиці)."""
+    now = time.time() if now is None else now
+    S = str(symbol or '').upper()
+    try:
+        recommended_payload(now)
+    except Exception:
+        pass
+    with _vsv_an_lock:
+        _vsv_an_load()
+        st = (_vsv_an['m'] or {}).get(S)
+        if not st or not st.get('a'):
+            return None
+        return {'symbol': S, 'analysis': st['a'], 'updated': st.get('t'),
+                'first': st.get('first'), 'n': st.get('n') or 0,
+                'history': list(reversed(st.get('h') or [])),
+                'refresh': VSV_AN_REFRESH, 'in_table': now - float(st.get('seen') or 0) < 120}
 
 
 # ─── 🧭 VSV SIGNALS: ЖУРНАЛ ТОЧНОСТІ НАПРЯМКУ + РОЗВОРОТИ (вимога 25.11) ────
@@ -3025,6 +3156,16 @@ def register_info_portal(app):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(recommended_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/vsv-analysis')
+    def api_info_vsv_analysis():
+        """🧠 Аналіз монети VSV SIGNALS (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        d = vsv_analysis_get(request.args.get('symbol'))
+        r = jsonify({'ok': bool(d), **(d or {'error': 'not_in_table'})})
         r.headers['Cache-Control'] = 'no-store'
         return r
 
