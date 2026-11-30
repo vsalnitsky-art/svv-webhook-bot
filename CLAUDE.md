@@ -10531,3 +10531,31 @@ TG-сигналу ⚠ (коротке за замовчуванням, виби�
   фоновому потоці.
 Тест: `test_vsv_signal_0112.py` (9); `test_sbr_signals` (VSV вимкнено у двох
 тестах точного плану TF), замок `test_anom_alarm` оновлено.
+
+## 🔘 SBR / ⚠ СИГНАЛИ / ОБСЯГ — РАЗОВІ · ✍️ ПОЛЕ ТЕКСТУ БЕЗ СТРИБКІВ · 🪙 ІКОНКИ МОНЕТ · 🌐 ПЕРЕКЛАД КАБІНЕТУ (01.12)
+- **Разові шари кабінету:** `EPHEMERAL_LAYERS = ["show_sbr", "show_anom"]` —
+  клік НЕ пишеться в `prefs['info']` (`saveMine`), `applyMine` їх не відновлює;
+  `ephemeralReset(sym)` у `loadCoin` на ІНШІЙ монеті вимикає обидва +
+  `VSV_TOOLS.volumeOff()` («Обсяг» / «Аномалії обсягу»). Зміна TF тієї самої
+  монети нічого не скидає. Кнопка «⚠ Сигнали» стоїть одразу за SBR.
+  ⚠️ Збережені в старих prefs `show_sbr/show_anom` просто ігноруються.
+- **Поле тексту на графіку:** `.iw-box` має `overflow:hidden`, і фокус поля біля
+  низу ПРОКРУЧУВАВ контейнер (scrollTop 582) — графік «стрибав». Тепер
+  `inp.focus({preventScroll:true})` + інлайн `position:absolute` (ширина/висота
+  фіксовані). Перевірено в Chromium: scrollTop лишається 0 (і на весь екран).
+- **🪙 Іконки** — `coinIconSrcs(key, base)` + `window.vsvCoinIconNext(img)`
+  (onerror бере наступне з `data-alt`): SpotHQ SVG → OKX → Binance (bnbstatic,
+  ВЕЛИКИМИ) → Gate → CoinCap → `img/coin-generic.svg`. Заміряно на 1069
+  ф'ючерсних монетах OKX+Gate: SpotHQ 95, ланцюг — 1048 (немає лише акцій і
+  токенів із китайськими назвами). Аліаси `COIN_ICON_ALIAS` (XBT→btc), множник
+  (1000PEPE→PEPE) зрізається як і раніше.
+- **🌐 Кабінет / адмін-сторінки** (`web/admin_pages._shell`): ті самі скрипти
+  перекладу, що інфосайт (`I18N_SCRIPTS`: config · version-sync · i18n-*),
+  слот вибору мови `#top-language` у шапці; мова синхронізується з профілем
+  (`/api/me/language`, сесія бота). Рядки кабінету, списку й сторінки
+  користувача — окремий блок у кінці `i18n-ui.js` (159 рядків + 5 шаблонів з
+  числами). «не діє: вимкнено «X»» — назва групи окремим `<span>`.
+  Перевірка: рендер у Chromium для ru/en/pl/de/es → `VSV_I18N_MISSING` порожній.
+  ⚠️ Нові тексти в `admin_pages.py` — ОДРАЗУ додавати переклад у `i18n-ui.js`.
+Ассети `app.js/style.css/i18n-ui.js?v=278`, `chart-tools.js?v=266`.
+Тест: `test_ephemeral_icons_i18n_0112.py` (6).

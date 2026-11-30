@@ -202,6 +202,14 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 """
 
 
+# 🌐 01.12: ті самі скрипти перекладу, що інфосайт і base.html бота — кабінет і
+# адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
+I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
+    'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=275',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=278',
+    'i18n.js?v=275'))
+
+
 def _shell(title, active, me_email, info_url, body, script, nav=None, brand='ADMIN',
            home='/admin/users', admin_js=True):
     if nav is None:
@@ -224,10 +232,12 @@ def _shell(title, active, me_email, info_url, body, script, nav=None, brand='ADM
             '<img src="/info/img/logo.png" alt="VSV">'
             f'<span>VSV<small>{escape(brand)}</small></span></a>'
             f'<nav class="nav" aria-label="Навігація кабінету">{nav_html}</nav>'
+            '<div id="top-language" class="language-slot"></div>'
             f'<div class="who" id="nav-user-chip"><span><b>{escape(me_email or "")}</b></span>'
             '<a class="btn btn-sm btn-danger" href="/logout">Вийти</a></div></header>'
             f'<main class="wrap">{body}</main>'
             f'<script>{COMMON_JS}{ADMIN_JS if admin_js else ""}{script}</script>'
+            f'{I18N_SCRIPTS}'
             '<script src="/static/js/vsv-theme.js?v=301"></script></body></html>')
 
 
@@ -425,7 +435,7 @@ function permsHTML(u){
     ps.forEach(p=>{
       const v=val(p),dead=v&&!eff[p.key],need=(D.perms.find(x=>x.key===p.needs)||{}).label||p.needs;
       h+='<div class="prow'+(dead?' dead':'')+(p.group==='trade'?' trd':'')+'"><div class="t"><b>'+esc(p.label)+'</b>'+
-        (p.hint?'<small>'+esc(p.hint)+'</small>':'')+(dead?'<small class="why">не діє: вимкнено «'+esc(need)+'»</small>':'')+'</div>'+
+        (p.hint?'<small>'+esc(p.hint)+'</small>':'')+(dead?'<small class="why"><span>не діє: вимкнено</span> «<span>'+esc(need)+'</span>»</small>':'')+'</div>'+
         '<label class="sw"><input type="checkbox" '+(v?'checked ':'')+'onchange="permSet(\''+p.key+'\',this)"><span class="tr"></span></label></div>';
     });
     h+='</div>';});

@@ -177,12 +177,16 @@
     var box=document.getElementById("iw-box");if(!box)return;
     var old=box.querySelector(".draw-input");if(old)old.remove();
     var inp=document.createElement("input");inp.type="text";inp.className="draw-input";inp.maxLength=TEXT_MAX;inp.value=init||"";
-    inp.placeholder="Введіть текст · Enter";inp.style.left=Math.max(0,Math.min(x,box.clientWidth-200))+"px";inp.style.top=Math.max(0,Math.min(y-14,box.clientHeight-30))+"px";
+    inp.placeholder="Введіть текст · Enter";
+    /* 01.12: стилі позиції — інлайном: поле НЕ в потоці сторінки (інакше розтягує блок графіка, і графік «стрибає») */
+    var _w=Math.min(220,Math.max(120,box.clientWidth-16));
+    Object.assign(inp.style,{position:"absolute",zIndex:"48",margin:"0",width:_w+"px",height:"26px",boxSizing:"border-box",
+      left:Math.max(4,Math.min(x,box.clientWidth-_w-4))+"px",top:Math.max(4,Math.min(y-13,box.clientHeight-30))+"px"});
     var fin=false;function end(ok){if(fin)return;fin=true;var v=inp.value.replace(/[\u0000-\u001f]/g,"").trim().slice(0,TEXT_MAX);inp.remove();done(ok?v:null)}
     inp.addEventListener("pointerdown",function(e){e.stopPropagation()});
     inp.addEventListener("keydown",function(e){e.stopPropagation();if(e.key==="Enter"){e.preventDefault();end(true)}else if(e.key==="Escape"){e.preventDefault();end(false)}});
     var born=Date.now();inp.addEventListener("blur",function(){if(Date.now()-born<500){setTimeout(function(){if(!fin)inp.focus()},0);return}end(true)});
-    box.appendChild(inp);setTimeout(function(){inp.focus();inp.select()},0);
+    box.appendChild(inp);setTimeout(function(){try{inp.focus({preventScroll:true})}catch(e){inp.focus()}inp.select()},0);
   }
   function editCaption(){
     var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
@@ -347,7 +351,9 @@
   }
   /* Зовнішній API: лінійка з chart-pro завершує малювання тут —
      об’єкт стає звичайним персистентним малюнком (виділення, Delete, localStorage). */
-  window.VSV_TOOLS={syncWl:syncWl,addMeasure:function(m){
+  /* 01.12: «Обсяг» — разовий: при зміні монети вимикається. */
+  function volumeOff(){if(!T.ind.volume&&!T.ind.volanom)return;T.ind.volume=false;T.ind.volanom=false;syncIndUI();if(window.VSV_HOOK&&window.VSV_HOOK.volume)window.VSV_HOOK.volume(false,false)}
+  window.VSV_TOOLS={volumeOff:volumeOff,syncWl:syncWl,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};

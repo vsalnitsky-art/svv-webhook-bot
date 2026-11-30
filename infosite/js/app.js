@@ -119,11 +119,34 @@
     base = base.replace(/^(?:1000000|100000|10000|1000|1M|1K)(?=[A-Z])/, "");
     if (base === "XBT") base = "BTC";
     var key = base.toLowerCase().replace(/[^a-z0-9]/g, "");
-    var src = key ? "https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/svg/color/" + key + ".svg" : "img/coin-generic.svg";
+    var srcs = coinIconSrcs(key, base);
     var seed = 0; for (var i = 0; i < s.length; i++) seed = (seed + s.charCodeAt(i) * (i + 3)) % 37;
     return '<span class="coin-ic' + (extra ? " " + esc(extra) : "") + '" data-coin="' + esc(s) + '" aria-hidden="true" style="--coin-delay:-' + (seed / 10).toFixed(1) + 's">' +
-      '<img src="' + src + '" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="this.onerror=null;this.src=\'img/coin-generic.svg\'"></span>';
+      '<img src="' + esc(srcs[0]) + '" data-alt="' + esc(srcs.slice(1).join("|")) + '" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="vsvCoinIconNext(this)"></span>';
   }
+  /* 🪙 01.12: ланцюг джерел рідної іконки монети. SpotHQ (SVG) покриває лише ~95
+     ф'ючерсних монет із 1069 — тому далі йдуть каталоги бірж: OKX → Binance →
+     Gate (найповніший, ~1037) → CoinCap; немає ніде → локальна generic.
+     Відсутня іконка в кожного джерела дає 404/403, тож onerror бере наступне. */
+  var COIN_ICON_ALIAS = { XBT: "btc", MIOTA: "iota" };
+  function coinIconSrcs(key, base) {
+    if (!key) return ["img/coin-generic.svg"];
+    key = COIN_ICON_ALIAS[String(base || "").toUpperCase()] || key;
+    return [
+      "https://cdn.jsdelivr.net/gh/spothq/cryptocurrency-icons@master/svg/color/" + key + ".svg",
+      "https://static.okx.com/cdn/oksupport/asset/currency/icon/" + key + ".png",
+      "https://bin.bnbstatic.com/static/assets/logos/" + key.toUpperCase() + ".png",
+      "https://icon.gateimg.com/images/coin_icon/64/" + key + ".png",
+      "https://assets.coincap.io/assets/icons/" + key + "@2x.png",
+      "img/coin-generic.svg"];
+  }
+  window.vsvCoinIconNext = function (img) {
+    var rest = String(img.getAttribute("data-alt") || "").split("|").filter(Boolean);
+    var nx = rest.shift();
+    img.setAttribute("data-alt", rest.join("|"));
+    if (!nx) { img.onerror = null; nx = "img/coin-generic.svg"; }
+    img.src = nx;
+  };
   function keepCoinIcons(host, old) {
     host.querySelectorAll(".coin-ic[data-coin]").forEach(function (el) {
       var prev = old[el.getAttribute("data-coin")];
@@ -995,8 +1018,8 @@
       (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців">IMB</button>' : "") +
       (pOk("ly_hl") ? hlCtl() : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
-      (pOk("ly_shl") ? shlCtl() : "") +
-      (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
+      (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "") +
+      (pOk("ly_shl") ? shlCtl() : "");
     liqUi();
   }
 
@@ -1022,7 +1045,7 @@
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
     // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
     try { if (window.VSV_TOOLS && window.VSV_TOOLS.syncWl) window.VSV_TOOLS.syncWl(IW.wl); } catch (e) {}
-    var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: typeof d.show_anom === "boolean" ? d.show_anom : IW.show_anom }) !== iwKey();
+    var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: IW.show_anom }) !== iwKey();
     IW.sel = d.sel || "";
     if (d.tf) IW.tf = d.tf;
     if (d.ob_tf) IW.ob_tf = d.ob_tf;
@@ -1032,10 +1055,8 @@
     if (d.poc_days) IW.poc_days = Number(d.poc_days);
     if (d.poc_tf) IW.poc_tf = d.poc_tf;
     if (typeof d.show_imb === "boolean") IW.show_imb = d.show_imb;
-    if (typeof d.show_sbr === "boolean") IW.show_sbr = d.show_sbr;
     if (typeof d.show_shl === "boolean") IW.show_shl = d.show_shl;
     if (d.shl_tf) IW.shl_tf = d.shl_tf;
-    if (typeof d.show_anom === "boolean") IW.show_anom = d.show_anom;
     if (d.sbr && typeof d.sbr === "object") IW.sbr = d.sbr;
     if (Array.isArray(d.anom)) IW.anom = d.anom.slice();
     if (d.anom_fmt) IW.anom_fmt = d.anom_fmt;
@@ -1156,7 +1177,9 @@
       IW[k] = !IW[k]; renderTfBar();
       if (k === "show_anom") { IW.sig = ""; loadCoin(false, true); }   // сигнали ⚠ просимо в сервера лише з увімкненим шаром
       else if (IW.coin) drawCoin(IW.coin, false);
-      var b = {}; b[k] = IW[k]; saveMine(b); return;
+      // 01.12: SBR / ⚠ Сигнали — РАЗОВІ (на час перегляду монети), вибір не зберігаємо
+      if (EPHEMERAL_LAYERS.indexOf(k) < 0) { var b = {}; b[k] = IW[k]; saveMine(b); }
+      return;
     }
     var del = e.target.closest ? e.target.closest("[data-del]") : null;
     if (del) { e.stopPropagation(); saveMine({ remove: del.getAttribute("data-del") }); return; }
@@ -2733,9 +2756,24 @@
   }
 
   var coinBusy = false, coinSeq = 0, coinPromise = null;
+  // 01.12: SBR, ⚠ Сигнали і «Обсяг» — разові: на старті й при ЗМІНІ МОНЕТИ вимкнені.
+  var EPHEMERAL_LAYERS = ["show_sbr", "show_anom"];
+  var _layerSym = "";
+  function ephemeralReset(sym) {
+    if (sym === _layerSym) return false;
+    var had = _layerSym !== "";
+    _layerSym = sym;
+    if (!had) return false;
+    var ch = false;
+    EPHEMERAL_LAYERS.forEach(function (k) { if (IW[k]) { IW[k] = false; ch = true; } });
+    try { if (window.VSV_TOOLS && window.VSV_TOOLS.volumeOff) window.VSV_TOOLS.volumeOff(); } catch (e) {}
+    if (ch) renderTfBar();
+    return ch;
+  }
   function loadCoin(force, keepBars) {
     if (!pOk("sec_terminal")) return Promise.resolve(null);
     var sym = curSym();
+    if (sym) ephemeralReset(sym);
     if (!sym) { setNote("оберіть монету зі списку"); renderHead(); return Promise.resolve(null); }
     if (coinBusy && !force) return coinPromise || Promise.resolve(null);
     coinBusy = true;
