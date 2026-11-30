@@ -1360,10 +1360,14 @@ def alarm_tg_text(S, side, tf, sig, ok=True, note='', tm=None, tm_act='',
 
 
 def _default_admin_notify(text: str):
-    """Особисто адміну (TELEGRAM_CHAT_ID) з головного бота, повз групу."""
-    from web.tg_bot import tg_send, _admin_chat
-    chat = _admin_chat()
-    return bool(chat) and bool(tg_send(chat, text))
+    """⏰ Особисто адміну в ГОЛОВНИЙ бот, ніколи не в групу (вимога 01.12):
+    приватний `TELEGRAM_CHAT_ID`, а якщо там id групи — Telegram, привʼязаний
+    до акаунта адміністратора (`tg_bot.admin_personal_chats`)."""
+    from web.tg_bot import tg_send, admin_personal_chats
+    ok = False
+    for chat in admin_personal_chats():
+        ok = bool(tg_send(chat, text)) or ok
+    return ok
 
 
 def _default_notify(text: str):

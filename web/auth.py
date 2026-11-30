@@ -612,6 +612,26 @@ def subscriber_chats(pref_key):
         s.close()
 
 
+def admin_personal_chats():
+    """⏰ Особисті (приватні) чати адміністраторів із привʼязаним Telegram
+    (вимога 01.12: будильник — особисто в головний бот, а не в групу).
+    Лише додатні chat_id (приватний чат), лише активні адміни."""
+    s = get_session()
+    try:
+        out = []
+        for u in s.query(User).filter(User.telegram_chat_id.isnot(None)).all():
+            if not u.is_admin or not _is_active(u):
+                continue
+            c = str(u.telegram_chat_id).strip()
+            if c and not c.startswith('-') and c not in out:
+                out.append(c)
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
 def info_sbr_subscribers():
     """🔔 Особисті SBR-підписки з кабінету (вимога 09.11):
     [(chat_id, {SYM: ['1h','4h']})] — ЛИШЕ АКТИВНІ користувачі з привʼязаним

@@ -110,6 +110,36 @@ def _admin_chat():
     return os.getenv('TELEGRAM_CHAT_ID')
 
 
+def personal_chat_of(env_chat, admin_chats):
+    """ЧИСТА: куди слати «особисто адміну». `TELEGRAM_CHAT_ID` — лише якщо це
+    ПРИВАТНИЙ чат (додатний id); id групи / каналу (починається з «-»)
+    відкидається, тоді беремо Telegram, привʼязаний до акаунтів адмінів."""
+    out = []
+    c = str(env_chat or '').strip()
+    if c and not c.startswith('-'):
+        out.append(c)
+    for a in admin_chats or []:
+        a = str(a or '').strip()
+        if a and not a.startswith('-') and a not in out:
+            out.append(a)
+    return out
+
+
+def admin_personal_chats():
+    """Приватні чати адміністратора з ГОЛОВНИМ ботом (ніколи не група)."""
+    try:
+        from web.auth import admin_personal_chats as _apc
+        acc = _apc()
+    except Exception:
+        acc = []
+    env = _admin_chat()
+    lst = personal_chat_of(env, acc)
+    # TELEGRAM_CHAT_ID приватний → лише він (як і раніше, без дублів)
+    if env and not str(env).strip().startswith('-'):
+        return lst[:1]
+    return lst
+
+
 # ── Категорії повідомлень ──────────────────────────────────────────────────
 # Щоб не все валилось в одну групу: кожна категорія може мати власний чат/групу
 # (env TELEGRAM_CHAT_<CAT>) і/або тему форуму (env TELEGRAM_TOPIC_<CAT>). Якщо
