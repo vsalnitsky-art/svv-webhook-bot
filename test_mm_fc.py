@@ -226,7 +226,7 @@ def test_telegram_toggle_on_page():
     for need in ('id="ff-mmf-bias-tg"', "mmf_bias_tg: _c('ff-mmf-bias-tg')",
                  "setIf('ff-mmf-bias-tg'", "'🔮 банер Local'"):
         _check(need in _HTML, need)
-    _check("'mmf_bias_tg': True" in _SRC, 'дефолт УВІМК')
+    _check("'mmf_bias_tg': False" in _SRC, 'дефолт ВИМК (30.11: як на установці)')
     print('✓ UI: тумблер 📨 🔮 банер у гармошці сповіщень')
 
 

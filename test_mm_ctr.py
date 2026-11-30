@@ -231,7 +231,7 @@ def test_ctr_banner_change_goes_to_telegram_once_per_confirmed_flip():
     for need in ('id="ff-mmc-bias-tg"', "mmc_bias_tg: _c('ff-mmc-bias-tg')",
                  "setIf('ff-mmc-bias-tg'", "'⚡ банер CTR'"):
         _check(need in _HTML, need)
-    _check("'mmc_bias_tg': True" in _SRC, 'дефолт УВІМК')
+    _check("'mmc_bias_tg': False" in _SRC, 'дефолт ВИМК (30.11: як на установці)')
     print('✓ ⚡ банер CTR → Telegram: підтверджена зміна, перший такт мовчки, свій тумблер')
 
 

@@ -62,7 +62,7 @@ def _engine(direction=1, **settings):
         '1h': {'state': 'confirmed', 'edge': 100.0, 'tf': '1h'}, '15m': {'state': 'confirmed', 'edge': 100.0, 'tf': '15m'},
         'vob15': {'ok': True, 'side': side}}
     engine.rdy_view = lambda S: None
-    engine._ai_s = L.A.ai_settings_norm({'enabled': True, 'scenarios': ['E1', 'E2', 'E3', 'E4']})
+    engine._ai_s = L.A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'scenarios': ['E1', 'E2', 'E3', 'E4']})
     engine._ai_s_at = 1e15
     return engine, sc, tm
 

@@ -130,7 +130,7 @@ def test_signal_gate_is_separate_from_the_queues():
     fn = _SC[i:_SC.index('\n    def ', i + 10)]
     g = fn.index('_sg(symbol, side_label)')
     _check(g < fn.index('# OB'), 'ворота стоять ДО OB/PD/Forecast/…')
-    _check("'spring_gate_enabled': True" in _SC and "'spring_min_pot': 40" in _SC, 'дефолти')
+    _check("'spring_gate_enabled': True" in _SC and "'spring_min_pot': 30" in _SC, 'дефолти (30.11: поріг 30)')
 
 
 def test_signal_gate_behaviour():
@@ -147,7 +147,7 @@ def test_signal_gate_behaviour():
 
 def test_charge_gate_behaviour():
     """🔋 Вимога 07.11: окремі ворота по ЗАРЯДУ (деф. вимкнено, поріг 50)."""
-    _check("'spring_charge_gate_enabled': False" in _SC and "'spring_min_charge': 50" in _SC,
+    _check("'spring_charge_gate_enabled': False" in _SC and "'spring_min_charge': 65" in _SC,
            'дефолти: вимкнено, поріг 50')
     rec = {'ok': True, 'pot_long': 70, 'pot_short': 10, 'label': '🌀', 'charge': 62}
     sc = _scanner({'spring_min_charge': 50}, {'ETHUSDT': rec, 'XRPUSDT': dict(rec, charge=30)})

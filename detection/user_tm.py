@@ -188,7 +188,9 @@ class UserTradeManager(TradeManager):
                 pass
         # 🧪 Paper — лише для роботи адміністратора (24.11): TM користувача
         # тестової книги не веде.
-        cfg.update({'enabled': False, 'test_mode': False})
+        # 📨 Особисті повідомлення власнику — увімкнені: дефолт бота (30.11:
+        # «Send Telegram alerts» вимкнено в адміна) на TM користувача не переноситься.
+        cfg.update({'enabled': False, 'test_mode': False, 'telegram_alerts': True})
         return cfg
 
     # ── лог / Telegram власника ────────────────────────────────────────────

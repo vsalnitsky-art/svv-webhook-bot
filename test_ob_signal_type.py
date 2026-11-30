@@ -447,7 +447,7 @@ def test_defaults_are_new_keys_so_no_migration_is_needed():
     потрібна (на відміну від кейсу `pilot_autofill_migrated_v1`)."""
     d = _m.DEFAULT_SETTINGS
     _check(d.get('ob_alert_htf_enabled') is True, 'збіг із другим TF — УВІМК')
-    _check(d.get('ob_alert_htf') == '4h', 'другий TF за замовчуванням 4H')
+    _check(d.get('ob_alert_htf') == '1h', '30.11: другий TF 1H, як на установці')
     _check(d.get('ob_alert_dedup') is True, 'дедуп — УВІМК')
     _check(d.get('ob_alert_signal') is False, '«у торгівлю» — ВИМК')
     print('✓ дефолти: збіг ON · 4H · дедуп ON · торгівля OFF')
@@ -563,7 +563,7 @@ def test_q4_recheck_passes_record_kind_as_origin():
 
 
 def test_new_keys_defaults_and_ui():
-    _check(_m.DEFAULT_SETTINGS.get('ob_alert_tags') == 'both', 'дефолт both')
+    _check(_m.DEFAULT_SETTINGS.get('ob_alert_tags') == 'choch', '30.11: дефолт «лише CHoCH»')
     # 09.10: власний 🧮-тумблер Нового OB прибрано — діють ЗАГАЛЬНІ МММ-ворота.
     _check('ob_alert_mm_gate' not in _m.DEFAULT_SETTINGS, 'ob_alert_mm_gate прибрано')
     for k in ('sm-ob-alert-tags', 'ob_alert_tags:', 's.ob_alert_tags'):

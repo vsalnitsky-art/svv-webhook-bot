@@ -2867,7 +2867,7 @@ def _vsv_db():
 def vsv_tg_settings():
     s = _vsv_tg.get('set')
     if s is None:
-        s = {'enabled': True, 'grade': 'A'}
+        s = {'enabled': False, 'grade': 'ALL'}
         db = _vsv_db()
         try:
             raw = db.get_setting(VSV_TG_SET_KEY, None) if db is not None else None

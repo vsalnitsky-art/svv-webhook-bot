@@ -102,8 +102,8 @@ def test_defaults_match_the_request():
     d = _m.DEFAULT_SETTINGS
     _check(d.get('liq_filter_exchange') == 'binance',
            f"біржа за замовчуванням Binance: {d.get('liq_filter_exchange')}")
-    _check(d.get('liq_filter_bars') == 336,
-           f"історія 14 діб = 336 год: {d.get('liq_filter_bars')}")
+    _check(d.get('liq_filter_bars') == 720,
+           f"історія 30 діб = 720 год (30.11): {d.get('liq_filter_bars')}")
     _check(d.get('liq_filter_min_pct') == 75.0,
            f"поріг 75: {d.get('liq_filter_min_pct')}")
     # Сам тумблер — ВИМКНЕНО, як і кожен інший фільтр цього блоку: новий

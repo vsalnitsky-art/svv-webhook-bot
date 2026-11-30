@@ -383,8 +383,8 @@ def test_ctr_gate_rule_labels_and_activation():
                and '⚡VSV-CTR[вкладка SHORT]:✗' in detail, (seen, why, detail))
     finally:
         sc._mm_gate_view = old
-    for k in ('mmc_gate_enabled', 'mmc_gate_banner'):
-        _check(f"'{k}': False" in _SC_SRC, f'дефолт ВИМК: {k}')
+    _check("'mmc_gate_enabled': False" in _SC_SRC and "'mmc_gate_banner': True" in _SC_SRC,
+           '30.11: «за банером VSV-CTR» увімкнено, як на установці')
     _check("'mmc_gate_enabled', 'mmc_gate_banner'," in _SC_SRC, 'білий список')
     for need in ('id="sm-mmc-gate"', 'id="sm-mmc-gate-banner"',
                  "['sm-mmc-gate', 'sm-mmc-gate-banner', 'mmc_gate_enabled', 'mmc_gate_banner']",

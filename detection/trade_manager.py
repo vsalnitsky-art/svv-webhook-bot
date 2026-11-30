@@ -648,7 +648,7 @@ DEFAULT_SETTINGS = {
     'paper_risk_enabled': True,      # use the risk model for paper (else unit qty)
     'paper_cash': 100.0,             # fixed cash base ($) risk is measured against
     'paper_risk_pct': 3.0,           # loss at SL as % of paper_cash (e.g. 3% = $3)
-    'paper_fee_pct': 0.055,          # commission % PER SIDE (Bybit taker ≈ 0.055%)
+    'paper_fee_pct': 0.6,          # commission % PER SIDE (Bybit taker ≈ 0.055%)
     # 🧪 Віртуальний рахунок paper (вимога 08.11): тестовий депозит, сума на
     # угоду (МАРЖА) і власне плече paper. `fixed` — кожна угода = маржа ×
     # плече (працює й без SL); `risk` — старий ризик-сайзинг від депозиту
@@ -658,13 +658,13 @@ DEFAULT_SETTINGS = {
     'paper_margin_pct': 3.0,         # маржа на угоду, % депозиту (режим 'pct')
     'paper_margin_usd': 100.0,       # сума на угоду (маржа), $ (режим 'fixed')
     'paper_pct_migrated_v1': False,  # одноразовий перехід на 'pct' (08.11)
-    'paper_leverage': 10,            # плече paper (1-125)
+    'paper_leverage': 20,            # плече paper (1-125)
     # 🟰 Breakeven auto-close (🎯 БЗ, per-position toggle): round-trip fee buffer
     # so «breakeven» covers entry+exit commissions (default 0.12% ≈ 2×0.06%).
     'breakeven_fee_pct': 0.12,
 
     # === Exit Rules — each toggleable ===
-    'use_sl': True,                  # Stop Loss
+    'use_sl': False,                  # Stop Loss
     'sl_pct': 2.0,                   # %
     
     # === SL strategy ===
@@ -683,7 +683,7 @@ DEFAULT_SETTINGS = {
     'sl_mode': 'pct',
     'sl_vob_buffer_pct': 0.2,        # % buffer beyond OB boundary
     
-    'use_tp': True,                  # Take Profit
+    'use_tp': False,                  # Take Profit
     'tp_pct': 5.0,                   # %
 
     # ── 🤖 Bot-side SOFT exit layer (independent of the exchange-native
@@ -697,8 +697,8 @@ DEFAULT_SETTINGS = {
     'bot_tp_pct': 1.5,              # activation: start trailing once peak >= this
     'bot_tp_giveback_pct': 0.5,      # close when pnl retraces this % below peak
 
-    'use_reverse_smc': True,         # Close on opposite CHoCH
-    'use_reverse_signal': False,     # Flip position on opposite QUALIFIED signal (off by default)
+    'use_reverse_smc': False,         # Close on opposite CHoCH
+    'use_reverse_signal': True,     # Flip position on opposite QUALIFIED signal (off by default)
 
     # === 🔄 CTR reversal-after-peak exit ===
     # Close a position once it TOPPED OUT and a reversal is confirmed by the
@@ -711,7 +711,7 @@ DEFAULT_SETTINGS = {
     #        (b) exhaustion ≥ ctr_reversal_exh_pct,
     #        (c) ММ (fuel) turned against / went weak.
     # Fires on real AND paper. The open-positions table shows a live readiness %.
-    'use_ctr_reversal_exit': True,
+    'use_ctr_reversal_exit': False,
     'ctr_reversal_min_peak_pct': 1.0,
     'ctr_reversal_ctr_pct': 70,
     'ctr_reversal_giveback_pct': 30,
@@ -724,18 +724,18 @@ DEFAULT_SETTINGS = {
     # must hold continuously for ≥ this many closed bars before the trade is
     # closed — so a tiny intrabar wobble can't exit and give back the potential.
     # 0 = react instantly (old behaviour). 2 ≈ two CTR bars of confirmation.
-    'ctr_reversal_min_bars': 2,
+    'ctr_reversal_min_bars': 0,
 
-    'use_htf_flip': True,            # Close when HTF trend flips against us
+    'use_htf_flip': False,            # Close when HTF trend flips against us
     
     'use_time_stop': False,          # Close after N hours regardless
     'time_stop_hours': 4,
     
-    'use_trailing': True,            # Trailing stop
+    'use_trailing': False,            # Trailing stop
     'trailing_activate_pct': 1.0,    # activate after +X% profit
     'trailing_distance_pct': 0.5,    # trail by Y% from peak
     
-    'use_be': True,                  # Break-Even Move
+    'use_be': False,                  # Break-Even Move
     'be_trigger_pct': 0.5,           # move SL to entry after +X% profit
     # === BE commission buffer ===
     # When BE fires, SL is normally placed exactly at entry. If the SL
@@ -746,14 +746,14 @@ DEFAULT_SETTINGS = {
     #     SHORT SL → entry × (1 − buf/100)   ← slightly BELOW entry
     # Default 0.12% ≈ round-trip taker fee on Bybit Perpetual (0.06% × 2).
     # Range 0..1%. Set to 0 to disable buffer (legacy behavior).
-    'be_commission_buffer_pct': 0.12,
+    'be_commission_buffer_pct': 0.0,
     
     # === Forecast 1H Confluence Close exit ===
     # Closes position when both:
     #   1. Opposite CHoCH appears on LTF (after position open)
     #   2. Forecast 1H side is opposite to position
     # Either condition alone won't close — needs both (confluence).
-    'use_forecast_1h_close': True,
+    'use_forecast_1h_close': False,
     
     # === Opposite-OB exit (configurable timeframe) ===
     # Closes position when an OB with the OPPOSITE bias appears on the
@@ -767,7 +767,7 @@ DEFAULT_SETTINGS = {
     # 🤖 Автоконтроль пер-угодного 🧱 OB сигналом 🚨 VSV-SBR (з 29.10; до того VSV-Trend/VSV-Decision, вимога 23.10,
     # деф. ВИМК): вимкнено → автомат тумблер угоди не чіпає взагалі.
     'opp_ob_auto_enabled': False,
-    'opposite_ob_exit_timeframe': '15m',  # 5m / 15m / 30m / 1h / 4h
+    'opposite_ob_exit_timeframe': '5m',  # 5m / 15m / 30m / 1h / 4h
 
     # === 🔮 Прогноз / 🧠 Decision як САМОСТІЙНІ правила виходу (усі дефолт OFF) ===
     # Кожне працює НЕЗАЛЕЖНО від інших і НЕ потребує CHoCH-підтвердження (на
@@ -796,7 +796,7 @@ DEFAULT_SETTINGS = {
     # 🎯 Вихід на КУЛЬМІНАЦІЇ (за «💥 Виснаженням», 10.11, деф. OFF): бар-сплеск
     # у бік угоди (Виснаження ≥ exh_exit_min) у плюсі → стоп від вершини на
     # exh_exit_atr·ATR(1h), не гірше входу + exh_exit_min_profit %.
-    'use_exh_exit': False,
+    'use_exh_exit': True,
     'exh_exit_min': 75,
     'exh_exit_atr': 0.5,
     'exh_exit_min_profit': 0.3,
@@ -833,7 +833,7 @@ DEFAULT_SETTINGS = {
     # немає», тут «тиск ПРОТИ»), і ціна очікування в них різна.
     # Дефолт 60с ≈ одне оновлення liq-map: розворот мусить пережити хоча б один
     # НОВИЙ розрахунок джерела, а не миттєве тремтіння ціни. 0 = одразу.
-    'mm_against_exit_confirm_sec': 60,
+    'mm_against_exit_confirm_sec': 0,
     # Як КОМБІНУВАТИ увімкнені правила вище:
     #   'or'  (ДЕФОЛТ) — кожне САМОСТІЙНО: спрацювало будь-яке → вихід;
     #   'and'          — вихід лише коли ВСІ увімкнені одночасно проти позиції.
@@ -865,7 +865,7 @@ DEFAULT_SETTINGS = {
     # виставляє рівень, і поля лишаються порожні).
     #   TP-1 — найближча змістовна перепона: закриває `pilot_tp1_close_pct`% позиції.
     #   TP-2 — головна ціль: повний вихід.
-    'pilot_autofill_tp': True,
+    'pilot_autofill_tp': False,
     'pilot_tp1_close_pct': 50,
     # 🧲 TP-2 = НАЙБІЛЬШИЙ МАГНІТ драбини ліквідності (вимога користувача).
     # Магніт стає ЦІЛЛЮ УГОДИ, а не просто рівнем: інакше автопілот закрив би
@@ -876,7 +876,7 @@ DEFAULT_SETTINGS = {
     # (`liq_filter_exchange`/`liq_filter_bars`) — одне місце налаштування.
     # Магніт недоступний/не годиться → мовчки лишається стара поведінка
     # (ціль автопілота), угода НЕ лишається без рівнів.
-    'pilot_tp2_from_magnet': True,
+    'pilot_tp2_from_magnet': False,
     # ⚖️ Переводити SL у беззбиток (+ комісії) при спрацюванні TP-1.
     # ВИМКНЕНО за замовчуванням: рішення про ризик — за користувачем, а
     # беззбитковий стоп після часткової фіксації нерідко вибиває позицію
@@ -908,7 +908,7 @@ DEFAULT_SETTINGS = {
     # шляху; ВИМК → повертається попередній ланцюг (обʼєкт автопілота).
     # ⚠️ НОВИЙ ключ, тож `merged.update(stored)` віддає саме цей дефолт —
     # міграція (як `pilot_autofill_migrated_v1`) тут НЕ потрібна.
-    'pilot_tp1_from_liquidity': True,
+    'pilot_tp1_from_liquidity': False,
     'pilot_tp1_liq_mid_pct': 50.0,
     # Службова позначка одноразової міграції тумблера автозаповнення (див.
     # `_load_settings`). НЕ показується в UI, лише щоб міграція спрацювала раз.
@@ -919,7 +919,7 @@ DEFAULT_SETTINGS = {
     # No Bybit orders. Exit rules still evaluate and send Telegram alerts
     # so the user can validate strategy behavior without real risk.
     # Real positions (when TM enabled=True) take precedence over shadow.
-    'test_mode': True,
+    'test_mode': False,
     
     # === Global directional gates ===
     # Master toggles that gate ALL position opens — real and shadow alike —
@@ -941,7 +941,7 @@ DEFAULT_SETTINGS = {
     # 20s (not 60s) → denser samples so the trade chart pinpoints the turn (CTR
     # crossover reset, price peak, profit↔loss flip) much more precisely. Monitor
     # cadence is 10s, so 20s is safe; TRADE_LOG_MAX (5000) still covers ~27h.
-    'trade_log_interval_sec': 20,
+    'trade_log_interval_sec': 60,
     # Decision Center TRAJECTORY sampling cadence (heavier than a price sample →
     # coarser). Captured into the trade history so we can replay how the verdict
     # evolved. Min 60s enforced in code.
@@ -953,14 +953,14 @@ DEFAULT_SETTINGS = {
     # held for the configured threshold). If the coin+direction is NOT in the
     # FF table, the open is IGNORED. This makes FF a mandatory confirmation
     # for every entry. Default ON.
-    'require_fuel_confirm': True,
+    'require_fuel_confirm': False,
 
     # === Telegram notification toggles ===
     # Independently control Telegram alerts for real positions vs paper trades.
     # SMC scanner always sends its own signal alerts — these toggles control
     # the EXTRA alerts from Trade Manager about position lifecycle.
-    'telegram_alerts': True,        # real position open/close/partial
-    'test_telegram_alerts': True,   # paper [TEST] open/close
+    'telegram_alerts': False,        # real position open/close/partial
+    'test_telegram_alerts': False,   # paper [TEST] open/close
     
     # === Bybit Position Reconciliation Interval ===
     # How often (in seconds) to sync TM's view with actual Bybit positions:
@@ -990,11 +990,11 @@ DEFAULT_SETTINGS = {
     # === BOS-N partial closes (after CHoCH+BOS opening) ===
     # The opening trade counts the entry-BOS as #1.
     # Subsequent same-direction BOS events are #2, #3, #4...
-    'use_bos_partials': True,
-    'bos_2_close_pct': 70,           # close 70% on BOS-2
+    'use_bos_partials': False,
+    'bos_2_close_pct': 0,           # close 70% on BOS-2
     'bos_3_close_pct': 0,            # close additional 0% on BOS-3 (off by default)
     'bos_4_close_pct': 0,
-    'trailing_after_bos_2': True,    # auto-activate trailing after BOS-2 partial
+    'trailing_after_bos_2': False,    # auto-activate trailing after BOS-2 partial
     
     # === Position Health Score (advisory rule-based AI) ===
     # An expert system that aggregates HTF / Forecast 1H / CTR / LTF

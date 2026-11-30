@@ -118,7 +118,7 @@ def _scanner(settings, spring, wl=None):
 
 
 def test_scanner_book_gates_wl():
-    m, sc = _scanner({'spring_enabled': True, 'sprw_gate_enabled': True},
+    m, sc = _scanner({'spring_enabled': True, 'sprw_gate_enabled': True, 'sprx_gate_enabled': False},
                      {'AAAUSDT': _rec(10, 60), 'BBBUSDT': _rec(60, 10)})
     r = sc._spring_book_gates('AAAUSDT', 'SHORT')
     assert len(r) == 1 and r[0][1]
@@ -126,12 +126,13 @@ def test_scanner_book_gates_wl():
     assert not sc._spring_book_gates('ZZZUSDT', 'LONG')[0][1], 'монети немає → відмова'
     sc._settings['spring_enabled'] = False
     assert sc._spring_book_gates('AAAUSDT', 'LONG') == [], 'вимкнена Пружина → не діє'
-    m2, off = _scanner({}, {'AAAUSDT': _rec(10, 60)})
-    assert off._spring_book_gates('AAAUSDT', 'LONG') == [], 'деф. ВИМК'
+    m2, off = _scanner({'sprw_gate_enabled': False, 'sprx_gate_enabled': False}, {'AAAUSDT': _rec(10, 60)})
+    assert off._spring_book_gates('AAAUSDT', 'LONG') == [], 'вимкнені ворота не діють'
+    assert m2.DEFAULT_SETTINGS['sprw_gate_enabled'] and m2.DEFAULT_SETTINGS['sprx_gate_enabled'], '30.11: деф. УВІМК, як на установці'
 
 
 def test_scanner_book_gates_scan_uses_the_live_engine():
-    m, sc = _scanner({'spring_enabled': True, 'sprx_gate_enabled': True, 'sprx_gate_banner': True},
+    m, sc = _scanner({'spring_enabled': True, 'sprw_gate_enabled': False, 'sprx_gate_enabled': True, 'sprx_gate_banner': True},
                      {'AAAUSDT': _rec(10, 60, charge=90)})
     fake = types.ModuleType('detection.spring_scan')
 
@@ -192,8 +193,10 @@ def test_gate_sits_in_signal_allowed_and_settings():
     i = src.index('def _signal_allowed(')
     fn = src[i:src.index('\n    def ', i + 10)]
     assert fn.index('_spring_book_gates') < fn.index('# OB'), 'ворота стоять ДО OB/PD/…'
-    for k in ('sprw_gate_enabled', 'sprw_gate_banner', 'sprx_gate_enabled', 'sprx_gate_banner'):
-        assert f"'{k}': False" in src, f'дефолт {k} = ВИМК'
+    # 30.11: дефолти = поточний стан установки («Через Пружину-WL/скан» увімкнено)
+    for k, v in (('sprw_gate_enabled', 'True'), ('sprw_gate_banner', 'False'),
+                 ('sprx_gate_enabled', 'True'), ('sprx_gate_banner', 'False')):
+        assert f"'{k}': {v}" in src, f'дефолт {k} = {v}'
         assert src.count(f"'{k}'") >= 3, f'{k} у білому списку і валідації'
 
 

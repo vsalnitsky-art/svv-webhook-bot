@@ -755,7 +755,7 @@ def dec_mm_dir(dec) -> Optional[Dict]:
 # рестарту: свіжий (молодший за інтервал) скан НЕ повторюється.
 MMR_SCAN_JOB = 'mm-rdy'
 MMR_FAIL_RETRY = 300.0         # с — повтор НЕВДАЛОГО скану
-MMR_INTERVAL_MIN_DEFAULT = 15
+MMR_INTERVAL_MIN_DEFAULT = 5
 MMR_INTERVAL_MIN_RANGE = (5, 240)
 MMR_COIN_PAUSE_SEC = 0.2       # пауза між монетами — рівний тиск на біржу
 MMR_RESTORE_MAX_AGE = 4 * 3600.0  # результат скану з минулого запуску — до 4 год
@@ -970,7 +970,7 @@ _MM_BOOKS = {
 }
 
 DEFAULT_SETTINGS = {
-    'enabled': False,
+    'enabled': True,
     'duration_minutes': 5,        # min duration to show in table (threshold filter)
     'potential_threshold_pct': 95,  # exhaustion ≥ this → close
     'use_potential_exit': True,   # toggle the exhaustion exit on/off
@@ -979,14 +979,14 @@ DEFAULT_SETTINGS = {
     # ❤️ queue TTL: a coin that has waited longer than this many HOURS without
     # opening is auto-dropped from the queue (OP-10). Keeps the now two-sided
     # queue from growing forever. 0 = off (only manual/flip removal).
-    'queue_ttl_hours': 24,
+    'queue_ttl_hours': 0,
     'skip_wait_coins': False,     # (legacy) not used for auto-open anymore
     # 🧮 ОБМЕЖЕНИЙ розрахунок VSV (важкий liqmap-fuel). True (дефолт) → VSV
     # рахується ЛИШЕ для монет «у роботі»: відкриті угоди + УСІ черги (1..4) +
     # фандинг-монети + монети WATCHLIST, ДОДАНІ ВРУЧНУ. False → повний режим:
     # додатково рахує ВЕСЬ WATCHLIST (у т.ч. bulk із Tickr-добірки). Мета —
     # не ганяти важкий розрахунок по всьому списку.
-    'mmm_limited_mode': True,
+    'mmm_limited_mode': False,
     # 🧮 VSV-МОНІТОР — власний тумблер (як у кожної Черги). ВИМКНЕНО → знімок
     # напрямків не будується взагалі (legacy-VSV по 200+ монетах щотакту не
     # рахується), таблиця чесно каже «монітор вимкнено», групове відкриття
@@ -1011,9 +1011,9 @@ DEFAULT_SETTINGS = {
     'mm_new_enabled': True,
     'mmn_str_min': 0,
     'mmn_str_mins': None,
-    'mmn_bias_confirm_sec': 120,
+    'mmn_bias_confirm_sec': 3600,
     # ⚡ БЛОК «VSV-CTR» (вимога 14.10) — третій банер на STC 1H+4H.
-    'mm_ctr_enabled': True,
+    'mm_ctr_enabled': False,
     'mmc_str_min': 0,
     'mmc_str_mins': None,
     'mmc_bias_confirm_sec': 120,
@@ -1022,7 +1022,7 @@ DEFAULT_SETTINGS = {
     'mm_fc_enabled': True,
     'mmf_str_min': 0,
     'mmf_str_mins': None,
-    'mmf_bias_confirm_sec': 120,
+    'mmf_bias_confirm_sec': 300,
     # 🧭 БЛОК «VSV-Pull» (вимога 20.10) — п'ятий банер на скані ліквідності.
     # Параметри скану — дослівно як на скріні користувача: Binance · Watchlist
     # бота · 720 год · «🧭 куди тягне (звіт)». ⚠️ Тумблер — ВИМК: на відміну від
@@ -1041,13 +1041,13 @@ DEFAULT_SETTINGS = {
     # Decision Center. ⚠️ Тумблер — ВИМК: це найважчий розрахунок серед VSV-
     # блоків (2× evaluate_entry на монету, рівномірна ротація mmd_refresh_min),
     # тож новий рушій не має мовчки навантажити такт на робочій установці.
-    'mm_dec_enabled': False,
+    'mm_dec_enabled': True,
     'mmd_str_min': 0,
     'mmd_str_mins': None,
-    'mmd_bias_confirm_sec': 120,
+    'mmd_bias_confirm_sec': 300,
     # ⏱ Період повного оновлення вердиктів (хв): кожна монета — раз за період,
     # навантаження рівномірно по тактах (вимога 24.10).
-    'mmd_refresh_min': 5,
+    'mmd_refresh_min': 10,
     # 🧠 Фільтр «Вердикт ≥» (вимога 22.10): '' — усі · 'marginal' — СЕРЕДНІЙ і
     # СИЛЬНИЙ · 'good' — лише СИЛЬНИЙ. Як і «Сила ≥» — налаштування БОТА.
     'mmd_verdict_min': '',
@@ -1056,11 +1056,11 @@ DEFAULT_SETTINGS = {
     # ⚠️ Тумблер — ВИМК: грейд — найважчий розрахунок проєкту (2 запити свічок
     # + SMC-аналіз на монету). Оновлення — фоновим сканом у спільній черзі
     # сканів раз на `mmr_interval_min` (деф. 15 хв).
-    'mm_rdy_enabled': False,
+    'mm_rdy_enabled': True,
     'mmr_str_min': 0,
     'mmr_str_mins': None,
-    'mmr_bias_confirm_sec': 120,
-    'mmr_interval_min': 15,
+    'mmr_bias_confirm_sec': 300,
+    'mmr_interval_min': 5,
     # 🔔 БЛОК «VSV-SBR» (вимога 29.10) — сигнали Session Band Reversal 1H+4H.
     # Дані рахує ОКРЕМИЙ рушій `detection/sbr_signals.py` одразу після
     # закриття бару; книга лише читає його стан. Дефолт УВІМК: монітор сам
@@ -1075,26 +1075,26 @@ DEFAULT_SETTINGS = {
     # 📍 Показ лише монет у ВИГІДНІЙ зоні PD (SHORT у Premium, LONG у Discount),
     # вимога 04.11. Лише фільтр ПОКАЗУ таблиці, банер і сигнали не чіпає.
     'mms_pd_only': False,
-    'mms_bias_tg': True,
+    'mms_bias_tg': False,
     # 📨 Сповіщення в Telegram про ЗМІНУ СТАТУСУ банера (вимога 21.09) — у тему
     # 🧮 VSV-монітор, яка раніше називалась «₿ BTCUSDT». Дефолт УВІМК: це тепер
     # ГОЛОВНИЙ вміст тієї теми. ⚠️ Майстер-вимикач теми лишається в кабінеті
     # адміна (`notify_btc`) — він гасить УСІ потоки теми (банер · ₿-сеанс).
-    'mm_bias_tg': True,
+    'mm_bias_tg': False,
     # 📨 Те саме для банера «🧮 VSV-Trend» (вимога 09.10: «таке саме, як і в
     # 🧮 VSV-МОНІТОР») — та сама тема, ВЛАСНИЙ тумблер.
     'mmn_bias_tg': True,
     # 🔮 Те саме для банера «VSV-Local» (вимога 15.10) — власний тумблер.
-    'mmf_bias_tg': True,
+    'mmf_bias_tg': False,
     # ⚡ Те саме для банера «VSV-CTR» (вимога 17.10) — власний тумблер.
-    'mmc_bias_tg': True,
+    'mmc_bias_tg': False,
     # 🧭 Те саме для банера «VSV-Pull» (вимога 20.10) — власний тумблер.
-    'mmp_bias_tg': True,
+    'mmp_bias_tg': False,
     # 🧠 Те саме для банера «VSV-Decision» (вимога 22.10) — власний тумблер.
-    'mmd_bias_tg': True,
+    'mmd_bias_tg': False,
     # 🧩 Те саме для банера «VSV-Готовність» (вимога 25.10) — власний тумблер.
-    'mmr_bias_tg': True,
-    'manage_open_positions': True,  # if True, FF closes positions it opened
+    'mmr_bias_tg': False,
+    'manage_open_positions': False,  # if True, FF closes positions it opened
     # Auto-close an open (real OR test) position when its VSV (fuel) STRENGTH
     # falls below this % (|fuel dir|×100). 0 = off. Works only while FF manages
     # the position (manage_open_positions=True).
@@ -1123,7 +1123,7 @@ DEFAULT_SETTINGS = {
     'start_engine_scan_secs': 15,         # engine scan cadence (sec)
     'start_engine_include_funding': False,# include 💰 funding-marked coins
     'engine_candle_confirm': True,        # only open when candles confirm dir (2/2)
-    'engine_candle_tf': '5m',             # timeframe for the candle confirmation
+    'engine_candle_tf': '1m',             # timeframe for the candle confirmation
     'engine_require_strong_hold': False,  # only open when SCORE=STRONG HOLD & dir matches
     # 🧭 Smart direction: ignore the queued signal side; derive each coin's
     # direction from its LIVE fuel (VSV) instead, then apply ALL the usual FF
@@ -1161,7 +1161,7 @@ DEFAULT_SETTINGS = {
     #   Queue 2 «⚡ CTR-зони»       — holds the signal until SCORE + CTR both align
     #     with the signal direction, then opens — INDEPENDENT of bars & buttons.
     # Both OFF → signals are NOT intercepted and open directly per their own flow.
-    'queue1_enabled': True,
+    'queue1_enabled': False,
     'queue2_enabled': False,
     # ── Queue 3 «🎯 Готовність» — SMC-setup-grade opener ──
     #   Окрема стратегія: власна черга (_pending3), живиться тими самими
@@ -1256,7 +1256,7 @@ DEFAULT_SETTINGS = {
     # Черзі-4 її джерело) означало б повернути саме ту розбіжність, через яку
     # вибір і став глобальним: одне поле — різний стоп залежно від того, хто
     # відкрив угоду.
-    'sl_source_enabled': True,
+    'sl_source_enabled': False,
     # 🔥 Виснаженість Черги-4: НЕ відкривати угоду, якщо хід уже виснажений понад
     #    поріг (0..100). Дефолт УВІМКНЕНО, поріг 95% (ріже лише зовсім вичерпані
     #    рухи). Це ЄДИНИЙ запобіжник Q4 (решта safeguard-ів у Q4 вимкнені).

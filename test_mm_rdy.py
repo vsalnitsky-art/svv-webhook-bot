@@ -80,9 +80,9 @@ def _ff(rows=None):
 
 def test_defaults():
     d = _m.DEFAULT_SETTINGS
-    _check(d['mm_rdy_enabled'] is False, 'важкий блок деф. ВИМК')
-    _check(d['mmr_interval_min'] == 15 and _m.mmr_interval_sec({}) == 900.0, 'деф. 15 хв')
-    _check(d['mmr_bias_tg'] is True, 'TG банера деф. УВІМК')
+    _check(d['mm_rdy_enabled'] is True, '30.11: блок увімкнено, як на установці')
+    _check(d['mmr_interval_min'] == 5 and _m.mmr_interval_sec({}) == 300.0, '30.11: деф. 5 хв, як на установці')
+    _check(d['mmr_bias_tg'] is False, '30.11: TG банера деф. ВИМК, як на установці')
     _check(_m.mmr_interval_sec({'mmr_interval_min': 1}) == 300.0
            and _m.mmr_interval_sec({'mmr_interval_min': 999}) == 240 * 60.0, 'межі 5…240')
     print('✓ дефолти: блок ВИМК, скан раз на 15 хв (межі 5…240), TG УВІМК')
@@ -90,7 +90,7 @@ def test_defaults():
 
 def test_scan_runs_once_and_waits_for_the_interval():
     ff = _ff()
-    s = ff.get_settings()
+    s = dict(ff.get_settings(), mmr_interval_min=15)
     _check(ff._mmr_scan_tick(s, 1000.0, ['BTCUSDT']) and ff.launched == [['BTCUSDT']], 'запуск')
     _check(not ff._mmr_scan_tick(s, 1001.0, ['BTCUSDT']), 'поки біжить — другий не запускаємо')
     ff._mmr_scan_running, ff._mmr_scan_at = False, 1000.0
@@ -152,7 +152,7 @@ def test_capture_builds_the_book_and_banner_from_the_scan():
     _check(by['BTCUSDT']['mm'] == 'LONG' and by['BTCUSDT']['strength'] == 46, by['BTCUSDT'])
     _check(by['BTCUSDT']['rdy_score'] == 66 and by['BTCUSDT']['rdy_hot'], by['BTCUSDT'])
     _check(by['ETHUSDT']['mm'] == 'SHORT' and by['XRPUSDT']['mm'] is None, by)
-    _check(st['scan'].get('interval_min') == 15 and st['scan'].get('graded') == 3, st['scan'])
+    _check(st['scan'].get('interval_min') == 5 and st['scan'].get('graded') == 3, st['scan'])
     # важіль = (46 − 43) / (46 + 43 + 4) ≈ 3% → ⚖
     _check(st['bias'].get('dir') is None and st['bias'].get('coins') == 3, st['bias'])
     print('✓ такт будує книгу з готового скану і банер (той самий mm_bias_step)')

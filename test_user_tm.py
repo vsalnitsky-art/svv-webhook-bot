@@ -255,7 +255,7 @@ def test_bot_tm_does_not_touch_ff_or_ai_from_user_tm():
 def test_paper_is_admin_only_for_user_tm():
     """🧪 24.11: «У користувача немає на інфосайті нічого, що стосується paper»."""
     assert UTM.META_DEFAULTS['mirror_book'] == 'real'
-    assert "cfg.update({'enabled': False, 'test_mode': False})" in _fn('detection/user_tm.py', '_fresh_settings')
+    assert "cfg.update({'enabled': False, 'test_mode': False, 'telegram_alerts': True})" in _fn('detection/user_tm.py', '_fresh_settings')
     t, _ = _utm(16)
     t._perms = lambda: {'books': ('real',), 'mirror': True}
     t._settings['test_mode'] = True

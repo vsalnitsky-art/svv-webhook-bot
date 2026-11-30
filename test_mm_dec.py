@@ -81,8 +81,8 @@ def _ff_with(data):
 
 
 def test_disabled_by_default():
-    _check(_m.DEFAULT_SETTINGS['mm_dec_enabled'] is False, 'новий важкий блок деф. ВИМК')
-    _check(_m.DEFAULT_SETTINGS['mmd_bias_tg'] is True, 'TG банера деф. УВІМК (як у решти)')
+    _check(_m.DEFAULT_SETTINGS['mm_dec_enabled'] is True, '30.11: блок увімкнено, як на установці')
+    _check(_m.DEFAULT_SETTINGS['mmd_bias_tg'] is False, '30.11: TG банера деф. ВИМК, як на установці')
     print('✓ тумблер блоку деф. ВИМК (найважчий розрахунок), TG банера деф. УВІМК')
 
 
@@ -132,7 +132,7 @@ def test_even_rotation_refreshes_every_coin_once_per_period():
 
 
 def test_refresh_setting_is_validated_and_drives_the_quota():
-    _check(_m.DEFAULT_SETTINGS['mmd_refresh_min'] == 5, 'дефолт 5 хв')
+    _check(_m.DEFAULT_SETTINGS['mmd_refresh_min'] == 10, '30.11: дефолт 10 хв, як на установці')
     _check(_m.mmd_refresh_sec({'mmd_refresh_min': 0}) == 60, 'нижня межа 1 хв')
     _check(_m.mmd_refresh_sec({'mmd_refresh_min': 999}) == 3600, 'верхня межа 60 хв')
     _check(_m.mmd_refresh_sec({'mmd_refresh_min': 'x'}) == 300, 'сміття → дефолт')

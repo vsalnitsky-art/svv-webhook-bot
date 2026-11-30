@@ -609,8 +609,8 @@ def test_alert_is_message_only_and_does_not_touch_the_entry_gate():
 
 def test_settings_defaults_are_a_new_key_no_migration_needed():
     d = _m.DEFAULT_SETTINGS
-    _check(d.get('ob_alert_enabled') is True, d.get('ob_alert_enabled'))
-    _check(d.get('ob_alert_htf') == '4h', d.get('ob_alert_htf'))
+    _check(d.get('ob_alert_enabled') is False, ('30.11: вимкнено, як на установці', d.get('ob_alert_enabled')))
+    _check(d.get('ob_alert_htf') == '1h', d.get('ob_alert_htf'))  # 30.11: як на установці
     _check(d.get('ob_alert_max_lag_sec') == 0, d.get('ob_alert_max_lag_sec'))
     # TF воріт НЕ дублюємо окремим ключем — два джерела розійшлись би.
     _check('ob_alert_timeframe' not in d,

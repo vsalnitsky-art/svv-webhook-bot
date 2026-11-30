@@ -394,19 +394,19 @@ SIGNALS_PERSIST_LIMIT = 50         # max signals stored per symbol
 
 DEFAULT_SETTINGS = {
     'enabled': True,
-    'alert_mode': DEFAULT_ALERT_MODE,
+    'alert_mode': 'choch_bos',
     'recency_minutes': DEFAULT_RECENCY_MINUTES,   # 0=off, else 30/60/120
     'interval_secs': DEFAULT_INTERVAL_SECS,
     'telegram_alerts': True,
     'swing_size': 50,
-    'timeframe': DEFAULT_TIMEFRAME,
+    'timeframe': '15m',
     'internal_size': DEFAULT_INTERNAL_SIZE,
     
     # Signal deduplication (Pine "Deduplicate Signals (1 per trend)").
     # When ON: only the FIRST signal in each direction is sent. Subsequent
     # same-direction signals are suppressed until direction flips.
     # User-requested default: True.
-    'deduplicate_signals': True,
+    'deduplicate_signals': False,
     # 🔁 Re-fire on fresh structure (default OFF = classic Pine «1 per trend»).
     # When ON, a NEW CHoCH+BOS of the SAME direction is allowed to fire AGAIN —
     # the seen-set + high-water-mark still prevent the SAME bar firing twice, so
@@ -415,8 +415,8 @@ DEFAULT_SETTINGS = {
     
     # HTF Bias filter (Pine PRO HTF Bias group + Internal Structure addition)
     'htf_enabled': False,
-    'htf_timeframe': '15m',
-    'htf_method': 'EMA Trend',
+    'htf_timeframe': '1h',
+    'htf_method': 'Internal Structure',
     'htf_ema_fast': 9,
     'htf_ema_slow': 21,
     'htf_ema_trend': 50,
@@ -450,7 +450,7 @@ DEFAULT_SETTINGS = {
     # якщо після нього встиг сформуватись BOS-блок, вхід блокується.
     # ⚠️ Діє ЛИШЕ разом з `ob_filter_enabled` — це уточнення воріт, а не
     # окремий фільтр. На малюнок блоку, SL і такт `vob_one_per_ob` НЕ впливає.
-    'ob_filter_choch_only': True,
+    'ob_filter_choch_only': False,
 
     # === 🧮 ЗАГАЛЬНІ VSV-ВОРОТА для ВСІХ сигналів (вимога 09.10) ============
     # «Через VSV-Trend» / «Через VSV-МОНІТОР»: сигнал LONG → монета у вкладці
@@ -462,7 +462,7 @@ DEFAULT_SETTINGS = {
     'mmo_gate_enabled': False,
     'mmo_gate_banner': False,
     'mmc_gate_enabled': False,
-    'mmc_gate_banner': False,
+    'mmc_gate_banner': True,
     'mmf_gate_enabled': False,
     'mmf_gate_banner': False,
     'mmp_gate_enabled': False,
@@ -470,7 +470,7 @@ DEFAULT_SETTINGS = {
     'mmd_gate_enabled': False,
     'mmd_gate_banner': False,
     'mmr_gate_enabled': False,
-    'mmr_gate_banner': False,
+    'mmr_gate_banner': True,
     'mms_gate_enabled': False,
     'mms_gate_banner': False,
     # ⚑ VSV-ворота враховують поріг «Сила ≥» вкладки (вимога 12.10): сигнал
@@ -489,13 +489,13 @@ DEFAULT_SETTINGS = {
     # порожня (памʼять чиститься).
     'spring_enabled': True,
     'spring_gate_enabled': True,
-    'spring_min_pot': 40,
+    'spring_min_pot': 30,
     # 🔋 ВОРОТА ПО «ЗАРЯДУ» (вимога 07.11): окремо від потенціалу — сигнал
     # проходить, лише коли ЗАРЯД монети (колонка «Заряд», без напрямку) ≥
     # порогу. Тумблер деф. ВИМК: новий фільтр не має мовчки звузити потік
     # (на ринку в русі заряд 2-12, тож 50 різав би майже все).
     'spring_charge_gate_enabled': False,
-    'spring_min_charge': 50,
+    'spring_min_charge': 65,
     # 🤖 СИГНАЛИ ШІ (вимога 17.11): розряд ЗАРЯДЖЕНОЇ Пружини → сигнал у ті самі
     # ворота `_signal_allowed`. Рушій — detection/ai_signals.py. Деф. ВИМК:
     # новий тип сигналу не має мовчки розширити потік угод.
@@ -507,9 +507,9 @@ DEFAULT_SETTINGS = {
     # 🌀/🔭 «ЧЕРЕЗ ПРУЖИНУ-WL» і «ЧЕРЕЗ ПРУЖИНУ-СКАН» (вимога 10.11) — як
     # «🔔 Через VSV-SBR»: монета у вкладці свого боку таблиці (+ за бажанням
     # банер «Куди накручено» того самого боку). Усі деф. ВИМК.
-    'sprw_gate_enabled': False,
+    'sprw_gate_enabled': True,
     'sprw_gate_banner': False,
-    'sprx_gate_enabled': False,
+    'sprx_gate_enabled': True,
     'sprx_gate_banner': False,
     # 📡 Сканер сигналів веде ще й монети таблиці «🔭 Пружина — скан біржі»
     # (вимога 15.11: «Сигнали не проходять через "Пружина — скан біржі"»).
@@ -532,10 +532,10 @@ DEFAULT_SETTINGS = {
     # поводяться РІВНО як раніше — алерт нічого не дозволяє й не блокує.
     # TF беремо з `ob_filter_timeframe` (тобто «той OB, що зазначено в
     # налаштуваннях»), окремого TF НЕ заводимо: два джерела розійшлись би.
-    'ob_alert_enabled': True,
+    'ob_alert_enabled': False,
     # Старший TF, який дописуємо в те саме повідомлення. Порожньо = не питати.
     # Рахується ЛИШЕ в момент події (кілька разів на добу), а не щоцикл.
-    'ob_alert_htf': '4h',
+    'ob_alert_htf': '1h',
     # 🆕 ДРУГИЙ TF = ВИМОГА ЗБІГУ (вимога користувача 10.09).
     # УВІМК (дефолт): подія «новий OB» вважається такою, що СТАЛАСЬ, лише коли
     # напрямки ОСНОВНОГО (`ob_filter_timeframe`) і СТАРШОГО (`ob_alert_htf`) TF
@@ -554,7 +554,7 @@ DEFAULT_SETTINGS = {
     'ob_alert_signal': False,
     # 📐 Які блоки вважаються «🆕 Новим OB» (вимога 30.09): 'both' — CHoCH і
     # BOS (стара поведінка), 'choch' — лише CHoCH-блоки (розворот).
-    'ob_alert_tags': 'both',
+    'ob_alert_tags': 'choch',
     # Вікно свіжості в секундах, 0 = АВТО = один бар `ob_filter_timeframe`.
     # Старший за вікно блок «щойно» не зʼявився → беремо за базу молча.
     'ob_alert_max_lag_sec': 0,
@@ -569,7 +569,7 @@ DEFAULT_SETTINGS = {
     # 75 означає «щонайменше 75% усієї ліквідності у вікні лежить у наш бік».
     'liq_filter_enabled': False,
     'liq_filter_exchange': 'binance',   # binance / bybit / mexc / bingx
-    'liq_filter_bars': 336,             # годин історії (336 = 14 діб)
+    'liq_filter_bars': 720,             # годин історії (336 = 14 діб)
     'liq_filter_min_pct': 75.0,         # поріг частки у бік угоди
     # ⚠️ Кожна перевірка — 2-3 HTTP до біржі, а ворота кличуться і на сигнал,
     # і на КОЖЕН тік Q4-recheck. Без кешу це сотні запитів за хвилину.
@@ -600,7 +600,7 @@ DEFAULT_SETTINGS = {
     # Default ON — matches standard SMC sentiment "buy low, sell high".
     # Default TF is 1H — wider context produces more stable, meaningful
     # zones than a 15m range that compresses every few hours.
-    'use_pd_zone_filter': True,
+    'use_pd_zone_filter': False,
     'pd_zone_timeframe': '1h',     # 15m / 30m / 1h / 4h
     # Timeframe for CTR/STC (Cyclic Trend Reversal). GENERAL setting — drives
     # CTR everywhere (chart badge, WATCHLIST, FF queues), since all consumers
@@ -633,7 +633,7 @@ DEFAULT_SETTINGS = {
     # If the forecast cache is empty (engine hasn't computed yet, or fetch
     # error) → block. Same "err on the side of blocking" semantics as the
     # other filters.
-    'forecast_1h_filter_enabled': False,
+    'forecast_1h_filter_enabled': True,
     'forecast_4h_filter_enabled': False,
     'forecast_combine_mode': 'AND',  # 'AND' or 'OR' — only used when BOTH enabled
     # 🔮 НЕЗАЛЕЖНИЙ фільтр МІН. СИЛИ прогнозу (окремий тумблер, не залежить від
@@ -641,7 +641,7 @@ DEFAULT_SETTINGS = {
     # впевненістю ≥ поріг (`forecast_min_strength`). Поріг: 'moderate'≥40% /
     # 'strong'≥66% (('off' → фільтр ні на що не впливає).
     'forecast_strength_filter_enabled': False,
-    'forecast_min_strength': 'strong',
+    'forecast_min_strength': 'moderate',
     # 🎯 НЕЗАЛЕЖНИЙ POC-фільтр («краще LONG / краще SHORT»). Увімк → пропускає лише
     # сигнал у бік, «кращий» за POC: ціна НИЖЧЕ POC → LONG; ВИЩЕ POC → SHORT.
     # Параметри — як на чарті (той самий compute_poc → вердикт 1:1 з бейджем):
@@ -674,11 +674,11 @@ DEFAULT_SETTINGS = {
     # Default ON — gives user immediate visual feedback on trend direction.
     # Default TF is 1H — same rationale as PD Zone (stable structure).
     'use_volumized_ob': True,
-    'volumized_timeframe': '1h',
-    'volumized_swing_length': 10,
+    'volumized_timeframe': '5m',
+    'volumized_swing_length': 8,
     'volumized_ob_end_method': 'Wick',     # 'Wick' or 'Close'
     'volumized_max_atr_mult': 3.5,
-    'volumized_zone_count': 'Low',          # 'One' / 'Low' / 'Medium' / 'High'
+    'volumized_zone_count': 'One',          # 'One' / 'Low' / 'Medium' / 'High'
     'volumized_combine_obs': True,
     # 📦 Volumized OB · ІНФОСАЙТ — той самий детектор, ОКРЕМІ параметри лише
     # для графіка кабінету (web/info_portal.info_vob_params). None = «як у
@@ -687,7 +687,7 @@ DEFAULT_SETTINGS = {
     'info_vob_swing_length': None,
     'info_vob_ob_end_method': None,
     'info_vob_max_atr_mult': None,
-    'info_vob_zone_count': None,
+    'info_vob_zone_count': 'Low',
     'info_vob_combine_obs': None,
     # === Типи сигналів (ALERTS) — незалежні тумблери ===
     #   choch_alerts_enabled — CHoCH/CHoCH+BOS (керується Alert mode). Дефолт ON.
@@ -714,7 +714,7 @@ DEFAULT_SETTINGS = {
     # Показ на графіку останнього НЕПРОБИТОГО swing-максимуму (Strong High) і
     # swing-мінімуму (Weak Low), порахованих на ОКРЕМОМУ таймфреймі
     # (за замовч. 1H — незалежно від основного TF структури). Дефолт OFF.
-    'show_swing_hl_enabled': False,
+    'show_swing_hl_enabled': True,
     'swing_hl_timeframe': '1h',
 }
 

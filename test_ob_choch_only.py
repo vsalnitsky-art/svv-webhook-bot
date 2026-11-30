@@ -68,8 +68,8 @@ def test_default_is_on():
     `merged.update(stored)` у `_load_settings` віддасть саме дефолт: міграція
     (як для `pilot_autofill_tp`) тут не потрібна, бо в збереженому блобі
     ключа ще немає."""
-    _check(_m.DEFAULT_SETTINGS.get('ob_filter_choch_only') is True,
-           f"дефолт мав бути True: {_m.DEFAULT_SETTINGS.get('ob_filter_choch_only')}")
+    _check(_m.DEFAULT_SETTINGS.get('ob_filter_choch_only') is False,
+           f"30.11: дефолт False, як на установці: {_m.DEFAULT_SETTINGS.get('ob_filter_choch_only')}")
     print('✓ дефолт УВІМК (новий ключ — міграція не потрібна)')
 
 

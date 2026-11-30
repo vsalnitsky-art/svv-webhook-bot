@@ -714,8 +714,8 @@ def test_ui_has_a_separate_window_for_each_state():
 
 
 def test_the_reversal_window_has_a_sane_default():
-    _check(tmmod.DEFAULT_SETTINGS['mm_against_exit_confirm_sec'] == 60,
-           'дефолт витримки розвороту — 60с (одне оновлення джерела)')
+    _check(tmmod.DEFAULT_SETTINGS['mm_against_exit_confirm_sec'] == 0,
+           'дефолт витримки розвороту — 0с (поточний стан установки, 30.11)')
     _check(tmmod.DEFAULT_SETTINGS['mm_flat_exit_confirm_sec'] == 0,
            'витримка ⚖ лишається окремим числом і не змінилась')
     print('✓ ⚙️ дефолт витримки розвороту — 60с, ⚖ не зачеплено')

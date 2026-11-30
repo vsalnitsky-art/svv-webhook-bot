@@ -241,7 +241,7 @@ def test_exhaustion_climax_exit():
     _, why = step('LONG', 100, fl, None, 100.2, lo=100.2, hi=100.2)
     _check(why == 'floor', why)
     T = sys.modules['detection.trade_manager']
-    _check(T.DEFAULT_SETTINGS['use_exh_exit'] is False, 'дефолт OFF')
+    _check(T.DEFAULT_SETTINGS['use_exh_exit'] is True, '30.11: дефолт ON, як на установці')
     _check(_TM.count('self._exh_exit_tick(symbol, pos, current_price,') == 2, 'обидва монітори')
     _check(_TM.count("'exh_exit':") >= 2 and "'exh_exit': '🎯 Досягнення вершини'" in _HTML, 'підписи причини')
     _check('id="tm-use-exh-exit"' in _HTML and 'exhTrailBadgeHTML(p)' in _HTML, 'UI бота')

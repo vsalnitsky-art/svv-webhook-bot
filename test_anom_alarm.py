@@ -245,7 +245,7 @@ def _engine_with(tm):
     e._admin_notify = lambda t: sent.append(t) or True
     e._tm_switch = lambda on: S.alarm_set_tm(on, tm)
     e.update_settings({'alarm_on': True, 'alarm_symbol': 'BTC', 'alarm_side': 'LONG',
-                       'alarm_tm': 'on', 'alarm_src': 'anom'})
+                       'alarm_tm': 'on', 'alarm_ai': '', 'alarm_src': 'anom'})
     return e, sent
 
 

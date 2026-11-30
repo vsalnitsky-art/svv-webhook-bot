@@ -482,8 +482,9 @@ def test_ui_names_every_stream_of_the_topic():
 def test_defaults_are_on_and_validation_coerces():
     """Дефолт УВІМК свідомо: тема існує САМЕ заради цих подій, а нові ключі
     → `merged.update(stored)` віддає дефолт (міграція не потрібна)."""
-    _check(_ffm.DEFAULT_SETTINGS.get('mm_bias_tg') is True,
-           'банерні сповіщення мусять бути увімкнені за замовчуванням')
+    _check(_ffm.DEFAULT_SETTINGS.get('mm_bias_tg') is False
+           and _ffm.DEFAULT_SETTINGS.get('mmn_bias_tg') is True,
+           '30.11: як на установці — шле лише банер Trend')
     ff = FF.__new__(FF)
     ff._lock = threading.RLock()
 

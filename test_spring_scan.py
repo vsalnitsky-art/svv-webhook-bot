@@ -146,7 +146,7 @@ def test_start_runs_through_shared_queue_and_tracks_progress():
     assert p['found_syms'] == ['COILUSDT'] and len(p['recent']) == 2
     st0 = eng.settings()
     assert st0['exchange'] == 'binance' and st0['min_vol_usd'] == 60e6
-    assert st0['min_charge'] == 80 and st0['auto_on'] is False and st0['auto_min'] == 30
+    assert st0['min_charge'] == 60 and st0['auto_on'] is True and st0['auto_min'] == 15  # 30.11
     # персист і відновлення після рестарту
     eng2 = ss.SpringScan(db=db)
     st = eng2.state()
@@ -182,7 +182,7 @@ def test_error_is_visible_in_progress():
 
 
 def test_norm_settings():
-    assert ss.norm_exchange('MEXC') == 'bybit' and ss.norm_exchange('Binance') == 'binance'
+    assert ss.norm_exchange('MEXC') == 'binance' and ss.norm_exchange('Binance') == 'binance'
     assert ss.norm_min_vol('abc') == ss.DEFAULT_MIN_VOL and ss.norm_min_vol(5) == ss.MIN_VOL_FLOOR
 
 
@@ -321,6 +321,7 @@ def test_tick_runs_recalc_on_new_bar_and_autoscan_on_schedule():
     started = []
     eng.start_recalc = lambda source='bar': started.append('recalc') or {'started': True}
     eng.start = lambda **kw: started.append('scan') or {'started': True}
+    eng.update_settings({'auto_on': False})
     assert eng.tick() is None                      # таблиця порожня, авто вимкнено
     eng.update_settings({'auto_on': True, 'auto_min': 30})
     assert eng.tick() == 'scan'

@@ -32,7 +32,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Callable, Dict, List, Optional
 
 EXCHANGES = ('bybit', 'binance')
-DEFAULT_EXCHANGE = 'bybit'
+DEFAULT_EXCHANGE = 'binance'
 DEFAULT_MIN_VOL = 50_000_000.0
 MIN_VOL_FLOOR = 1_000_000.0
 LIMIT = 300                 # ≥ spring_coil.MIN_BARS (220) з запасом; 1 сторінка біржі
@@ -44,8 +44,8 @@ DB_SETTINGS = 'spring_scan_settings'
 QUEUE_NAME = 'spring-scan'
 
 PHASES = ('queued', 'tickers', 'bars', 'done')
-DEFAULT_MIN_CHARGE = 80.0
-DEFAULT_AUTO_MIN = 30
+DEFAULT_MIN_CHARGE = 60.0
+DEFAULT_AUTO_MIN = 15
 AUTO_MIN_RANGE = (5, 1440)
 FAIL_RETRY_SEC = 300          # невдалий автоскан → повтор через 5 хв
 RECALC_SETTLE_SEC = 8         # після закриття 1h-бару даємо біржі кілька секунд
@@ -369,7 +369,7 @@ class SpringScan:
         self._workers = workers
         self._lock = threading.Lock()
         self._settings = {'exchange': DEFAULT_EXCHANGE, 'min_vol_usd': DEFAULT_MIN_VOL,
-                          'min_charge': DEFAULT_MIN_CHARGE, 'auto_on': False,
+                          'min_charge': DEFAULT_MIN_CHARGE, 'auto_on': True,
                           'auto_min': DEFAULT_AUTO_MIN, 'tg': {},
                           'show_non_bybit': False}
         self._result: Dict = {}
@@ -996,7 +996,7 @@ class SpringWlScan:
         self._watchlist = watchlist or _default_watchlist
         self._scanner = scanner or _default_scanner
         self._lock = threading.Lock()
-        self._settings = {'auto_on': False, 'auto_min': DEFAULT_AUTO_MIN}
+        self._settings = {'auto_on': True, 'auto_min': DEFAULT_AUTO_MIN}
         self._result: Dict = {}
         self._prog: Dict = {'running': False}
         self._auto_fail_at = 0.0

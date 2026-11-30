@@ -52,8 +52,9 @@ def test_settings_norm_and_migrate():
     s = A.ai_settings_norm({'scenarios': ['e9'], 'book': 'xx', 'max_open': 999, 'etalon_min_p': 5})
     _check(s['scenarios'] == ['E2'] and s['book'] == 'auto' and s['max_open'] == 50
            and s['etalon_min_p'] == 0.95, s)
-    _check(A.AI_DEFAULTS['scenarios'] == ['E2'] and A.AI_DEFAULTS['enabled'] is False,
-           'деф.: лише «💥 Старт розряду», ШІ вимкнено')
+    # 30.11: дефолти = поточний стан установки (ШІ увімкнено, 50 одночасно)
+    _check(A.AI_DEFAULTS['scenarios'] == ['E2'] and A.AI_DEFAULTS['enabled'] is True
+           and A.AI_DEFAULTS['max_open'] == 50, 'деф.: лише «💥 Старт розряду», ШІ увімкнено')
     m = A.ai_settings_migrate({'ai_signal_enabled': True, 'ai_min_charge': 70},
                               {'use_ai_exit': False, 'ai_exit_mode': 'all'})
     # вихід ШІ — для ВЛАСНИХ угод, тож старий тумблер TM на нього не переноситься
@@ -272,7 +273,7 @@ def test_heartbeat_tells_what_ai_is_doing():
 
 
 def test_readiness_names_the_blocker():
-    s = dict(A.AI_DEFAULTS, enabled=True, book='auto')
+    s = dict(A.AI_DEFAULTS, enabled=True, book='auto', discharge_tf='1h', rdy_filter='off')
     r = A.ai_readiness(s, spring_on=False, tm_on=True, test_mode=True)
     _check(r['state'] == 'blocked' and 'Пружина' in r['text'], r)
     r = A.ai_readiness(s, True, False, False)
@@ -330,7 +331,7 @@ def test_scenario_view_carries_signal_price_and_time():
 
 # ── 22.11 (третя правка): «SL з» ШІ · впевненість · чому точка не стала угодою ──
 def test_stop_source_and_bounds():
-    s = dict(A.AI_DEFAULTS)
+    s = dict(A.AI_DEFAULTS, discharge_tf='1h', rdy_filter='off')
     plan = {'stop': 99.86, 'target': 104.0, 'target_src': 'spring', 'cost_pct': 0.1}
     p = A.ai_stop_for('LONG', 100.0, plan, None, '', dict(s, sl_source='plan'))
     _check(abs(p['stop'] - 99.2) < 1e-9 and p['risk_pct'] == 0.8 and 'мінімуму' in p['stop_label'],
@@ -348,7 +349,7 @@ def test_stop_source_and_bounds():
 
 
 def test_entry_block_reasons():
-    s = dict(A.AI_DEFAULTS, min_conf=40)
+    s = dict(A.AI_DEFAULTS, min_conf=40, discharge_tf='1h', rdy_filter='off', max_open=5)
     ok = {'ok': True, 'confidence': 55}
     _check(A.ai_entry_block({}, 'LONG', s, ok, None, 0, [], None, NOW) == '', 'відкриваємо')
     _check('впевненість 30 < 40' in A.ai_entry_block({}, 'LONG', s, dict(ok, confidence=30), None, 0, [], None, NOW),
