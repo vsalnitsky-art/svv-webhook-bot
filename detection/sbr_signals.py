@@ -1175,7 +1175,7 @@ class SbrEngine:
                 r = self._vsv_send(gif, cap)
             else:
                 from web.tg_bot import notify_category_animation, last_send_error
-                r = notify_category_animation(TG_CATEGORY, gif, cap)
+                r = notify_category_animation(TG_CATEGORY, gif, cap, gif_caption=False)
                 if not r:
                     r = (False, last_send_error() or 'не надіслано')
             ok, why = (r if isinstance(r, tuple) else (bool(r), ''))

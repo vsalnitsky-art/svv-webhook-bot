@@ -84,6 +84,16 @@ def test_cabinet_strings_have_translations():
     assert out == ['👤 Профиль', '👤 Profile', '👤 Profil', '👤 Profil', '👤 Perfil']
 
 
+def test_tg_link_message_is_translatable_0112():
+    src = _read('web/admin_pages.py')
+    assert "'<span>Відкрийте бота і натисніть «Start» — Telegram привʼяжеться до цього акаунта.</span> '" in src
+    assert '<span>Відкрити</span> @' in src and '<span>(посилання діє 30 хв, одноразове).</span>' in src
+    ui = _read('infosite/js/i18n-ui.js')
+    for k in ('Відкрийте бота і натисніть «Start» — Telegram привʼяжеться до цього акаунта.',
+              '(посилання діє 30 хв, одноразове).', 'Лист надіслано на', '✓ Схвалити (30 днів)'):
+        assert json.dumps(k, ensure_ascii=False) in ui, k
+
+
 if __name__ == '__main__':
     for n, f in list(globals().items()):
         if n.startswith('test_'):

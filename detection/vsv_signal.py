@@ -96,13 +96,14 @@ def vsv_caption(side: str, sig: Dict) -> str:
 
 
 # ── рендер GIF ─────────────────────────────────────────────────────────────
-W, H = 640, 470
+W, H = 640, 400
+OUT_SCALE = 0.85   # 01.12: менша й не «квадратна» (544×340)
 FRAMES = 60          # 60 × 70 мс ≈ 4.2с — повний оберт хвилі (безшовна петля)
 FRAME_MS = 70
 PULSES = 4           # пульсів бейджа / LIVE за петлю
 # 〰 Хвиля «як на відео користувача» (01.12): плавна лінія, що біжить ліворуч,
 # біла голова з ореолом, пунктир праворуч, мʼяка заливка, колір = напрямок.
-WAVE_BOX = (24, 206, 616, 352)
+WAVE_BOX = (24, 202, 616, 296)
 WAVE_SS = 2          # суперсемплінг (згладжування)
 WAVE_HEAD = 0.90     # голова на 90% ширини
 WAVE_COL = {'LONG': (52, 224, 170), 'SHORT': (255, 74, 96)}
@@ -388,15 +389,20 @@ def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[b
             d = ImageDraw.Draw(fr)
             d.rounded_rectangle((wx0, wy0, wx1 - 1, wy1 - 1), radius=12, outline=C_LINE)
             # нижній ряд: Trigger · SL
-            y0 = 368
+            # 🎨 01.12: кожен показник своїм кольором (Trigger бурштин, SL червоний)
+            y0 = 308
             for k, (lbl, val, col) in enumerate((('TRIGGER', sig.get('trigger'), C_AMBER),
                                                  ('STOP LOSS', sig.get('sl'), C_SHORT))):
                 x = 24 + k * 304
-                d.rounded_rectangle((x, y0, x + 288, y0 + 88), radius=12, fill=(14, 18, 26), outline=C_LINE)
-                d.rectangle((x, y0 + 14, x + 3, y0 + 74), fill=col)
-                d.text((x + 18, y0 + 14), lbl, font=f_lbl, fill=C_DIM)
-                d.text((x + 18, y0 + 38), _fmt(val), font=f_val, fill=C_TXT)
-            frames.append(fr.convert('RGB').convert('P', palette=Image.ADAPTIVE, colors=128))
+                d.rounded_rectangle((x, y0, x + 288, y0 + 78), radius=12,
+                                    fill=tuple(int(14 + c * .10) for c in col), outline=col, width=2)
+                d.rectangle((x, y0 + 12, x + 4, y0 + 66), fill=col)
+                d.text((x + 18, y0 + 11), lbl, font=f_lbl, fill=col)
+                d.text((x + 18, y0 + 34), _fmt(val), font=f_val, fill=col)
+            img = fr.convert('RGB')
+            if OUT_SCALE != 1:
+                img = img.resize((int(W * OUT_SCALE), int(H * OUT_SCALE)), Image.LANCZOS)
+            frames.append(img.convert('P', palette=Image.ADAPTIVE, colors=128))
         out = io.BytesIO()
         frames[0].save(out, format='GIF', save_all=True, append_images=frames[1:],
                        duration=FRAME_MS, loop=0, optimize=True, disposal=2)

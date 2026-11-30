@@ -119,6 +119,23 @@ def test_drawings_text_and_label_sanitized():
     assert 'data-draw="text"' in open(os.path.join(ROOT, 'infosite/index.html')).read()
 
 
+def test_gif_without_duplicate_caption_and_colored_compact_0112():
+    """01.12 (друга правка): уся інформація в GIF → без підпису під ним;
+    кадр менший і не «квадратний»; Trigger / SL — своїми кольорами."""
+    sb = open(os.path.join(ROOT, 'detection/sbr_signals.py')).read()
+    assert 'notify_category_animation(TG_CATEGORY, gif, cap, gif_caption=False)' in sb
+    tg = open(os.path.join(ROOT, 'web/tg_bot.py')).read()
+    fn = tg[tg.index('def notify_category_animation('):]
+    fn = fn[:fn.index('\ndef ')]
+    assert "f = {'chat_id': chat}" in fn and 'if gif_caption and caption' in fn
+    assert 'return notify_category(category, caption)' in fn   # фолбек текстом лишився
+    w, h = vs.W * vs.OUT_SCALE, vs.H * vs.OUT_SCALE
+    assert w / h >= 1.55 and w <= 560
+    body = src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
+    body = src[src.index('def render_gif('):]
+    assert 'fill=col)' in body and "('STOP LOSS', sig.get('sl'), C_SHORT)" in body
+
+
 if __name__ == '__main__':
     n = 0
     for k, f in list(globals().items()):

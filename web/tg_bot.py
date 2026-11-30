@@ -525,7 +525,7 @@ def _api_multipart(method, fields, files, timeout=60):
         return {'ok': False, 'error': str(e)}
 
 
-def notify_category_animation(category, gif, caption, filename='vsv-signal.gif'):
+def notify_category_animation(category, gif, caption, filename='vsv-signal.gif', gif_caption=True):
     """🔷 GIF-анімація з підписом у тему категорії (фірмовий сигнал VSV, 01.12).
     Той самий маршрут і захист контенту, що `notify_category`. Немає GIF або
     Telegram не прийняв файл → текстом через `notify_category` (не мовчимо)."""
@@ -536,7 +536,12 @@ def notify_category_animation(category, gif, caption, filename='vsv-signal.gif')
         return False
     global _last_send_err
     if gif:
-        f = {'chat_id': chat, 'caption': caption, 'parse_mode': 'HTML'}
+        # 01.12: gif_caption=False — уся інформація вже в GIF, підпис не дублюємо
+        # (текст `caption` лишається фолбеком, коли GIF не прийнято).
+        f = {'chat_id': chat}
+        if gif_caption and caption:
+            f['caption'] = caption
+            f['parse_mode'] = 'HTML'
         if thread:
             try:
                 f['message_thread_id'] = int(thread)

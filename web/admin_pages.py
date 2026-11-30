@@ -206,7 +206,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=275',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=278',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=279',
     'i18n.js?v=275'))
 
 
@@ -484,8 +484,9 @@ async function tglink(){
   const d=await j('/api/me/tg-link',{method:'POST'});
   if(!d.ok||!d.url){msg('tgm','⚠️ '+(d.error||'Помилка'),false);return;}
   document.getElementById('tgm').className='cab-msg ok';
-  document.getElementById('tgm').innerHTML='Відкрийте бота і натисніть «Start» — Telegram привʼяжеться до цього акаунта. '
-    +'<a href="'+esc(d.url)+'" target="_blank" rel="noopener"><b>Відкрити @'+esc(d.bot)+'</b></a> (посилання діє 30 хв, одноразове).';
+  // 🌐 01.12: кожна фраза — окремий вузол, щоб перекладач брав її цілою
+  document.getElementById('tgm').innerHTML='<span>Відкрийте бота і натисніть «Start» — Telegram привʼяжеться до цього акаунта.</span> '
+    +'<a href="'+esc(d.url)+'" target="_blank" rel="noopener"><b><span>Відкрити</span> @'+esc(d.bot)+'</b></a> <span>(посилання діє 30 хв, одноразове).</span>';
   try{window.open(d.url,'_blank');}catch(e){}}
 async function saventf(){
   const nb=document.getElementById('nbtc'),nf=document.getElementById('nfnd');if(!nb||!nf)return;
