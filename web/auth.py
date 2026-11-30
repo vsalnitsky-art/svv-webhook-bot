@@ -2277,6 +2277,11 @@ def _delete_user(uid):
         user_tm.drop(uid)
     except Exception:
         pass
+    try:
+        from web import user_drawings
+        user_drawings.purge(uid)
+    except Exception:
+        pass
     s = get_session()
     try:
         u = s.query(User).filter_by(id=int(uid)).first()

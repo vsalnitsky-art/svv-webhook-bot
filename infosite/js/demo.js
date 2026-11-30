@@ -51,8 +51,9 @@
     if(path.indexOf("/api/i18n/")===0)return{ok:true,language:path.split("/").pop(),strings:{}};
     if(path==="/api/me/language")return{ok:true,language:body.language||window.VSV_I18N&&window.VSV_I18N.getLanguage()||"uk"};
     if(path==="/api/me/watchlist"){
-      if(method==="POST"){if(body.add){var s=String(body.add).toUpperCase().replace(/[^A-Z0-9]/g,"");if(s&&!/USDT$/.test(s))s+="USDT";if(state.wl.indexOf(s)<0)state.wl.push(s)}if(body.remove)state.wl=state.wl.filter(function(x){return x!==body.remove});["sel","tf","ob_tf","vob_tf","poc_days","poc_tf","show_imb","show_sbr","show_shl","shl_tf","show_anom"].forEach(function(k){if(body[k]!==undefined)state[k]=body[k]});if(body.sbr)state.sbr[body.sbr.symbol]=body.sbr.tfs}return state;
+      if(method==="POST"){if(body.add){var s=String(body.add).toUpperCase().replace(/[^A-Z0-9]/g,"");if(s&&!/USDT$/.test(s))s+="USDT";if(state.wl.indexOf(s)<0)state.wl.push(s)}if(body.remove){state.wl=state.wl.filter(function(x){return x!==body.remove});if(state.draw)delete state.draw[body.remove]}["sel","tf","ob_tf","vob_tf","poc_days","poc_tf","show_imb","show_sbr","show_shl","shl_tf","show_anom"].forEach(function(k){if(body[k]!==undefined)state[k]=body[k]});if(body.sbr)state.sbr[body.sbr.symbol]=body.sbr.tfs}return state;
     }
+    if(path==="/api/me/drawings"){state.draw=state.draw||{};if(method==="POST"){if(state.wl.indexOf(body.symbol)<0)return{ok:false,error:"монети немає у вашому WATCHLIST — малюнок не збережено",draw:state.draw};if((body.items||[]).length)state.draw[body.symbol]=body.items;else delete state.draw[body.symbol]}return{ok:true,draw:state.draw}}
     if(path==="/api/info/rows")return{rows:Object.keys(market).map(function(s){return{symbol:s,price:market[s][0],chg24:market[s][1],mm:s==="BTCUSDT"?{dir:"SHORT",str:77}:null}})};
     if(path==="/api/info/universe")return{symbols:Object.keys(market).concat(["ADAUSDT","LINKUSDT","AVAXUSDT","TONUSDT"])};
     if(path==="/api/info/coin")return coin(q);

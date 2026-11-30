@@ -764,3 +764,29 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 #rec-tbl td.sym{overflow:visible}
 #rec-tbl .rec-ai-slot{flex:0 0 auto;min-width:0;margin-left:auto}
 .rec-an-dlg .rec-an-head{padding-right:40px}
+
+#rec-tbl .rec-coin[data-wladd]{cursor:pointer;border-radius:50%;transition:box-shadow .15s}
+#rec-tbl .rec-coin[data-wladd]:hover{box-shadow:0 0 0 2px rgba(245,184,61,.65)}
+#rec-tbl .rec-coin.in-wl{cursor:default}
+#rec-tbl .rec-coin.in-wl:hover{box-shadow:0 0 0 2px rgba(0,230,118,.45)}
+.rec-toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,12px);opacity:0;pointer-events:none;z-index:9999;background:var(--surface,#1b2130);color:var(--text,#e6ebf2);border:1px solid rgba(0,230,118,.45);border-radius:8px;padding:9px 16px;font-size:13px;box-shadow:0 8px 28px rgba(0,0,0,.45);transition:opacity .18s,transform .18s}
+.rec-toast.err{border-color:rgba(255,77,94,.6)}
+.rec-toast.show{opacity:1;transform:translate(-50%,0)}
+/* 🎨 01.12: власний колір об’єкта малювання (--dc) — і в звичайному, і у виділеному стані */
+.tv-drawings .drawing.colored .draw-line,.tv-drawings .drawing.colored .pencil-line{stroke:var(--dc)}
+.tv-drawings .drawing.colored .draw-rect{stroke:var(--dc);fill:color-mix(in srgb,var(--dc) 14%,transparent)}
+.tv-drawings .drawing.colored .fib-line{stroke:var(--dc)}
+.tv-drawings .drawing.colored .draw-handle{stroke:var(--dc)}
+.tv-drawings .drawing.colored.selected{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--dc) 55%,transparent))}
+.draw-colors{position:absolute;left:12px;top:42px;z-index:46;display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--line);border-radius:6px;background:var(--elev);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.draw-colors[hidden]{display:none}
+.draw-colors .dc-lbl{font:600 9px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--txt-dim);margin-right:2px}
+.draw-colors .dc-sw{width:16px;height:16px;padding:0;border-radius:50%;border:1px solid rgba(255,255,255,.18);background:var(--sw);cursor:pointer}
+.draw-colors .dc-sw.on{outline:2px solid var(--txt);outline-offset:1px}
+.draw-colors .dc-own{position:relative;width:18px;height:18px;border-radius:50%;overflow:hidden;cursor:pointer;background:conic-gradient(#ff1744,#ff9800,#f5b83d,#00e676,#00bcd4,#2962ff,#e040fb,#ff1744);border:1px solid var(--line)}
+.draw-colors .dc-own input{position:absolute;inset:-6px;width:30px;height:30px;opacity:0;cursor:pointer;border:0;padding:0}
+/* ✛ 01.12: пунктирні напрямні від курсора під час малювання / лінійки */
+.tv-guides{position:absolute;inset:0;z-index:45;width:100%;height:100%;pointer-events:none;overflow:visible;display:none}
+.tv-guides .g-ln{stroke:var(--txt-dim);stroke-width:1;stroke-dasharray:5 4;opacity:.85}
+.tv-guides .g-lbl{fill:var(--elev);stroke:var(--line)}
+.tv-guides .g-txt{fill:var(--txt);font:500 11px var(--mono)}

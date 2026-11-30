@@ -3205,12 +3205,36 @@ def register_info_portal(app):
             err = err2 or err
             prefs['info'] = cur
             _update_user(u.id, prefs=json.dumps(prefs)[:20000])
+            if 'remove' in body or 'set' in body:
+                # ✏️ 01.12: монета пішла з WATCHLIST → її малюнки теж
+                try:
+                    from web import user_drawings
+                    user_drawings.sync_watchlist(u.id, cur.get('wl') or [])
+                except Exception:
+                    pass
             sbr_subs_invalidate()
             anom_subs_invalidate()
         return jsonify({'ok': not err, 'error': err, 'max': IWL_MAX, 'universe_n': len(uni),
                         'tg_linked': bool(getattr(u, 'telegram_chat_id', None)),
                         'sbr_tfs': list(SBR_SUB_TFS), **cur,
                         'perms': pm, 'is_admin': bool(getattr(u, 'is_admin', False))})
+
+    @app.route('/api/me/drawings', methods=['GET', 'POST'])
+    def api_me_drawings():
+        """✏️ 01.12: малюнки графіка — свої в кожного користувача, лише монети WATCHLIST."""
+        from web.auth import _load_prefs
+        from web import user_drawings
+        u = _me()
+        if u is None:
+            return jsonify({'ok': False, 'error': 'auth_required'}), 401
+        if not _perms(u).get('sec_terminal'):
+            return jsonify({'ok': False, 'error': 'no_perm'}), 403
+        wl = list(((_load_prefs(u) or {}).get('info') or {}).get('wl') or [])
+        if request.method == 'POST':
+            body = request.get_json(silent=True) or {}
+            ok, err, store = user_drawings.set_coin(u.id, body.get('symbol'), body.get('items'), wl)
+            return jsonify({'ok': ok, 'error': err, 'draw': store})
+        return jsonify({'ok': True, 'draw': user_drawings.prune(user_drawings.load(u.id), wl)})
 
     @app.route('/api/i18n/<lang>', methods=['GET', 'POST'])
     def api_i18n_dictionary(lang):

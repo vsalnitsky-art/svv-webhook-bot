@@ -1020,6 +1020,8 @@
   function applyMine(d) {
     if (!d) return;
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
+    // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
+    try { if (window.VSV_TOOLS && window.VSV_TOOLS.syncWl) window.VSV_TOOLS.syncWl(IW.wl); } catch (e) {}
     var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: typeof d.show_anom === "boolean" ? d.show_anom : IW.show_anom }) !== iwKey();
     IW.sel = d.sel || "";
     if (d.tf) IW.tf = d.tf;
@@ -1728,8 +1730,37 @@
     } else if (sym !== curSym()) { IW.view = sym; IW.sig = ""; IW.coin = null; renderList(); loadCoin(true); }
     setFull(true);
   }
+  /* ⭐ 01.12: клік по іконці монети в VSV SIGNALS → монета у ваш WATCHLIST
+     (той самий /api/me/watchlist {add}, що й пошук; ліміт перевіряє сервер). */
+  function recToast(t, err) {
+    var el = document.getElementById("rec-toast");
+    if (!el) { el = document.createElement("div"); el.id = "rec-toast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
+    el.textContent = t; el.className = "rec-toast show" + (err ? " err" : "");
+    clearTimeout(recToast._t); recToast._t = setTimeout(function () { el.className = "rec-toast" + (err ? " err" : ""); }, 2600);
+  }
+  function recAddToWl(sym) {
+    sym = String(sym || "").toUpperCase(); if (!sym || !pOk("sec_terminal")) return;
+    if ((IW.wl || []).indexOf(sym) >= 0) { recToast(sym + " — уже у вашому WATCHLIST"); return; }
+    if (IW.max && (IW.wl || []).length >= IW.max) { recToast("WATCHLIST заповнено: максимум " + IW.max + " монет — спершу приберіть одну", true); return; }
+    saveMine({ add: sym }).then(function (d) {
+      if (d && d.error) recToast(d.error, true);
+      else if (d) { recToast("⭐ " + sym + " додано до вашого WATCHLIST"); if (REC.rows.length) recRender(); }
+      else recToast("не вдалося зберегти", true);
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var c = e.target && e.target.closest ? e.target.closest("#rec-tbl [data-wladd]") : null;
+    if (!c) return;
+    e.preventDefault(); e.stopPropagation(); recAddToWl(c.getAttribute("data-wladd"));
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    var c = e.target && e.target.closest ? e.target.closest("#rec-tbl [data-wladd]") : null;
+    if (c) { e.preventDefault(); recAddToWl(c.getAttribute("data-wladd")); }
+  });
   document.addEventListener("dblclick", function (e) {
     var tr = e.target && e.target.closest ? e.target.closest("#rec-tbl tr.rec-row[data-sym]") : null;
+    if (tr && e.target.closest("[data-wladd]")) return;
     if (!tr || e.target.closest(".rec-an-btn")) return;
     try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
     recOpenOnChart(tr.getAttribute("data-sym"));
@@ -3040,7 +3071,11 @@
     var _rf = localStorage.getItem("vsv_rec_f"); if (REC_F.indexOf(_rf) >= 0) REC.f = _rf;
     var _rg = localStorage.getItem("vsv_rec_grade"); if (REC_GRADES.indexOf(_rg) >= 0) REC.grade = _rg;
   } catch (e) {}
-  function recT(s) { return window.VSV_I18N && window.VSV_I18N.t ? window.VSV_I18N.t(s) : s; }
+  // ⚠️ НЕ перекладати тут (вимога 01.12): у DOM іде ЛИШЕ український вихідний текст,
+  // переклад робить спостерігач i18n — він памʼятає джерело і перекладає заново на
+  // КОЖНІЙ зміні мови. Готовий переклад у DOM ставав «джерелом» і після зміни мови
+  // лишався старою мовою (англ./рос. рядки на українській сторінці).
+  function recT(s) { return s; }
   function recPass(r, f) { return f === "all" || (f === "impulse" ? !!r.impulse : f === "ai" ? !!r.ai_ready : !r.impulse); }
   function recGradePass(r, grade) { return grade === "all" || String(r.grade || "C").toUpperCase() === grade; }
   var REC_PART_UA = { charge: "заряд", squeeze: "стиснення", volat: "низька волатильність", volume: "висихання обсягу", ai: "VSV·AI" };
@@ -3140,7 +3175,8 @@
     var ex = String(r.ex || (r.src === "scan" ? "binance" : "bybit")).toLowerCase();
     var exName = ex === "binance" ? "Binance" : "Bybit";
     var exTitle = esc(exName + " · " + recT(r.src === "scan" ? "скан біржі" : "WATCHLIST бота"));
-    var icon = '<span class="rec-coin">' + coinIcon(r.symbol) + '<span class="rec-ex" title="' + exTitle + '">' + (SPB_ICON[ex] || "") + "</span></span>";
+    var inWl = (IW.wl || []).indexOf(String(r.symbol || "").toUpperCase()) >= 0;
+    var icon = '<span class="rec-coin' + (inWl ? " in-wl" : "") + '" data-wladd="' + esc(r.symbol) + '" role="button" tabindex="0" title="' + esc(inWl ? "Уже у вашому WATCHLIST" : "Клік — додати до вашого WATCHLIST") + '">' + coinIcon(r.symbol) + '<span class="rec-ex" title="' + exTitle + '">' + (SPB_ICON[ex] || "") + "</span></span>";
     var nb = r.bybit === false ? ' <span class="rec-nb" title="' + esc(recT("Інструмент не торгується на Bybit")) + '">⚠</span>' : "";
     var aiCell = '<span class="rec-ai-slot">' + (r.ai_ready ? '<span class="rec-ai on" title="' + esc(recT("VSV·AI бачить сформований сетап") + (r.ai_scenario ? " · " + recT(r.ai_scenario) : "")) + '">' + AI_BRAND + "<b>" + recT("СЕТАП") + "</b></span>" : "") + "</span>";
     return '<tr class="rec-row' + (r.impulse ? " imp" : "") + (r.ai_ready ? " ai-pick" : "") + '" data-sym="' + esc(r.symbol) + '" title="' + esc(recT("Подвійний клік — відкрити на графіку на весь екран")) + '"><td class="sym"><span class="rec-symw">' + icon + '<span class="rec-sym">' + tvSym(r.symbol) + nb + "</span>" + aiCell + recAnBtn(r) + "</span></td><td>" + recDirCell(r) + "</td>" +
@@ -3574,5 +3610,18 @@
   boot();
 
   // ХУК ДЛЯ CHART-PRO.JS (доступ до внутрішніх змінних)
-  window.VSV_HOOK = { get IW() { return IW; }, applyCandles: applyCandlePalette, volume: volToggle };
+  /* ✏️ 01.12: сховище малюнків для chart-tools — сервер (/api/me/drawings, окремо для
+     кожного користувача). Немає входу → null (малюнки лишаються локальними). */
+  function drawLoad() {
+    if (!pOk("sec_terminal")) return Promise.resolve(null);
+    return api("/api/me/drawings").then(function (d) { return d && d.ok ? (d.draw || {}) : null; }).catch(function () { return null; });
+  }
+  function drawSave(sym, items) {
+    return apiPost("/api/me/drawings", { symbol: sym, items: items || [] }).then(function (d) {
+      if (d && !d.ok && d.error) iwMsg(d.error, true);
+      return d;
+    }).catch(function () { return null; });
+  }
+  window.VSV_HOOK = { get IW() { return IW; }, applyCandles: applyCandlePalette, volume: volToggle,
+    curSym: function () { return curSym(); }, fmtTime: locFull, drawLoad: drawLoad, drawSave: drawSave };
 })();

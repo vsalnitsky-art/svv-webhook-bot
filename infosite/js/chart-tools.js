@@ -7,8 +7,48 @@
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
   function uid(){return "d"+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
   function currentIW(){return window.VSV_HOOK&&window.VSV_HOOK.IW}
-  function save(){try{localStorage.setItem(STORE,JSON.stringify(T.drawings))}catch(e){}}
+  /* ✏️ 01.12: малюнки зберігаються на СЕРВЕРІ — окремо для кожного користувача і
+     кожної монети його WATCHLIST (/api/me/drawings). localStorage — лише запасна
+     копія для перегляду без входу. Прибрали монету з WATCHLIST → її малюнки теж. */
+  var SRV={on:false,loaded:false,sent:{},timer:null,wl:null};
+  function hook(){return window.VSV_HOOK||{}}
+  function curSym(iw){iw=iw||currentIW();return iw?(iw.view||iw.sel||""):""}
+  function coinItems(sym){return T.drawings.filter(function(d){return d.symbol===sym}).map(function(d){var o=clone(d);delete o.x1;delete o.x2;delete o.y1;delete o.y2;if(o.points)o.points=o.points.map(function(q){return{l:q.l,t:q.t,p:q.p}});return o})}
+  function flush(){
+    SRV.timer=null;if(!SRV.on||!hook().drawSave)return;
+    var syms={};T.drawings.forEach(function(d){syms[d.symbol]=1});Object.keys(SRV.sent).forEach(function(k){syms[k]=1});
+    Object.keys(syms).forEach(function(sym){
+      if(SRV.wl&&SRV.wl.indexOf(sym)<0)return;
+      var items=coinItems(sym),js=JSON.stringify(items);
+      if((SRV.sent[sym]||"[]")===js)return;
+      SRV.sent[sym]=js;hook().drawSave(sym,items);
+    });
+  }
+  function save(){try{localStorage.setItem(STORE,JSON.stringify(T.drawings))}catch(e){}if(SRV.on){clearTimeout(SRV.timer);SRV.timer=setTimeout(flush,500)}}
+  function srvLoad(){
+    if(SRV.loaded||!hook().drawLoad)return;SRV.loaded=true;
+    hook().drawLoad().then(function(store){
+      if(!store){SRV.loaded=false;return}
+      var local=T.drawings.slice(),migr=false;try{migr=localStorage.getItem("vsv_draw_migrated")==="1"}catch(e){}
+      var srv=[];Object.keys(store).forEach(function(sym){(store[sym]||[]).forEach(function(d){d.symbol=sym;srv.push(d)})});
+      SRV.on=true;
+      if(!Object.keys(store).length&&!migr&&local.length){
+        /* перший вхід: локальні малюнки монет WATCHLIST переносимо на сервер один раз */
+        T.drawings=local.filter(function(d){return !SRV.wl||SRV.wl.indexOf(d.symbol)>=0});
+      }else T.drawings=srv;
+      try{localStorage.setItem("vsv_draw_migrated","1")}catch(e){}
+      SRV.sent={};Object.keys(store).forEach(function(sym){SRV.sent[sym]=JSON.stringify(store[sym]||[])});
+      T.selected=null;save();render();
+    });
+  }
   function load(){try{var d=JSON.parse(localStorage.getItem(STORE)||"[]");if(Array.isArray(d))T.drawings=d.filter(function(x){return x&&x.id&&x.symbol&&x.type})}catch(e){}}
+  function syncWl(wl){
+    wl=(wl||[]).map(function(x){return String(x).toUpperCase()});
+    var prev=SRV.wl;SRV.wl=wl;
+    if(prev){var gone=prev.filter(function(x){return wl.indexOf(x)<0});
+      if(gone.length){T.drawings=T.drawings.filter(function(d){return gone.indexOf(d.symbol)<0});gone.forEach(function(x){delete SRV.sent[x]});if(T.selected&&!T.drawings.some(function(d){return d.id===T.selected}))T.selected=null;try{localStorage.setItem(STORE,JSON.stringify(T.drawings))}catch(e){}render()}}
+    srvLoad();
+  }
   try{var saved=JSON.parse(localStorage.getItem("vsv_chart_indicators")||"null");if(saved)Object.assign(T.ind,saved)}catch(e){}
   /* 24.11: «Обсяг» і «Аномалії обсягу» — завжди ВИМКНЕНІ на відкритті сторінки, діють лише поки вікно відкрите (вибір не запамʼятовується). */
   T.ind.volume=false;T.ind.volanom=false;
@@ -27,9 +67,11 @@
     }
     return{x:x,y:y,t:t,p:p,l:l};
   }
-  function select(id){T.selected=id||null;var del=document.getElementById("tv-delete-draw");if(del)del.disabled=!T.selected;render()}
+  function select(id){T.selected=id||null;var del=document.getElementById("tv-delete-draw");if(del)del.disabled=!T.selected;
+    if(T.hint&&T.tool==="cursor"){T.hint.textContent=T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"";T.hint.style.display=T.hint.textContent?"block":"none"}
+    render()}
   function activate(tool){
-    T.tool=tool||"cursor";T.draft=null;T.edit=null;
+    T.tool=tool||"cursor";T.draft=null;T.edit=null;if(T.tool==="cursor")guideHide();
     if(T.svg){T.svg.classList.toggle("active",T.tool!=="cursor");T.svg.style.pointerEvents=T.tool!=="cursor"?"auto":"none"}
     document.querySelectorAll("[data-draw]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-draw")===T.tool)});
     if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",pencil:"Олівець: малюйте, не відриваючи курсор"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
@@ -37,13 +79,13 @@
   }
   function handle(x,y,n){return '<circle class="draw-handle" data-handle="'+n+'" cx="'+x+'" cy="'+y+'" r="4"/>'}
   function drawingHTML(d,iw,draft){
-    if(!d||d.symbol!==iw.sel)return"";
-    var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(draft?" draft":"")+(T.selected===d.id?" selected":""),out="";
+    if(!d||d.symbol!==curSym(iw))return"";
+    var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(draft?" draft":"")+(T.selected===d.id?" selected":"")+(d.color?" colored":""),out="",st=d.color&&/^#[0-9a-fA-F]{6}$/.test(d.color)?' style="--dc:'+d.color+'"':"";
     if(d.type==="pencil"){
       if(!d.points||d.points.length<2)return"";
       var path=d.points.map(function(p,i){var x=ts.logicalToCoordinate?ts.logicalToCoordinate(p.l):ts.timeToCoordinate(p.t),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
       if(!path)return"";
-      return '<g class="'+cls+'" data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/></g>';
+      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/></g>';
     }
     if(d.t1==null||d.p1==null)return"";
     /* Спочатку логічні координати (працюють і вільній правій області),
@@ -87,7 +129,7 @@
         '<text class="meas-txt '+mcls+'" x="'+lblX+'" y="'+(lblY+4)+'" text-anchor="middle">'+esc(lbl)+'</text>'+
         handle(x1,y1,0)+handle(x2,y2,1);
     }
-    return '<g class="'+cls+'" data-id="'+esc(d.id)+'">'+out+'</g>';
+    return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'">'+out+'</g>';
   }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
@@ -95,6 +137,56 @@
     if(T.draft)html+=drawingHTML(T.draft,iw,true);
     T.svg.innerHTML=html;T.svg.setAttribute("viewBox","0 0 "+T.svg.clientWidth+" "+T.svg.clientHeight);
     var del=document.getElementById("tv-delete-draw");if(del)del.disabled=!T.selected;
+    paintColors();
+  }
+  /* 🎨 01.12: колір обраного об’єкта (лінії, прямокутник, Фібоначчі, олівець). */
+  var COLORS=["#f5b83d","#2962ff","#00e676","#ff1744","#e040fb","#00bcd4","#ff9800","#ffffff"];
+  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1};
+  function paintColors(){
+    var box=document.getElementById("iw-box");if(!box)return;
+    var el=box.querySelector(".draw-colors");
+    var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});
+    if(!d||!COLORABLE[d.type]||T.tool!=="cursor"||T.edit){if(el)el.hidden=true;return}
+    if(!el){
+      el=document.createElement("div");el.className="draw-colors";el.setAttribute("role","toolbar");el.setAttribute("aria-label","Колір об’єкта");
+      el.innerHTML='<span class="dc-lbl">Колір</span>'+COLORS.map(function(c){return '<button type="button" class="dc-sw" data-c="'+c+'" style="--sw:'+c+'" title="'+c+'"></button>'}).join("")+'<label class="dc-own" title="Свій колір"><input type="color" value="#f5b83d"></label>';
+      el.addEventListener("pointerdown",function(e){e.stopPropagation()});
+      el.addEventListener("click",function(e){var b=e.target.closest(".dc-sw");if(b)setColor(b.getAttribute("data-c"))});
+      el.querySelector("input").addEventListener("input",function(e){setColor(e.target.value)});
+      box.appendChild(el);
+    }
+    el.hidden=false;var cur=(d.color||"").toLowerCase();
+    el.querySelectorAll(".dc-sw").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-c")===cur)});
+    var inp=el.querySelector("input");if(inp&&cur&&inp.value!==cur)inp.value=cur;
+  }
+  function setColor(c){
+    if(!/^#[0-9a-fA-F]{6}$/.test(c||""))return;
+    var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
+    d.color=c.toLowerCase();save();render();
+  }
+  /* ✛ 01.12: пунктирні напрямні від курсора (як у TradingView) — під час малювання,
+     лінійки, постановки позиції і перетягування точок; мітки ціни й часу на шкалах. */
+  var GUIDE={on:false,el:null};
+  function guideActive(box){return T.tool!=="cursor"||!!T.edit||box.classList.contains("measuring")||box.style.cursor==="crosshair"}
+  function chartCross(iw,show){try{iw.chart.applyOptions({crosshair:{vertLine:{visible:show,labelVisible:show},horzLine:{visible:show,labelVisible:show}}})}catch(e){}}
+  function guideHide(){var iw=currentIW();if(GUIDE.el)GUIDE.el.style.display="none";if(GUIDE.on&&iw&&iw.chart)chartCross(iw,true);GUIDE.on=false}
+  function guideMove(e){
+    var iw=currentIW(),box=document.getElementById("iw-box");if(!iw||!iw.chart||!iw.series||!box)return;
+    if(!guideActive(box)){if(GUIDE.on)guideHide();return}
+    var r=box.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    var psw=0,tsh=0;try{psw=iw.chart.priceScale("right").width()||0}catch(er){}try{tsh=iw.chart.timeScale().height()||0}catch(er){}
+    var W=box.clientWidth-psw,H=box.clientHeight-tsh;
+    if(x<0||y<0||x>W||y>H){guideHide();return}
+    if(!GUIDE.el){GUIDE.el=document.createElementNS("http://www.w3.org/2000/svg","svg");GUIDE.el.setAttribute("class","tv-guides");box.appendChild(GUIDE.el)}
+    if(!GUIDE.on){chartCross(iw,false);GUIDE.on=true}
+    var pr=iw.series.coordinateToPrice(y),tm=null;try{tm=iw.chart.timeScale().coordinateToTime(x)}catch(er){}
+    if(tm==null&&T.svg){try{tm=point(iw,e).t}catch(er){}}
+    var pl=pr!=null?priceFmt(pr):"",tl=tm!=null&&hook().fmtTime?hook().fmtTime(Number(tm)):"";
+    var tw=Math.max(60,tl.length*6.6+12),tx=Math.max(0,Math.min(x-tw/2,W-tw));
+    GUIDE.el.style.display="block";GUIDE.el.setAttribute("viewBox","0 0 "+box.clientWidth+" "+box.clientHeight);
+    GUIDE.el.innerHTML='<line class="g-ln" x1="0" y1="'+y+'" x2="'+W+'" y2="'+y+'"/><line class="g-ln" x1="'+x+'" y1="0" x2="'+x+'" y2="'+H+'"/>'+
+      (pl?'<rect class="g-lbl" x="'+W+'" y="'+(y-9)+'" width="'+Math.max(psw,52)+'" height="18" rx="2"/><text class="g-txt" x="'+(W+5)+'" y="'+(y+4)+'">'+esc(pl)+'</text>':"")+
+      (tl?'<rect class="g-lbl" x="'+tx+'" y="'+H+'" width="'+tw+'" height="'+Math.max(tsh,18)+'" rx="2"/><text class="g-txt" x="'+(tx+tw/2)+'" y="'+(H+13)+'" text-anchor="middle">'+esc(tl)+'</text>':"");
   }
   function finishDraft(){
     if(!T.draft)return;
@@ -136,7 +228,7 @@
         e.preventDefault();e.stopPropagation();var h=e.target.getAttribute&&e.target.getAttribute("data-handle");beginEdit(d,h,e);return;
       }
       var p=point(iw,e);if(p.p==null)return;e.preventDefault();e.stopPropagation();try{T.svg.setPointerCapture(e.pointerId)}catch(x){}
-      var d={id:uid(),type:T.tool,symbol:iw.sel,t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
+      var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
       if(T.tool==="hline"){delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
     });
@@ -150,6 +242,17 @@
     function up(e){if(T.edit){T.edit=null;save();activate("cursor");e.preventDefault();return}if(!T.draft)return;e.preventDefault();finishDraft()}
     T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;render()});
     T.svg.addEventListener("pointerleave",function(){try{if(iw.chart.clearCrosshairPosition)iw.chart.clearCrosshairPosition()}catch(x){}});
+    if(!box.__drawBound){box.__drawBound=true;
+      /* ✏️ 01.12: клік по порожньому місцю графіка знімає виділення (об’єкт не світиться
+         постійно); клік по об’єкту — знову виділяє. */
+      box.addEventListener("pointerdown",function(e){
+        if(T.tool!=="cursor"||!T.selected)return;
+        var t=e.target;if(t&&t.closest&&(t.closest(".drawing")||t.closest(".draw-colors")))return;
+        select(null);
+      },true);
+      box.addEventListener("pointermove",guideMove,true);
+      box.addEventListener("pointerleave",guideHide);
+    }
     iw.chart.timeScale().subscribeVisibleLogicalRangeChange(render);iw.chart.subscribeCrosshairMove(render);
     if(window.ResizeObserver){var ro=new ResizeObserver(render);ro.observe(box)}
     T.selected=null;activate(T.tool);render();
@@ -184,9 +287,9 @@
   function closeMenu(){var m=document.getElementById("tv-indicators-menu"),b=document.getElementById("tv-indicators");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false")}
   function bindUI(){
     document.querySelectorAll("[data-draw]").forEach(function(b){b.addEventListener("click",function(){activate(b.getAttribute("data-draw"))})});
-    var undo=document.getElementById("tv-undo-draw");if(undo)undo.addEventListener("click",function(){var iw=currentIW();for(var i=T.drawings.length-1;i>=0;i--){if(!iw||T.drawings[i].symbol===iw.sel){T.drawings.splice(i,1);break}}T.selected=null;save();render()});
+    var undo=document.getElementById("tv-undo-draw");if(undo)undo.addEventListener("click",function(){var iw=currentIW();for(var i=T.drawings.length-1;i>=0;i--){if(!iw||T.drawings[i].symbol===curSym(iw)){T.drawings.splice(i,1);break}}T.selected=null;save();render()});
     var del=document.getElementById("tv-delete-draw");if(del)del.addEventListener("click",removeSelected);
-    var clear=document.getElementById("tv-clear-draw");if(clear)clear.addEventListener("click",function(){var iw=currentIW();T.drawings=iw?T.drawings.filter(function(d){return d.symbol!==iw.sel}):[];T.selected=null;save();activate("cursor")});
+    var clear=document.getElementById("tv-clear-draw");if(clear)clear.addEventListener("click",function(){var iw=currentIW();T.drawings=iw?T.drawings.filter(function(d){return d.symbol!==curSym(iw)}):[];T.selected=null;save();activate("cursor")});
     var zi=document.getElementById("tv-zoom-in"),zo=document.getElementById("tv-zoom-out"),rs=document.getElementById("tv-reset");if(zi)zi.addEventListener("click",function(){zoom(.8)});if(zo)zo.addEventListener("click",function(){zoom(1.25)});if(rs)rs.addEventListener("click",function(){var iw=currentIW();if(iw&&iw.chart)iw.chart.timeScale().fitContent()});
     var ib=document.getElementById("tv-indicators");if(ib)ib.addEventListener("click",function(e){e.stopPropagation();var m=document.getElementById("tv-indicators-menu"),open=m.hidden;m.hidden=!open;ib.setAttribute("aria-expanded",open?"true":"false")});
     document.querySelectorAll("[data-indicator]").forEach(function(c){c.addEventListener("change",function(){
@@ -202,9 +305,9 @@
   }
   /* Зовнішній API: лінійка з chart-pro завершує малювання тут —
      об’єкт стає звичайним персистентним малюнком (виділення, Delete, localStorage). */
-  window.VSV_TOOLS={addMeasure:function(m){
+  window.VSV_TOOLS={syncWl:syncWl,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
-    var d={id:uid(),type:"measure",symbol:iw.sel,t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
+    var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};
     if(!isFinite(d.t1)||!isFinite(d.p1)||!isFinite(d.t2)||!isFinite(d.p2))return;
     T.drawings.push(d);save();select(d.id);render();
