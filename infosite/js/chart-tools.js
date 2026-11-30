@@ -74,7 +74,7 @@
     T.tool=tool||"cursor";T.draft=null;T.edit=null;if(T.tool==="cursor")guideHide();
     if(T.svg){T.svg.classList.toggle("active",T.tool!=="cursor");T.svg.style.pointerEvents=T.tool!=="cursor"?"auto":"none"}
     document.querySelectorAll("[data-draw]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-draw")===T.tool)});
-    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",pencil:"Олівець: малюйте, не відриваючи курсор"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
+    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
     render();
   }
   function handle(x,y,n){return '<circle class="draw-handle" data-handle="'+n+'" cx="'+x+'" cy="'+y+'" r="4"/>'}
@@ -85,9 +85,16 @@
       if(!d.points||d.points.length<2)return"";
       var path=d.points.map(function(p,i){var x=ts.logicalToCoordinate?ts.logicalToCoordinate(p.l):ts.timeToCoordinate(p.t),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
       if(!path)return"";
-      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/></g>';
+      var pcap="";if(d.label){var m0=/^M([\d.-]+) ([\d.-]+)/.exec(path);if(m0)pcap='<text class="draw-cap" x="'+m0[1]+'" y="'+Math.max(12,Number(m0[2])-10)+'">'+esc(d.label)+'</text>'}
+      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/>'+pcap+'</g>';
     }
     if(d.t1==null||d.p1==null)return"";
+    if(d.type==="text"){
+      var tx0=ts.logicalToCoordinate&&d.l1!=null?ts.logicalToCoordinate(d.l1):ts.timeToCoordinate(d.t1),ty0=sr.priceToCoordinate(d.p1);
+      if(tx0==null||ty0==null||!d.text)return"";
+      var tw0=Math.max(24,Math.round(String(d.text).length*7.2)+10);
+      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><rect class="draw-rect-hit" x="'+(tx0-4)+'" y="'+(ty0-15)+'" width="'+tw0+'" height="21"/><text class="draw-text" x="'+tx0+'" y="'+ty0+'">'+esc(d.text)+'</text>'+handle(tx0-4,ty0-5,0)+'</g>';
+    }
     /* Спочатку логічні координати (працюють і вільній правій області),
        часові — як запасний варіант для старих збережених об’єктів. */
     var xOf=function(tm,lg){return lg!=null&&ts.logicalToCoordinate?ts.logicalToCoordinate(lg):ts.timeToCoordinate(tm)};
@@ -129,6 +136,10 @@
         '<text class="meas-txt '+mcls+'" x="'+lblX+'" y="'+(lblY+4)+'" text-anchor="middle">'+esc(lbl)+'</text>'+
         handle(x1,y1,0)+handle(x2,y2,1);
     }
+    if(d.label&&out){var lx=null,ly=null;
+      if(d.type==="hline"){lx=Math.max(8,T.svg.clientWidth-12-String(d.label).length*6.8);ly=y1-7}
+      else if(x1!=null&&x2!=null&&y2!=null){lx=Math.min(x1,x2);ly=Math.min(y1,y2)-(d.type==="trend"?8:22);if(d.type==="trend"){lx=(x1+x2)/2;ly=(y1+y2)/2-8}}
+      if(lx!=null)out+='<text class="draw-cap" x="'+lx+'" y="'+Math.max(12,ly)+'"'+(d.type==="trend"?' text-anchor="middle"':'')+'>'+esc(d.label)+'</text>';}
     return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'">'+out+'</g>';
   }
   function render(){
@@ -141,7 +152,7 @@
   }
   /* 🎨 01.12: колір обраного об’єкта (лінії, прямокутник, Фібоначчі, олівець). */
   var COLORS=["#f5b83d","#2962ff","#00e676","#ff1744","#e040fb","#00bcd4","#ff9800","#ffffff"];
-  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1};
+  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1,text:1};
   function paintColors(){
     var box=document.getElementById("iw-box");if(!box)return;
     var el=box.querySelector(".draw-colors");
@@ -149,15 +160,39 @@
     if(!d||!COLORABLE[d.type]||T.tool!=="cursor"||T.edit){if(el)el.hidden=true;return}
     if(!el){
       el=document.createElement("div");el.className="draw-colors";el.setAttribute("role","toolbar");el.setAttribute("aria-label","Колір об’єкта");
-      el.innerHTML='<span class="dc-lbl">Колір</span>'+COLORS.map(function(c){return '<button type="button" class="dc-sw" data-c="'+c+'" style="--sw:'+c+'" title="'+c+'"></button>'}).join("")+'<label class="dc-own" title="Свій колір"><input type="color" value="#f5b83d"></label>';
+      el.innerHTML='<span class="dc-lbl">Колір</span>'+COLORS.map(function(c){return '<button type="button" class="dc-sw" data-c="'+c+'" style="--sw:'+c+'" title="'+c+'"></button>'}).join("")+'<label class="dc-own" title="Свій колір"><input type="color" value="#f5b83d"></label><button type="button" class="dc-cap" title="Підпис об’єкта">✎ Підпис</button>';
       el.addEventListener("pointerdown",function(e){e.stopPropagation()});
-      el.addEventListener("click",function(e){var b=e.target.closest(".dc-sw");if(b)setColor(b.getAttribute("data-c"))});
+      el.addEventListener("click",function(e){var b=e.target.closest(".dc-sw");if(b)setColor(b.getAttribute("data-c"));if(e.target.closest(".dc-cap"))editCaption()});
       el.querySelector("input").addEventListener("input",function(e){setColor(e.target.value)});
       box.appendChild(el);
     }
     el.hidden=false;var cur=(d.color||"").toLowerCase();
     el.querySelectorAll(".dc-sw").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-c")===cur)});
     var inp=el.querySelector("input");if(inp&&cur&&inp.value!==cur)inp.value=cur;
+    var cb=el.querySelector(".dc-cap");if(cb)cb.textContent=d.type==="text"?"✎ Текст":(d.label?"✎ Підпис ✓":"✎ Підпис");
+  }
+  /* ✍️ 01.12: текст на графіку і підписи об’єктів — поле вводу просто на графіку. */
+  var TEXT_MAX=120;
+  function textInput(x,y,init,done){
+    var box=document.getElementById("iw-box");if(!box)return;
+    var old=box.querySelector(".draw-input");if(old)old.remove();
+    var inp=document.createElement("input");inp.type="text";inp.className="draw-input";inp.maxLength=TEXT_MAX;inp.value=init||"";
+    inp.placeholder="Введіть текст · Enter";inp.style.left=Math.max(0,Math.min(x,box.clientWidth-200))+"px";inp.style.top=Math.max(0,Math.min(y-14,box.clientHeight-30))+"px";
+    var fin=false;function end(ok){if(fin)return;fin=true;var v=inp.value.replace(/[\u0000-\u001f]/g,"").trim().slice(0,TEXT_MAX);inp.remove();done(ok?v:null)}
+    inp.addEventListener("pointerdown",function(e){e.stopPropagation()});
+    inp.addEventListener("keydown",function(e){e.stopPropagation();if(e.key==="Enter"){e.preventDefault();end(true)}else if(e.key==="Escape"){e.preventDefault();end(false)}});
+    var born=Date.now();inp.addEventListener("blur",function(){if(Date.now()-born<500){setTimeout(function(){if(!fin)inp.focus()},0);return}end(true)});
+    box.appendChild(inp);setTimeout(function(){inp.focus();inp.select()},0);
+  }
+  function editCaption(){
+    var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
+    var box=document.getElementById("iw-box"),pal=box&&box.querySelector(".draw-colors"),r=pal?pal.getBoundingClientRect():null,rb=box.getBoundingClientRect();
+    var x=r?r.left-rb.left:20,y=r?r.bottom-rb.top+22:40;
+    textInput(x,y,d.type==="text"?d.text:(d.label||""),function(v){
+      if(v==null)return;
+      if(d.type==="text"){if(!v){removeSelected();return}d.text=v}else if(v)d.label=v;else delete d.label;
+      save();render();
+    });
   }
   function setColor(c){
     if(!/^#[0-9a-fA-F]{6}$/.test(c||""))return;
@@ -210,6 +245,7 @@
       d.points=ed.original.points.map(function(q){return{l:q.l+dl,t:q.t,p:q.p+dp}});render();return;
     }
     var ol1=ed.original.l1,ol2=ed.original.l2;
+    if(d.type==="text"){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;d.t2=d.t1;d.p2=d.p1;d.l2=d.l1;render();return}
     if(ed.handle===0){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;if(d.type==="hline"){d.t2=d.t1;d.p2=d.p1;d.l2=d.l1}}
     else if(ed.handle===1){d.t2=ed.original.t2+dt;d.p2=ed.original.p2+dp;if(ol2!=null)d.l2=ol2+dl}
     else{d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;d.t2=ed.original.t2+dt;d.p2=ed.original.p2+dp;if(ol1!=null)d.l1=ol1+dl;if(ol2!=null)d.l2=ol2+dl}
@@ -230,6 +266,7 @@
       var p=point(iw,e);if(p.p==null)return;e.preventDefault();e.stopPropagation();try{T.svg.setPointerCapture(e.pointerId)}catch(x){}
       var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
+      if(T.tool==="text"){var tp=p;activate("cursor");textInput(tp.x,tp.y,"",function(v){if(!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);save();select(td.id);render()});return}
       if(T.tool==="hline"){delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
     });
     T.svg.addEventListener("pointermove",function(e){
@@ -249,6 +286,11 @@
         if(T.tool!=="cursor"||!T.selected)return;
         var t=e.target;if(t&&t.closest&&(t.closest(".drawing")||t.closest(".draw-colors")))return;
         select(null);
+      },true);
+      box.addEventListener("dblclick",function(e){
+        var n=e.target&&e.target.closest?e.target.closest(".drawing"):null;if(!n)return;
+        var d=T.drawings.find(function(x){return x.id===n.getAttribute("data-id")});if(!d)return;
+        e.preventDefault();e.stopPropagation();select(d.id);render();editCaption();
       },true);
       box.addEventListener("pointermove",guideMove,true);
       box.addEventListener("pointerleave",guideHide);

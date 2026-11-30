@@ -120,7 +120,34 @@ DEFAULT_SETTINGS = {
     # будильника, той самий сигнал, що й особисті сповіщення) · 'both'.
     'alarm_src': 'sbr',
     'alarm_last': None,       # {at, symbol, side, tf, ok, note} — останнє спрацювання
+    # 🔷 ФІРМОВИЙ СИГНАЛ VSV (вимога 01.12): GIF у тему «🔔 Сигнали» на свіжому
+    # сигналі SBR монети `vsv_symbol` / TF `vsv_tf` зі Score ≥ `vsv_min_score`.
+    'vsv_on': True,
+    'vsv_symbol': 'BTCUSDT',
+    'vsv_tf': '30m',
+    'vsv_min_score': 100.0,
+    'vsv_last': None,         # {at, symbol, side, tf, score, trigger, sl, ok, gif, note}
 }
+
+
+_VSV_CACHE: Dict = {}
+
+
+def _vsv_mod():
+    """detection/vsv_signal.py без пакетного імпорту (той тягне pybit)."""
+    m = _VSV_CACHE.get('m')
+    if m is not None:
+        return m
+    try:
+        from detection import vsv_signal as m
+    except Exception:
+        import importlib.util as _ilu, os as _os
+        _p = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'vsv_signal.py')
+        _sp = _ilu.spec_from_file_location('_sbr_vsv', _p)
+        m = _ilu.module_from_spec(_sp)
+        _sp.loader.exec_module(m)
+    _VSV_CACHE['m'] = m
+    return m
 
 ALARM_TFS = ('any', '1h', '4h')                     # історичний `alarm_tf`
 ALARM_TF_ALL = ALL_TFS                              # вибір у новому UI
@@ -576,6 +603,7 @@ class SbrEngine:
         self._admin_notify = None      # ⏰ будильник → особисто адміну (None = за замовч.)
         self._tm_switch = None         # ⏰ (on) → (ok, причина, змінено) — для тестів
         self._ai_switch = None         # ⏰ 🤖 те саме для головного тумблера ШІ
+        self._vsv_send = None          # 🔷 (gif, caption) → (ok, why) — для тестів
         self._clock = clock or time.time
         self._lock = threading.Lock()
         self._state: Dict[str, Dict] = {}      # {SYM: {'1h': snap, '4h': snap}}
@@ -605,7 +633,17 @@ class SbrEngine:
         s['tg_enabled'] = bool(s.get('tg_enabled', True))
         self._tg_clean(s)
         self._alarm_clean(s)
+        self._vsv_clean(s)
         return s
+
+    @staticmethod
+    def _vsv_clean(s: Dict) -> None:
+        try:
+            s.update(_vsv_mod().vsv_cfg(s))
+        except Exception:
+            s['vsv_on'] = bool(s.get('vsv_on', True))
+        if not isinstance(s.get('vsv_last'), dict):
+            s['vsv_last'] = None
 
     @staticmethod
     def _tg_clean(s: Dict) -> None:
@@ -671,6 +709,10 @@ class SbrEngine:
             if 'alarm_tf' in patch and 'alarm_tfs' not in patch:
                 self._settings['alarm_tfs'] = None     # старий UI → з `alarm_tf`
             self._alarm_clean(self._settings)
+            for k in ('vsv_on', 'vsv_symbol', 'vsv_tf', 'vsv_min_score'):
+                if k in patch:
+                    self._settings[k] = patch[k]
+            self._vsv_clean(self._settings)
         self._save_settings()
         if self._settings['enabled']:
             self.start()
@@ -783,11 +825,13 @@ class SbrEngine:
         tg = s['tg_symbols']
         # ⏰ Монета будильника рахується ЗАВЖДИ, навіть поза watchlist.
         al = [s['alarm_symbol']] if s.get('alarm_on') else []
+        # 🔷 Монета сигналу VSV — теж завжди.
+        vs = [s['vsv_symbol']] if s.get('vsv_on') and s.get('vsv_symbol') else []
         try:
             ex = [str(x).upper() for x in (self._get_extra() or []) if x]
         except Exception:
             ex = []
-        return list(dict.fromkeys(wl + tg + al + ex))
+        return list(dict.fromkeys(wl + tg + al + vs + ex))
 
     def _due(self, syms: List[str], tf: str, now: float) -> List[str]:
         """Монети, яким бракує ОСТАННЬОГО закритого бару TF."""
@@ -871,6 +915,8 @@ class SbrEngine:
             for tf in tg_tfs_of(s):
                 for S in s.get('tg_symbols') or []:
                     add(tf, S)
+        if s.get('vsv_on') and s.get('vsv_symbol'):
+            add(str(s.get('vsv_tf') or '').lower(), s['vsv_symbol'])
         try:
             for tf, syms in (self._get_extra_tfs() or {}).items():
                 for S in syms or []:
@@ -1000,11 +1046,21 @@ class SbrEngine:
             self._alarm_check(S, items, now, s)
         except Exception as e:
             print(f"[SBR] alarm error {S}: {e}")
+        try:
+            self._vsv_check(S, items, now, s)
+        except Exception as e:
+            print(f"[SBR] VSV error {S}: {e}")
         # 📶 Додаткові TF (15m/30m/45m/1d) — лише туди, де їх обрано: група
         # (tg_tfs) і особисті підписки. 🔭 скан і журнал книги — 1H/4H.
-        ex = self._extra_plan(s)
+        # ⚠️ ⏰ будильник і 🔷 VSV отримують додаткові TF ЛИШЕ для себе — у
+        # журнал / групу / особисті вони не йдуть.
         grp_extra = set(tg_tfs_of(s)) if (s.get('tg_enabled') and S in s.get('tg_symbols', [])) else set()
-        pers_extra = {tf for tf, syms in ex.items() if S in syms}
+        try:
+            _pex = self._get_extra_tfs() or {}
+        except Exception:
+            _pex = {}
+        pers_extra = {str(tf).lower() for tf, syms in _pex.items()
+                      if S in [str(x).upper() for x in (syms or [])]}
         all_items = [it for it in items if it[0] in TFS or it[0] in grp_extra or it[0] in pers_extra]
         base = [it for it in items if it[0] in TFS]
         items = all_items
@@ -1081,6 +1137,84 @@ class SbrEngine:
         sig = {'side': str(side).upper(), 'scenario': scenario, 'price': price}
         self._alarm_fire(str(S).upper(), 'anom', sig, now, s)
         return True
+
+    # ── 🔷 фірмовий сигнал VSV ───────────────────────────────────────────
+    def _vsv_check(self, S: str, items: List[tuple], now: float, s: Dict) -> None:
+        """Свіжий сигнал SBR монети / TF VSV зі Score ≥ порогу → GIF у тему
+        «🔔 Сигнали» (у фоні: рендер ~1с). Один раз на бар (`_sent`)."""
+        vm = _vsv_mod()
+        hit = vm.vsv_pick(s, S, items)
+        if not hit:
+            return
+        tf, sig = hit
+        key = f"VSV|{S}|{tf}"
+        t = int(sig.get('close_t') or sig.get('t') or 0)
+        with self._lock:
+            if t and self._sent.get(key) == t:
+                return
+            self._sent[key] = t
+        args = (S, tf, dict(sig), now)
+        if self._vsv_send is not None:       # тести: синхронно
+            self._vsv_deliver(*args)
+            return
+        threading.Thread(target=self._vsv_deliver, args=args,
+                         name='sbr-vsv-signal', daemon=True).start()
+
+    def _vsv_deliver(self, S: str, tf: str, sig: Dict, now: float) -> Dict:
+        vm = _vsv_mod()
+        side = str(sig.get('side') or '').upper()
+        cap = vm.vsv_caption(side, sig)
+        gif = None
+        try:
+            gif = vm.render_gif(S, side, sig, tf)
+        except Exception as e:
+            print(f"[SBR] VSV render error {S}: {e}")
+        ok, why = False, ''
+        try:
+            if self._vsv_send is not None:
+                r = self._vsv_send(gif, cap)
+            else:
+                from web.tg_bot import notify_category_animation, last_send_error
+                r = notify_category_animation(TG_CATEGORY, gif, cap)
+                if not r:
+                    r = (False, last_send_error() or 'не надіслано')
+            ok, why = (r if isinstance(r, tuple) else (bool(r), ''))
+        except Exception as e:
+            ok, why = False, str(e)
+        last = {'at': now, 'symbol': S, 'side': side, 'tf': tf,
+                'score': sig.get('score'), 'trigger': sig.get('trigger'),
+                'sl': sig.get('sl'), 'ok': bool(ok), 'gif': bool(gif),
+                'note': '' if ok else str(why)[:160]}
+        with self._lock:
+            self._settings['vsv_last'] = last
+        self._save_settings()
+        try:
+            from detection.activity_log import log_activity
+            txt = (f"🔷 Сигнал VSV {TF_LABEL.get(tf, tf)} {side} · Score "
+                   f"{float(sig.get('score') or 0):.2f} · Trigger {fmt_price(sig.get('trigger'))}"
+                   f" · SL {fmt_price(sig.get('sl'))}")
+            txt += (' · 📨 GIF у «🔔 Сигнали»' if ok and gif else
+                    ' · 📨 надіслано текстом (GIF не зібрано)' if ok else
+                    f' · 📨 Telegram НЕ прийняв: {why}')
+            log_activity(S, 'signal', txt, side=side, source='VSV',
+                         extra={'tf': tf, 'score': sig.get('score')})
+        except Exception:
+            pass
+        return last
+
+    def vsv_test(self, side: str = 'LONG') -> Dict:
+        """Пробне повідомлення VSV (кнопка «🧪 тест»): останній бар не потрібен,
+        числа — з останнього сигналу SBR монети або умовні."""
+        s = self.get_settings()
+        S, tf = s.get('vsv_symbol') or 'BTCUSDT', s.get('vsv_tf') or '30m'
+        with self._lock:
+            snap = dict((self._state.get(S) or {}).get('1h') or {})
+        last = snap.get('last') if isinstance(snap.get('last'), dict) else {}
+        sd = str(side or 'LONG').upper()
+        px = float(last.get('trigger') or 100000.0)
+        sig = {'side': sd, 'score': 100.0, 'trigger': px,
+               'sl': px * (0.985 if sd == 'LONG' else 1.015)}
+        return self._vsv_deliver(S, tf, sig, self._clock())
 
     def _alarm_check(self, S: str, items: List[tuple], now: float, s: Dict) -> None:
         """⏰ Збіг → увімкнути головну кнопку напрямку + (за налаштуванням)

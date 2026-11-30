@@ -1656,6 +1656,17 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 </select>
                 <span class="sm-alarm-st" id="sbr-alarm-status"></span>
             </span>
+            <!-- 🔷 ФІРМОВИЙ СИГНАЛ VSV (вимога 01.12): GIF у тему «🔔 Сигнали» на
+                 свіжому сигналі SBR BTC 30M зі Score рівно 100%. -->
+            <span class="sm-vsv" id="vsv-sig-box"
+                  title="🔷 ФІРМОВИЙ СИГНАЛ VSV: свіжий сигнал 🔔 SBR монети BTCUSDT на щойно закритому барі 30M зі Score рівно 100% → GIF-анімація (картинка монети + назва в стилі інфосайту) у тему Telegram «🔔 Сигнали». У сигналі лише напрямок, Trigger і SL. Нічого не відкриває — лише повідомлення. Подія — у 🧾 Лозі (джерело VSV).">
+                <img class="vsv-brand" src="/static/vsv-logo.png" alt="" aria-hidden="true">
+                <span class="sm-vsv-t">Сигнал VSV</span>
+                <label class="tm-toggle-switch"><input type="checkbox" id="vsv-sig-on" onchange="vsvSigSave(this)"><span class="slider"></span></label>
+                <span class="sm-vsv-cfg" id="vsv-sig-cfg">BTC · 30M · SCORE 100%</span>
+                <button type="button" class="sm-vsv-test" onclick="vsvSigTest()" title="Надіслати пробний GIF у тему «🔔 Сигнали» (перевірка доставки)">🧪</button>
+                <span class="sm-vsv-st" id="vsv-sig-st"></span>
+            </span>
         </div>
     </div>
 
@@ -1693,6 +1704,18 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .sm-alarm-tfs label:has(input:checked) { border-color:rgba(251,191,36,0.6); color:#fbbf24; background:rgba(251,191,36,0.08); }
 .sm-alarm:not(.armed) .sm-alarm-tfs { opacity:0.55; }
     .sm-alarm-st { font-family:monospace; font-size:0.7rem; color:#8b93a7; }
+    .sm-vsv { display:inline-flex; align-items:center; gap:6px; padding:3px 8px;
+        border:1px solid #2b2f36; border-radius:6px; background:rgba(255,255,255,0.02);
+        font-size:0.74rem; color:#cbd5e1; white-space:nowrap; }
+    .sm-vsv.on { border-color:rgba(56,189,248,0.5); background:rgba(56,189,248,0.07); }
+    .sm-vsv .vsv-brand { width:16px; height:16px; border-radius:3px; }
+    .sm-vsv-t { font-weight:700; color:#7dd3fc; }
+    .sm-vsv-cfg { font-family:monospace; font-size:0.7rem; color:#8b93a7; }
+    .sm-vsv.on .sm-vsv-cfg { color:#bae6fd; }
+    .sm-vsv-test { background:#141821; border:1px solid #2b2f36; border-radius:4px; color:#cbd5e1;
+        height:22px; padding:0 5px; cursor:pointer; font-size:0.72rem; }
+    .sm-vsv-st { font-family:monospace; font-size:0.7rem; color:#8b93a7; max-width:320px;
+        overflow:hidden; text-overflow:ellipsis; }
     .sm-side-gates-state.paused { color:#f87171;
         border-color:rgba(248,113,113,0.40); background:rgba(248,113,113,0.10); }
     /* Ліва половина рядка аналізу — настрій + ліквідність. Ширина РІВНА
@@ -21489,6 +21512,7 @@ async function sbrLoadState() {
             sbrApplyTgSymbols(d.settings.tg_symbols || []);
             _sbrApplyTgSettings(d.settings);
             _sbrApplyAlarm(d.settings);
+            _vsvSigApply(d.settings);
         }
     } catch (e) { /* рушій ще не піднявся — лишаємо дефолт */ }
 }
@@ -21519,6 +21543,60 @@ function _sbrTgTfsOf(st) {
     if (!st || st.tg_1h !== false) out.push('1h');
     if (!st || st.tg_4h !== false) out.push('4h');
     return out.length ? out : ['1h', '4h'];
+}
+// 🔷 Фірмовий сигнал VSV (вимога 01.12) — тумблер поруч із будильником.
+function _vsvSigApply(st) {
+    if (!st) return;
+    const on = document.getElementById('vsv-sig-on');
+    const box = document.getElementById('vsv-sig-box');
+    const cfg = document.getElementById('vsv-sig-cfg');
+    const out = document.getElementById('vsv-sig-st');
+    const en = st.vsv_on !== false;
+    if (on && document.activeElement !== on) on.checked = en;
+    if (box) box.classList.toggle('on', en);
+    if (cfg) cfg.textContent = _sbrAlarmShortSym(st.vsv_symbol) + ' · '
+        + String(st.vsv_tf || '30m').toUpperCase() + ' · SCORE '
+        + (Number(st.vsv_min_score == null ? 100 : st.vsv_min_score)) + '%';
+    if (out) {
+        const L = st.vsv_last;
+        if (L && L.at) {
+            const t = new Date(_srvToPc(L.at) * 1000);
+            const hm = t.toLocaleString('uk-UA', {day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'});
+            out.style.color = L.ok ? '#4ade80' : '#f87171';
+            out.textContent = (L.ok ? '✅ ' : '⚠️ ') + hm + ' · ' + L.side
+                + (L.ok ? (L.gif ? ' · GIF' : ' · текстом') : ' · ' + (L.note || 'не надіслано'));
+            out.title = 'Trigger ' + L.trigger + ' · SL ' + L.sl;
+        } else {
+            out.style.color = '#6b7280';
+            out.textContent = en ? 'чекаю сигнал' : 'вимкнено';
+        }
+    }
+}
+async function vsvSigSave(el) {
+    try {
+        const r = await fetch('/api/sbr/settings', {method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({vsv_on: !!el.checked})});
+        const d = await r.json();
+        if (d.ok && d.settings) _vsvSigApply(d.settings);
+    } catch (e) { alert('Не збережено: ' + e); }
+}
+async function vsvSigTest() {
+    const out = document.getElementById('vsv-sig-st');
+    if (out) { out.style.color = '#fbbf24'; out.textContent = '⏳ надсилаю…'; }
+    try {
+        const r = await fetch('/api/sbr/vsv-test', {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: '{}'});
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        if (out) {
+            out.style.color = d.ok ? '#4ade80' : '#f87171';
+            out.textContent = d.ok ? ('🧪 надіслано' + (d.last && d.last.gif ? ' · GIF' : ' · текстом'))
+                                   : ('⚠️ ' + (d.reason || 'не надіслано'));
+        }
+    } catch (e) {
+        if (out) { out.style.color = '#f87171'; out.textContent = '⚠️ ' + e; }
+    }
 }
 // ⏰ Будильник SBR — показ стану й збереження (вимога 01.11).
 function _sbrAlarmShortSym(s) { return String(s || 'BTCUSDT').replace(/USDT$/, ''); }

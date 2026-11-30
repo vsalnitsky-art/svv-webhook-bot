@@ -4129,9 +4129,24 @@ def register_api_routes(app):
             patch = {k: data[k] for k in ('enabled', 'tg_enabled', 'tg_1h', 'tg_4h', 'tg_tfs',
                                           'alarm_on', 'alarm_symbol', 'alarm_tf',
                                           'alarm_tfs', 'alarm_side', 'alarm_tm', 'alarm_src',
-                                          'alarm_ai')
+                                          'alarm_ai', 'vsv_on')
                      if k in data}
             return jsonify({'ok': True, 'settings': eng.update_settings(patch)})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/sbr/vsv-test', methods=['POST'])
+    def api_sbr_vsv_test():
+        """🔷 Пробний фірмовий сигнал VSV у тему «🔔 Сигнали» (GIF)."""
+        try:
+            from detection.sbr_signals import get_sbr_engine
+            eng = get_sbr_engine()
+            if not eng:
+                return jsonify({'ok': False, 'reason': 'not initialized'})
+            data = request.get_json(silent=True) or {}
+            r = eng.vsv_test(str(data.get('side') or 'LONG'))
+            return jsonify({'ok': bool(r.get('ok')), 'last': r,
+                            'reason': r.get('note') or ''})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 

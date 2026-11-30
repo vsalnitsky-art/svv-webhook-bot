@@ -790,3 +790,12 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 .tv-guides .g-ln{stroke:var(--txt-dim);stroke-width:1;stroke-dasharray:5 4;opacity:.85}
 .tv-guides .g-lbl{fill:var(--elev);stroke:var(--line)}
 .tv-guides .g-txt{fill:var(--txt);font:500 11px var(--mono)}
+/* ✍️ 01.12: текст на графіку і підписи об’єктів */
+.tv-drawings .draw-text{font:600 13px var(--sans,Inter,sans-serif);fill:var(--txt);paint-order:stroke;stroke:rgba(0,0,0,.55);stroke-width:3px;pointer-events:all;cursor:move}
+.tv-drawings .drawing.colored .draw-text{fill:var(--dc)}
+.tv-drawings .drawing.selected .draw-text{fill:#f7a600}
+.tv-drawings .draw-cap{font:600 11px var(--sans,Inter,sans-serif);fill:var(--txt);paint-order:stroke;stroke:rgba(0,0,0,.55);stroke-width:3px;pointer-events:none}
+.tv-drawings .drawing.colored .draw-cap{fill:var(--dc)}
+.draw-colors .dc-cap{margin-left:4px;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--txt);font:600 10px var(--mono);cursor:pointer;white-space:nowrap}
+.draw-colors .dc-cap:hover{border-color:#f7a600;color:#f7a600}
+.draw-input{position:absolute;z-index:48;width:200px;height:26px;padding:0 8px;border:1px solid #f7a600;border-radius:4px;background:var(--elev);color:var(--txt);font:600 12px var(--sans,Inter,sans-serif);outline:none;box-shadow:0 6px 18px rgba(0,0,0,.4)}

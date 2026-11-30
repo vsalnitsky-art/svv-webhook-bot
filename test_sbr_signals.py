@@ -568,6 +568,7 @@ def test_all_tfs_for_group_and_personal_1711():
     e = S.SbrEngine(_MemDB(), lambda: ['ETHUSDT'], None, None,
                     get_extra_tfs=lambda: {'30m': ['XRPUSDT'], '1h': ['ZZZUSDT']})
     e.start = lambda: None
+    e.update_settings({'vsv_on': False})   # 🔷 VSV (01.12) додає BTC 30M — тут він не потрібен
     e.update_settings({'tg_tfs': ['15m', '4h'], 'tg_symbols': ['BTCUSDT']})
     st = e.get_settings()
     _check(st['tg_tfs'] == ['15m', '4h'] and st['tg_1h'] is False and st['tg_4h'] is True,
@@ -608,6 +609,7 @@ def test_low_tfs_only_for_alarm_coin_and_45m_fetches_15m():
         return None
     e = S.SbrEngine(_MemDB(), lambda: ['ETHUSDT'], fetch, None)
     e.start = lambda: None       # без фонового потоку: він сам почав би тягнути бари
+    e.update_settings({'vsv_on': False})   # 🔷 VSV (01.12) додає BTC 30M
     plan = dict((tf, pool) for tf, pool in e._plan(['ETHUSDT', 'BTCUSDT']))
     _check(set(plan) == {'1h', '4h'}, 'будильник вимкнено → лише 1H/4H')
     e.update_settings({'alarm_on': True, 'alarm_symbol': 'SOL',

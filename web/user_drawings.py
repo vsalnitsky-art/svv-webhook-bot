@@ -18,7 +18,8 @@ from __future__ import annotations
 import math
 import re
 
-TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure')
+TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure', 'text')
+TEXT_MAX = 120             # ✍️ текст на графіку / підпис об'єкта (01.12)
 MAX_PER_COIN = 60          # обʼєктів на монету
 MAX_POINTS = 600           # точок олівця на обʼєкт (довший — проріджуємо)
 MAX_COIN_BYTES = 120_000   # стеля JSON однієї монети
@@ -62,6 +63,14 @@ def _points(pts):
     return out
 
 
+def _txt(v) -> str:
+    """ЧИСТА: рядок без керівних символів, обрізаний до TEXT_MAX."""
+    if not isinstance(v, str):
+        return ''
+    v = ''.join(ch for ch in v if ch >= ' ' and ch != '\x7f')
+    return v.strip()[:TEXT_MAX]
+
+
 def norm_item(d, symbol):
     """ЧИСТА: один обʼєкт з браузера → безпечний запис або None."""
     if not isinstance(d, dict) or d.get('type') not in TYPES:
@@ -73,6 +82,14 @@ def norm_item(d, symbol):
     c = d.get('color')
     if isinstance(c, str) and _COLOR.match(c):
         out['color'] = c.lower()
+    lab = _txt(d.get('label'))
+    if lab and d['type'] != 'text':
+        out['label'] = lab
+    if d['type'] == 'text':
+        t = _txt(d.get('text'))
+        if not t:
+            return None
+        out['text'] = t
     if d['type'] == 'pencil':
         pts = _points(d.get('points'))
         if len(pts) < 2:
@@ -85,6 +102,10 @@ def norm_item(d, symbol):
             out[k] = v
     if out.get('p1') is None or out.get('t1') is None:
         return None
+    if d['type'] == 'text':
+        out.setdefault('t2', out['t1'])
+        out.setdefault('p2', out['p1'])
+        return out
     if d['type'] != 'hline' and (out.get('p2') is None or out.get('t2') is None):
         return None
     return out

@@ -16,6 +16,7 @@ Uses stdlib urllib only. Single poller (safe with gunicorn -w 1).
 """
 import os
 import re
+import io
 import json
 import time
 import threading
@@ -485,6 +486,71 @@ def notify_category(category, text, buttons=None):
     _last_send_err = str(res.get('description') or res.get('error') or 'відмова')
     print(f"[TG] send to {category} failed: {_last_send_err}")
     return False
+
+
+def _api_multipart(method, fields, files, timeout=60):
+    """Telegram API з файлом (multipart/form-data): files = {name: (filename, bytes, mime)}."""
+    tok = _token()
+    if not tok:
+        return {'ok': False, 'error': 'no token'}
+    import uuid
+    bnd = '----vsv' + uuid.uuid4().hex
+    body = io.BytesIO()
+    for k, v in (fields or {}).items():
+        if v is None:
+            continue
+        if isinstance(v, (dict, list)):
+            v = json.dumps(v)
+        body.write(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n'.encode())
+        body.write(str(v).encode())
+        body.write(b'\r\n')
+    for k, (fn, data, mime) in (files or {}).items():
+        body.write(f'--{bnd}\r\nContent-Disposition: form-data; name="{k}"; filename="{fn}"\r\n'
+                   f'Content-Type: {mime}\r\n\r\n'.encode())
+        body.write(data)
+        body.write(b'\r\n')
+    body.write(f'--{bnd}--\r\n'.encode())
+    req = urllib.request.Request(f"https://api.telegram.org/bot{tok}/{method}", data=body.getvalue(),
+                                 method='POST',
+                                 headers={'Content-Type': f'multipart/form-data; boundary={bnd}'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        try:
+            return json.loads(e.read().decode())
+        except Exception:
+            return {'ok': False, 'error': f'HTTP {e.code}'}
+    except Exception as e:
+        return {'ok': False, 'error': str(e)}
+
+
+def notify_category_animation(category, gif, caption, filename='vsv-signal.gif'):
+    """🔷 GIF-анімація з підписом у тему категорії (фірмовий сигнал VSV, 01.12).
+    Той самий маршрут і захист контенту, що `notify_category`. Немає GIF або
+    Telegram не прийняв файл → текстом через `notify_category` (не мовчимо)."""
+    if not _cat_enabled(category):
+        return False
+    chat, thread = _cat_chat(category)
+    if not chat:
+        return False
+    global _last_send_err
+    if gif:
+        f = {'chat_id': chat, 'caption': caption, 'parse_mode': 'HTML'}
+        if thread:
+            try:
+                f['message_thread_id'] = int(thread)
+            except (TypeError, ValueError):
+                pass
+        if category in _PROTECTED_CATS:
+            f['protect_content'] = 'true'
+        res = _api_multipart('sendAnimation', f, {'animation': (filename, gif, 'image/gif')}) or {}
+        if res.get('ok'):
+            _last_send_err = ''
+            return True
+        _last_send_err = str(res.get('description') or res.get('error') or 'відмова')
+        print(f"[TG] animation to {category} failed: {_last_send_err} — шлю текстом")
+    return notify_category(category, caption)
 
 
 # Кеш імені бота для deep-link (`t.me/<бот>?start=…`). ⚠️ Глобальна змінна
