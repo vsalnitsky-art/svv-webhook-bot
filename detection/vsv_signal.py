@@ -101,9 +101,10 @@ def vsv_caption(side: str, sig: Dict) -> str:
 
 # ── рендер GIF ─────────────────────────────────────────────────────────────
 W, H = 640, 400
-OUT_SCALE = 0.85   # 01.12: менша й не «квадратна» (544×340)
+OUT_SCALE = 1.0    # 02.12: якість — без перемасштабування (640×400, не «квадратна»; у Telegram розмір у чаті той самий)
 FRAMES = 60          # 60 × 70 мс ≈ 4.2с — повний оберт хвилі (безшовна петля)
 FRAME_MS = 70
+PAL_SAMPLES = 8      # кадрів для спільної палітри GIF
 PULSES = 4           # пульсів бейджа / LIVE за петлю
 # 〰 Хвиля «як на відео користувача» (01.12): плавна лінія, що біжить ліворуч,
 # біла голова з ореолом, пунктир праворуч, мʼяка заливка, колір = напрямок.
@@ -322,6 +323,22 @@ class _Wave:
         return out
 
 
+def _quantize_frames(frames):
+    """Якість GIF (02.12): ОДНА палітра 256 кольорів на всю анімацію (будується
+    з кількох кадрів) — без «мерехтіння» кольорів між кадрами і без смуг на
+    сяйві / градієнтах (раніше — власні 128 кольорів кожного кадру)."""
+    from PIL import Image
+    n = len(frames)
+    pick = [frames[int(i * n / PAL_SAMPLES)] for i in range(min(PAL_SAMPLES, n))]
+    w, h = frames[0].size
+    sheet = Image.new('RGB', (w, h * len(pick)))
+    for k, f in enumerate(pick):
+        sheet.paste(f, (0, h * k))
+    pal = sheet.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+    # без дизерингу: на темному тлі він дає «шум» і вдвічі більший файл
+    return [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
+
+
 def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[bytes]:
     """GIF ~1.6с у стилі інфосайту: логотип VSV, монета (картинка + назва),
     напрямок і «зміни потребують уваги» (без рівнів). Немає Pillow → None (сигнал піде текстом)."""
@@ -411,10 +428,11 @@ def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[b
             img = fr.convert('RGB')
             if OUT_SCALE != 1:
                 img = img.resize((int(W * OUT_SCALE), int(H * OUT_SCALE)), Image.LANCZOS)
-            frames.append(img.convert('P', palette=Image.ADAPTIVE, colors=128))
+            frames.append(img)
+        frames = _quantize_frames(frames)
         out = io.BytesIO()
         frames[0].save(out, format='GIF', save_all=True, append_images=frames[1:],
-                       duration=FRAME_MS, loop=0, optimize=True, disposal=2)
+                       duration=FRAME_MS, loop=0, optimize=False, disposal=1)
         return out.getvalue()
     except Exception as e:
         print(f'[VSV] gif render error: {e}')

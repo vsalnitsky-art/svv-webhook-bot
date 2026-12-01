@@ -132,8 +132,9 @@ def test_gif_without_duplicate_caption_and_colored_compact_0112():
     assert "f = {'chat_id': chat}" in fn and 'if gif_caption and caption' in fn
     assert 'return notify_category(category, caption)' in fn   # фолбек текстом лишився
     w, h = vs.W * vs.OUT_SCALE, vs.H * vs.OUT_SCALE
-    assert w / h >= 1.55 and w <= 560
+    assert w / h >= 1.55 and w <= 640
     body = src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
+    assert '_quantize_frames(frames)' in src and 'colors=256' in src   # 02.12: спільна палітра
     body = src[src.index('def render_gif('):]
     body = body[:body.index('\ndef ')] if '\ndef ' in body else body
     assert "'TRIGGER'" not in body and "'STOP LOSS'" not in body and "sig.get('sl')" not in body
