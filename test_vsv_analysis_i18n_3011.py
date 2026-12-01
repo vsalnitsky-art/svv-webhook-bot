@@ -150,7 +150,7 @@ def test_analysis_texts_are_translated_into_every_language():
     if not shutil.which('node'):
         return
     import tempfile
-    items = _analysis_texts() + ['⚖ РІВНОВАГА', '⚖ ЗАМАЛО']
+    items = _analysis_texts() + ['⚖ РІВНОВАГА', '⚖ ЗБІР ДАНИХ']
     with tempfile.TemporaryDirectory() as d:
         js, data = os.path.join(d, 'r.js'), os.path.join(d, 'i.json')
         open(js, 'w').write(NODE_STUB)

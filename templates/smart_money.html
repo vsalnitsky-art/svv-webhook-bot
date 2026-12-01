@@ -18795,7 +18795,7 @@ function _smcfSide(b, right) {
     const pl = Math.max(0, Math.min(100, Number(b.prob_long) || 50)), ps = 100 - pl;
     const dir = b.lean === 'LONG' || b.lean === 'SHORT';
     const st = b.lean === 'LONG' ? ['● LONG', 'up'] : b.lean === 'SHORT' ? ['● SHORT', 'dn']
-        : ['⚖ ' + (b.enough ? 'РІВНОВАГА' : 'ЗАМАЛО'), 'flat'];
+        : ['⚖ ' + (b.enough ? 'РІВНОВАГА' : 'ЗБІР ДАНИХ'), 'flat'];
     const a = Math.max(0, pl - 7).toFixed(1), z = Math.min(100, pl + 7).toFixed(1);
     const grad = `linear-gradient(90deg,#00c853 0%,#00e676 ${a}%,#ff3d3d ${z}%,#ff1744 100%)`;
     const tip = `▲ LONG ${pl.toFixed(1)}% · ▼ SHORT ${ps.toFixed(1)}% · заряджених ${b.coins} з ${b.total} (потрібно ≥ ${b.need})`;

@@ -10732,3 +10732,7 @@ SHORT показник бота "VSV-бабло ⚖ рівновага — на�
 Ассети: style `?v=286`, app `?v=285`, i18n-ui `?v=284`, chart-tools `?v=267`,
 demo `?v=14`, vsv-theme `?v=303`.
 Тест: `test_vsv_setup_tg_0212.py` (9); замки `test_info_portal` (SBR/TF) оновлено.
+- **«⚖ ЗАМАЛО» → «⚖ ЗБІР ДАНИХ»** (02.12): статус банерів «Куди накручено» /
+  VSV Forecast, коли заряджених монет ще замало (`b.enough` = false) — інфосайт
+  (`app.js`) і бот (`smart_money.html`); переклади в `i18n-ui.js`
+  (COLLECTING DATA · СБОР ДАННЫХ · ZBIERANIE DANYCH · DATENERFASSUNG · RECOPILANDO DATOS).
