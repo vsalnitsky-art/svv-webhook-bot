@@ -69,6 +69,7 @@
       '<div class="pos-line profit"><div class="pos-label">Ціль</div></div>' +
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
+      '<div class="pos-resize pos-resize-l" title="Змінити ширину"></div>' +
       '<button class="pos-del" title="Видалити">×</button>';
     
     posLayer.appendChild(wrap);
@@ -95,19 +96,21 @@
         labelEntry: wrap.querySelector(".pos-line.entry .pos-label"),
         labelTarget: wrap.querySelector(".pos-line.profit .pos-label"),
         labelStop: wrap.querySelector(".pos-line.loss .pos-label"),
-        resizeHandle: wrap.querySelector(".pos-resize"),
+        resizeHandle: wrap.querySelector(".pos-resize:not(.pos-resize-l)"),
+        resizeLeft: wrap.querySelector(".pos-resize-l"),
         delBtn: wrap.querySelector(".pos-del")
       }
     };
 
+    /* 02.12: Ціль і Стоп НЕ перетинають лінію входу (лишається зазор під підписи). */
     setupDrag(pos.dom.lineTarget, function(dy) {
-      var y = IW.series.priceToCoordinate(pos.target) + dy;
-      pos.target = IW.series.coordinateToPrice(y);
+      var y = posClampY(type, "target", IW.series.priceToCoordinate(pos.entry), IW.series.priceToCoordinate(pos.target) + dy);
+      var pr = IW.series.coordinateToPrice(y); if (pr != null) pos.target = pr;
     });
 
     setupDrag(pos.dom.lineStop, function(dy) {
-      var y = IW.series.priceToCoordinate(pos.stop) + dy;
-      pos.stop = IW.series.coordinateToPrice(y);
+      var y = posClampY(type, "stop", IW.series.priceToCoordinate(pos.entry), IW.series.priceToCoordinate(pos.stop) + dy);
+      var pr = IW.series.coordinateToPrice(y); if (pr != null) pos.stop = pr;
     });
 
     setupDrag(pos.dom.lineEntry, function(dy) {
@@ -120,8 +123,19 @@
       pos.stop = IW.series.coordinateToPrice(yStop);
     });
 
+    /* 02.12: ширина регулюється і праворуч, і ліворуч; не вужче за центральний підпис. */
     setupDragX(pos.dom.resizeHandle, function(dx) {
-      pos.width = Math.max(60, pos.width + dx);
+      pos.width = Math.max(posMinWidth(pos), pos.width + dx);
+    });
+
+    setupDragX(pos.dom.resizeLeft, function(dx) {
+      var x0 = window.VSV_TIME ? window.VSV_TIME.x(IW, pos.time) : IW.chart.timeScale().timeToCoordinate(pos.time);
+      if (x0 == null) return;
+      var w = pos.width - dx, mw = posMinWidth(pos);
+      if (w < mw) { dx = pos.width - mw; w = mw; }
+      var t = window.VSV_TIME ? window.VSV_TIME.at(IW, x0 + dx) : IW.chart.timeScale().coordinateToTime(x0 + dx);
+      if (t == null) return;
+      pos.time = t; pos.width = w;
     });
 
     pos.dom.delBtn.addEventListener("pointerdown", function(e) {
@@ -131,6 +145,20 @@
 
     posList.push(pos);
     renderPositions(IW);
+  }
+
+  /* ЧИСТА (02.12): нова Y лінії Цілі / Стопу — не ближче за POS_GAP_PX до входу
+     і лише зі «свого» боку (LONG: ціль вище, стоп нижче; SHORT — навпаки). */
+  var POS_GAP_PX = 22;
+  function posClampY(type, kind, yEntry, y) {
+    if (yEntry == null || y == null) return y;
+    var up = (type === "long") === (kind === "target");   // лінія має бути ВИЩЕ входу
+    return up ? Math.min(y, yEntry - POS_GAP_PX) : Math.max(y, yEntry + POS_GAP_PX);
+  }
+  function posMinWidth(pos) {
+    var w = 0;
+    ["labelEntry", "labelTarget", "labelStop"].forEach(function (k) { var el = pos.dom[k]; if (el) w = Math.max(w, el.offsetWidth || 0); });
+    return Math.max(60, w + 34);   // + відступ підпису і кнопка ×
   }
 
   function removePos(pos) {
@@ -263,6 +291,8 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
+      var mw = posMinWidth(pos);
+      if (pos.width < mw) { pos.width = mw; pos.dom.wrap.style.width = mw + "px"; }
     });
   }
 

@@ -183,6 +183,7 @@
   /* 🎨 01.12: колір обраного об’єкта (лінії, прямокутник, Фібоначчі, олівець). */
   var COLORS=["#f5b83d","#2962ff","#00e676","#ff1744","#e040fb","#00bcd4","#ff9800","#ffffff"];
   var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1,text:1,arc:1};
+  var ARC_COLOR="#e91e63"; /* 02.12: «Дуга» за замовчуванням — як у TradingView (рожева, заливка ~20%) */
   function paintColors(){
     var box=document.getElementById("iw-box");if(!box)return;
     var el=box.querySelector(".draw-colors");
@@ -307,7 +308,7 @@
       var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
       if(T.tool==="text"){var tp=p;activate("cursor");textInput(tp.x,tp.y,"",function(v){if(!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);save();select(td.id);render()});return}
-      if(T.tool==="arc")d.ph=1;
+      if(T.tool==="arc"){d.ph=1;d.color=ARC_COLOR}
       if(T.tool==="hline"){delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
     });
     T.svg.addEventListener("pointermove",function(e){

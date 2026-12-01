@@ -729,13 +729,13 @@
   var POC_TFS = ["15m", "1h", "4h"];
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
-             tf: "15m", ob_tf: "1h", vob_tf: "15m", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: true, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
+             tf: "1h", ob_tf: "1h", vob_tf: "1h", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: true, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
   var SBR_TFS = ["1h", "4h"];   // TF особистих 🔔 підписок (02.12: лише 1H / 4H; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
   /* 🔔 SBR на графіку — лише 1H / 4H (вимога 02.12, ЗАМІЩУЄ «усі TF» 16.11);
      сигнали обраного TF стоять на свічці графіка будь-якого TF. */
-  var SBR_CHART_TFS = ["15m", "1h", "4h"];   // 02.12: 15m — лише сигнали Score = 100%
+  var SBR_CHART_TFS = ["15m", "1h", "4h"];   // 02.12: 15m — лише сигнали Score = 100% (напис «· 100%» на панелі прибрано)
   /* 🔷 Фірмова мітка VSV (02.12): лого на графіку замість літери B/S. */
   var VSV_LOGO = (typeof Image !== "undefined") ? new Image() : null;
   if (VSV_LOGO) { VSV_LOGO.onload = function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} }; VSV_LOGO.src = "img/logo.png"; }
@@ -749,7 +749,7 @@
     var on = !!IW.show_sbr;
     return '<span class="iw-sel s-sbr"><button type="button" data-layer="show_sbr" class="ly-sbr ' + (on ? "on" : "") + '" title="SBR — Session Band Reversal: розворот від межі волатильної смуги">SBR</button>' +
       '<select id="iw-sbr-tf" title="TF сигналів SBR: 15M (лише Score 100%), 1H або 4H (позначка стоїть на свічці графіка, де сигнал спрацював)" aria-label="Таймфрейм SBR"' + (on ? "" : " disabled") + ">" +
-      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === sbrEff() ? " selected" : "") + ">" + tfLbl(tf) + (tf === "15m" ? " · 100%" : "") + "</option>"; }).join("") + "</select></span>";
+      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === sbrEff() ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("") + "</select></span>";
   }
 
   function tfLbl(tf) {
@@ -1262,17 +1262,9 @@
     var box = $("#iw-liq"); if (box) box.classList.toggle("on", LQ.on);
   }
   function liqStatus(html, title) { var st = $("#iw-liq-st"); if (st) { st.innerHTML = html || ""; st.title = title || ""; } }
-  function liqOffset(on) {
-    if (!IW.chart) return;
-    var ts = IW.chart.timeScale();
-    try {
-      if (on) {
-        if (LQ.prevRO == null) LQ.prevRO = ts.options().rightOffset || 0;
-        var css = Math.max(64, Math.min(148, (ts.width() || 600) * 0.15));
-        ts.applyOptions({ rightOffset: Math.ceil(css / (ts.options().barSpacing || 6)) + 2 });
-      } else if (LQ.prevRO != null) { ts.applyOptions({ rightOffset: LQ.prevRO }); LQ.prevRO = null; }
-    } catch (e) {}
-  }
+  /* 02.12: профіль ліквідності більше НЕ зсуває шкалу часу (rightOffset) — це й
+     давало «смикання». Поточна свічка стоїть у центрі, справа вистачає місця. */
+  function liqOffset(on) { return on; }
   function liqOff() {
     var had = !!LQ.data;
     LQ.on = false; LQ.sym = ""; LQ.data = null; LQ.busy = 0;
@@ -1749,13 +1741,38 @@
     var b = $("#iw-auto"); if (b) b.classList.remove("on");
     sr.applyOptions({ autoscaleInfoProvider: priceRangeProvider });
   }
-  function priceRangeProvider(base) { if (IW.fixedRange) return { priceRange: IW.fixedRange }; return base(); }
+  /* 🎯 02.12: монету відкрито → поточна ціна в ЦЕНТРІ екрана (і по часу, і по ціні),
+     без fitContent (2000 свічок стискались би в «кашу», а потім графік смикався).
+     Вертикальне центрування живе, доки користувач не почав рухати графік. */
+  var VIEW_BAR_PX = 7;
+  function centerView(n) {
+    var ts = IW.chart.timeScale(), w = 0;
+    try { w = ts.width(); } catch (e) { w = 0; }
+    if (!(w > 50)) { var bx = $("#iw-box"); w = bx ? bx.clientWidth - 70 : 600; }
+    var half = Math.max(20, Math.floor(w / 2 / VIEW_BAR_PX));
+    IW.centerY = true;
+    try { ts.setVisibleLogicalRange({ from: n - 1 - half, to: n - 1 + half }); } catch (e) { try { ts.fitContent(); } catch (e2) {} }
+  }
+  function centerRange(r, c) {
+    if (!r || !(c > 0)) return r;
+    var d = Math.max(r.maxValue - c, c - r.minValue);
+    return d > 0 ? { minValue: c - d, maxValue: c + d } : r;
+  }
+  function priceRangeProvider(base) {
+    if (IW.fixedRange) return { priceRange: IW.fixedRange };
+    var b = base();
+    if (IW.centerY && b && b.priceRange) {
+      var o = (IW.coin && IW.coin.ohlc) || [], c = o.length ? Number(o[o.length - 1].close) : 0;
+      return { priceRange: centerRange(b.priceRange, c), margins: b.margins };
+    }
+    return b;
+  }
 
   function tvPanInit(box) {
     var y0 = null, x0 = null;
     box.addEventListener("pointerdown", function (e) {
       if (e.button !== 0) return;
-      if (e.target.closest && e.target.closest("#iw-sig")) { y0 = null; return; }
+      if (e.target.closest && e.target.closest("#iw-sig, .pos-wrap, .draw-colors, .tv-drawings .drawing")) { y0 = null; return; }
       var r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       var psw = 0, tsh = 0; try { psw = IW.chart.priceScale("right").width(); tsh = IW.chart.timeScale().height(); } catch (er) {}
       if (x > r.width - psw || y > r.height - tsh) { y0 = null; return; }
@@ -1764,6 +1781,7 @@
     box.addEventListener("pointermove", function (e) {
       if (y0 == null || !(e.buttons & 1)) return;
       var dy = Math.abs(e.clientY - y0), dx = Math.abs(e.clientX - x0);
+      if (dx > 5 || dy > 5) IW.centerY = false;   // центрування знімає лише справжнє перетягування графіка
       if (dy > 5 && dy > dx * 0.6 && (autoScaleOn() || IW.fixedRange)) {
         IW.fixedRange = null; IW.chart.priceScale("right").applyOptions({ autoScale: false });
         var ab = $("#iw-auto"); if (ab) ab.classList.remove("on");
@@ -1782,6 +1800,7 @@
     });
     box.addEventListener("wheel", function (e) {
       if (!IW.chart || !IW.series || (e.target.closest && e.target.closest("#iw-sig"))) return;
+      IW.centerY = false;
       var r = box.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       var psw = 0, tsh = 0; try { psw = IW.chart.priceScale("right").width(); tsh = IW.chart.timeScale().height(); } catch (er) {}
       if (!(psw > 0) || x < r.width - psw || y > r.height - tsh) return;
@@ -2039,17 +2058,21 @@
     el.style.left = left + "px"; el.style.top = top + "px"; sigArrowLoop();
   }
 
+  /* ⚠ 02.12: картка сигналу аномалій — підпис над значенням, ціна й order flow
+     поруч, етапи нумерованим списком; КОЖНА фраза окремим елементом (переклад). */
   function anomCard(el, box, s, x, y) {
     var S = s.side === "SHORT", ct = s.ct || s.t;
-    var row = function (k, v, cls) { return '<div class="r"><span>' + k + '</span><b class="' + (cls || "") + '">' + v + "</b></div>"; };
+    var st = (s.stages || []).filter(Boolean);
+    var fl = s.adir ? '<b class="' + (s.adir === "LONG" ? "v-hi" : "v-sl") + '"><span>' + (s.adir === "LONG" ? "▲" : "▼") + "</span> <span>" + esc(s.adir) + "</span></b>" : "<b>—</b>";
     el.innerHTML =
-      '<div class="h ' + (S ? "short" : "long") + '"><span class="tag">' + (S ? "S" : "B") + "</span>" + (S ? "SHORT" : "LONG") +
-      '<span class="tf">⚠ Аномалії · ' + esc(locDM(ct)) + " " + esc(locHM(ct)) + "</span>" +
+      '<div class="h ' + (S ? "short" : "long") + '"><span class="tag">' + (S ? "S" : "B") + "</span><span>" + (S ? "SHORT" : "LONG") + "</span>" +
+      '<span class="tf"><span>⚠ Аномалії</span> · <span>' + esc(locDM(ct)) + " " + esc(locHM(ct)) + "</span></span>" +
       '<button class="x" aria-label="Закрити">×</button></div>' +
-      row("Сетап", esc(s.name || "—")) +
-      row("Ціна сигналу", s.px ? fmtPrice(s.px) : "—", "v-trg") +
-      (s.adir ? row("Order flow 6 год", (s.adir === "LONG" ? "▲ " : "▼ ") + esc(s.adir)) : "") +
-      ((s.stages || []).length ? '<div class="r st"><span>Етапи</span><b>' + s.stages.map(function (x) { return "✓ " + esc(x); }).join("<br>") + "</b></div>" : "");
+      '<div class="an-blk"><div class="an-k">Сетап</div><div class="an-name">' + esc(s.name || "—") + "</div></div>" +
+      '<div class="an-grid"><div class="an-blk"><div class="an-k">Ціна сигналу</div><b class="v-trg">' + (s.px ? fmtPrice(s.px) : "—") + "</b></div>" +
+      '<div class="an-blk"><div class="an-k">Order flow 6 год</div>' + fl + "</div></div>" +
+      (st.length ? '<div class="an-blk"><div class="an-k">Етапи</div><ol class="an-st">' +
+        st.map(function (x) { return '<li><i>✓</i><span>' + esc(x) + "</span></li>"; }).join("") + "</ol></div>" : "");
     el.classList.toggle("is-short", S); el.classList.toggle("is-long", !S); el.classList.add("is-anom"); el.style.display = "block";
     var bw = box.clientWidth, bh = box.clientHeight, ew = el.offsetWidth, eh = el.offsetHeight;
     var left = Math.min(Math.max(8, x + 14), bw - ew - 8), top = Math.min(Math.max(8, y - eh / 2), bh - eh - 8);
@@ -2833,7 +2856,7 @@
     if (c.poc && c.poc.poc) lv.push({ price: Number(c.poc.poc), title: "POC", color: "#f5f5f5" });
     if (c.shl && IW.show_shl) ["high", "low"].forEach(function (k) { var v = c.shl[k]; if (v && v.price > 0) lv.push({ price: Number(v.price), title: (v.label || "") + " " + (c.shl.tf || ""), color: k === "high" ? "#f87171" : "#4ade80" }); });
     IW.prim.setHl(st.hl); IW.prim.set(boxesOf(c), st.lines, sbrOf(c).concat(anomOf(c)).concat(vsvOf(c)), lv); setPoc(c.poc); setShl(c.shl);
-    if (fit || IW.chartKey !== key) { setAutoScale(true); IW.chart.timeScale().fitContent(); IW.chartKey = key; }
+    if ((fit || IW.chartKey !== key) && o.length) { setAutoScale(true); centerView(o.length); IW.chartKey = key; }
     /* Єдиний вигляд завантаження на графіку: будь-який текстовий варіант
        (зокрема reason із бекенду на кшталт «завантаження барів 1H»)
        замінюється на лого-лоадер. */

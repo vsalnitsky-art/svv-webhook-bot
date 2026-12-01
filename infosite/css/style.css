@@ -818,3 +818,9 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 .tv-tip--multi{flex-direction:column;align-items:flex-start;gap:4px}
 .tv-tip--multi .tv-tip-hint{white-space:pre-line;font-size:10.5px}
 .tv-tip--text .tv-tip-name{overflow-wrap:anywhere}
+/* ⚠ 02.12: картка сигналу аномалій — пропорційна розкладка */
+.iw-sig.is-anom{width:340px;max-width:calc(100% - 16px)}.iw-sig .an-blk{padding:7px 12px 0;min-width:0}.iw-sig .an-k{color:var(--muted);text-transform:uppercase;font-size:9px;letter-spacing:.05em;margin-bottom:3px}.iw-sig .an-name{font:600 13px var(--font);line-height:1.35;color:var(--text)}.iw-sig .an-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 4px}.iw-sig .an-grid b{font:600 12px var(--mono)}.iw-sig .an-st{list-style:none;margin:2px 0 0;padding:0;counter-reset:an}.iw-sig .an-st li{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start;padding:4px 0;border-top:1px solid var(--line);font:500 11.5px var(--font);line-height:1.4;color:var(--text)}.iw-sig .an-st li:first-child{border-top:0}.iw-sig .an-st li i{font-style:normal;color:var(--long);font-weight:700}
+/* ➕ 02.12: «+» у пошуку Watchlist не зникає — поле у фокусі (focus-visible: z-index 4) перекривало кнопку; стрілку datalist ховаємо */
+.iw-add button,.iw-add .input-icon{z-index:6}.iw-add input::-webkit-calendar-picker-indicator{display:none!important;opacity:0}
+/* 02.12: позиція Long/Short — маркер ширини і ЛІВОРУЧ */
+.pos-resize.pos-resize-l{right:auto;left:-6px}

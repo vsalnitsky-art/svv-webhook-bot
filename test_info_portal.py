@@ -98,7 +98,7 @@ def test_personal_list_rules():
     _check(len(ip.iwl_norm(['C%dUSDT' % i for i in range(100)])) == ip.IWL_MAX, 'стеля')
     cur = ip.user_info({}, ['BTCUSDT'])
     _check(cur['wl'] == ['BTCUSDT', 'ETHUSDT'] and cur['sel'] == 'BTCUSDT', 'стартовий набір')
-    _check((cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('15m', '1h', '15m'), 'TF за замовчуванням (VOB кабінету — 15m, 26.11)')
+    _check((cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('1h', '1h', '1h'), 'TF за замовчуванням — 1H, OB і VOB 1H (02.12)')
     cur, err = ip.apply_change(cur, {'add': 'pepe'}, ['BTCUSDT'])
     _check(not err and cur['wl'][-1] == 'PEPEUSDT' and cur['sel'] == 'PEPEUSDT',
            'монету поза ботом теж можна додати')
@@ -108,7 +108,7 @@ def test_personal_list_rules():
     _check('PEPEUSDT' not in cur['wl'] and cur['sel'] in cur['wl'], 'видалення обраної → обирається інша')
     cur, _ = ip.apply_change(cur, {'sel': 'ETHUSDT', 'tf': '4h', 'ob_tf': 'off', 'vob_tf': 'zz'}, [])
     _check(cur['sel'] == 'ETHUSDT' and cur['tf'] == '4h' and cur['ob_tf'] == 'off'
-           and cur['vob_tf'] == '15m', 'вибір монети і TF (некоректний TF ігнорується)')
+           and cur['vob_tf'] == '1h', 'вибір монети і TF (некоректний TF ігнорується)')
     full = {'wl': ['C%dUSDT' % i for i in range(20)], 'sel': 'C0USDT'}
     _c, err = ip.apply_change(full, {'add': 'ZZZ'}, [])
     _check('20' in err, 'понад 20 монет — відмова')
@@ -124,7 +124,7 @@ def test_bot_coin_reads_memory_only():
     sys.modules['detection.market_data'] = md
     ip._kick = lambda: None
     p = ip.coin_payload('btc', sc)
-    _check(p['ok'] and p['src'] == 'bot' and len(p['ohlc']) == ip.OHLC_BARS, p.get('reason'))
+    _check(p['ok'] and p['src'] == 'bot' and len(p['ohlc']) == min(ip.OHLC_BARS, len(sc._cache['BTCUSDT']['klines'])), p.get('reason'))
     _check(p['pd'] == {'pct': 18.0, 'zone': 'discount', 'tf': '1H'}, p['pd'])
     _check(len(p['ob']) == 1 and p['ob'][0]['start'] == 2_000_000_000, 'OB без дублів, час у секундах')
     _check(p['vob'][0]['side'] == 'SHORT' and p['vob'][0]['tf'] == '5M', p['vob'])
@@ -172,16 +172,35 @@ def test_ext_coin_never_blocks_the_request():
     print('✓ монета поза ботом: запит не чекає біржу, «⏳ рахується»')
 
 
+def test_merge_bars_0212():
+    a = [{'t': i} for i in range(10)]
+    _check([k['t'] for k in ip.merge_bars(a, [{'t': 9, 'x': 1}, {'t': 10}], 8)] == list(range(3, 11)), 'склейка + стеля')
+    _check(ip.merge_bars(a, [{'t': 9}, {'t': 10}], 20)[-2].get('t') == 9, 'той самий t — з хвоста')
+    _check(ip.merge_bars(a, [{'t': 12}], 20) is None, 'розрив → повна історія наново')
+    _check(ip.merge_bars(None, [{'t': 1}]) is None and ip.OHLC_BARS >= 2000, 'без історії / глибина 2000')
+    print('✓ свічки графіка: історія 2000 + хвіст')
+
+
 def test_compute_uses_the_scanner_functions():
     _reset()
     sc = _Sc()
-    bars = [_k(1000 + i * 900, 100 + (i % 7)) for i in range(800)]
+    bars = [_k(1000 + i * 900, 100 + (i % 7)) for i in range(2500)]
+    lims = []
     md = types.ModuleType('detection.market_data')
     md.get_market_data = lambda: types.SimpleNamespace(
-        fetch_klines=lambda s, limit=0, interval='': bars[-limit:])
+        fetch_klines=lambda s, limit=0, interval='': (lims.append(limit), bars[-limit:])[1])
     sys.modules['detection.market_data'] = md
     d, until = ip._compute(sc, 'bars', 'PEPEUSDT', '15m')
     _check(len(d['kl']) == ip.OHLC_BARS and isinstance(d['events'], list), 'бари + структура')
+    # 02.12: глибока історія вже є → дотягуємо лише хвіст
+    with ip._lock:
+        ip._comp[('bars', 'PEPEUSDT', '15m')] = {'data': d, 'at': time.time()}
+    bars.append(_k(1000 + 2500 * 900, 101))
+    d2, _u = ip._compute(sc, 'bars', 'PEPEUSDT', '15m')
+    _check(lims[-1] == ip.CHART_TAIL and len(d2['kl']) == ip.OHLC_BARS and d2['kl'][-1]['t'] == bars[-1]['t'],
+           'повторне оновлення — лише хвіст')
+    with ip._lock:
+        ip._comp.pop(('bars', 'PEPEUSDT', '15m'), None)
     d, until = ip._compute(sc, 'ob', 'PEPEUSDT', '1h')
     _check(d['zones'].get('tf') == '1h' and 'internal' in d['zones'], 'OB — detect_order_blocks')
     _check(until > time.time(), 'кеш OB до закриття бару')
@@ -811,7 +830,7 @@ def test_liq_frontend_contract():
     _check('LQ.sym !== sym) liqOff()' in lc, 'інша монета → профіль прибрано')
     _check('LQ.sym !== curSym()) return' in js, 'запізніла відповідь для іншої монети ігнорується (curSym — і монета з VSV SIGNALS)')
     _check('X2 = XR -' in js and '(XR - w - (LW ? 10 : 8) * hr)' in js, 'зони й VOB-чипи лівіше профілю')
-    _check('rightOffset' in js.split('function liqOffset')[1][:600], 'свічки не під профілем')
+    _check('rightOffset' not in js.split('function liqOffset')[1][:200] and 'function centerView(' in js, '02.12: профіль не зсуває шкалу часу (без смикання), ціна в центрі')
     _check('"&step=" + st' in js and 'function liqStepFromChart' in js, 'крок — з видимого діапазону графіка')
     ch = js.split('if (id !== "iw-liq-ex"')[1][:700]
     _check('liqLoad' not in ch, 'зміна параметра біржу НЕ питає — лише кнопка')

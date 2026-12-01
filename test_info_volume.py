@@ -42,7 +42,7 @@ def test_sub_plan_matches_pine_up_to_1h():
     # старші TF — крупніша підсвічка: перше заповнення ≤ ~10 запитів
     for tf in ('4h', '1d'):
         sub, base = ip.vol_sub_plan(tf)
-        assert ip.OHLC_BARS * (ip.bar_sec(tf) // 60 // base) <= 10 * ip.VOL_PAGE
+        assert ip.VOL_BARS * (ip.bar_sec(tf) // 60 // base) <= 10 * ip.VOL_PAGE
 
 
 def _mk_fetch(tf, base, calls, first_ms=0):
@@ -86,7 +86,7 @@ def test_step_fills_newest_first_and_never_refetches_closed():
     assert len(calls) == ip.VOL_PAGES_PER_PASS and not d['done']
     assert d['live']['t'] == t_live and d['live']['asof'] == int(now * 1000)
     assert d['hi'] == t_live and max(d['sp']) == t_live - 3600        # найновіші закриті — першими
-    assert min(d['sp']) == d['lo'] > t_live - (ip.OHLC_BARS - 1) * 3600
+    assert min(d['sp']) == d['lo'] > t_live - (ip.VOL_BARS - 1) * 3600
     n = 0
     while not d['done']:
         calls.clear()
@@ -94,7 +94,7 @@ def test_step_fills_newest_first_and_never_refetches_closed():
         assert len(calls) <= ip.VOL_PAGES_PER_PASS
         n += 1
         assert n < 20
-    assert len(d['sp']) == ip.OHLC_BARS - 1 and d['lo'] == t_live - (ip.OHLC_BARS - 1) * 3600
+    assert len(d['sp']) == ip.VOL_BARS - 1 and d['lo'] == t_live - (ip.VOL_BARS - 1) * 3600
     # кожна закрита свічка: 20 базових барів по 3 хв → 10 підсвічок по 6 хв
     assert all(abs(b + s - 20.0) < 1e-9 or (b + s) <= 20.0 for b, s in d['sp'].values())
     # готово → лише ОДИН запит (жива свічка), закриті не перезапитуються
@@ -105,7 +105,7 @@ def test_step_fills_newest_first_and_never_refetches_closed():
     calls.clear()
     d3 = ip.vol_step(d2, tf, now + 3600, f)
     assert len(calls) == 1 and t_live in d3['sp'] and d3['live']['t'] == t_live + 3600
-    assert min(d3['sp']) == t_live + 3600 - (ip.OHLC_BARS - 1) * 3600
+    assert min(d3['sp']) == t_live + 3600 - (ip.VOL_BARS - 1) * 3600
 
 
 def test_step_short_history_and_empty_exchange():

@@ -53,7 +53,9 @@ POC_DAYS_DEFAULT = 7
 POC_TFS = ('15m', '1h', '4h')
 POC_TF_DEFAULT = '1h'
 COIN_TTL = 3.0               # спільний кеш відповіді графіка (клієнт опитує кожні 5 с)
-OHLC_BARS = 400              # скільки барів віддаємо на графік
+OHLC_BARS = 2000             # скільки барів віддаємо на графік (02.12: було 400 — «урізаний графік»)
+CHART_TAIL = 200             # повторні оновлення свічок — лише хвіст, історія з кешу
+VOL_BARS = 400               # розклад обсягу (покупці/продавці) — останні N свічок
 EVENTS_MAX = 80              # скільки останніх CHoCH/BOS малюємо
 BARS_TTL = 10.0              # свічки графіка (живий бар); монети бота — напряму з його пам'яті
 VOB_MAX_TTL = 300.0          # VOB рахується на живому барі — не рідше ніж раз на 5 хв
@@ -280,6 +282,30 @@ def events_of(analysis, n=EVENTS_MAX):
     return out[-int(n):]
 
 
+def merge_bars(prev, tail, n=OHLC_BARS):
+    """ЧИСТА: історія `prev` + свіжий хвіст `tail` (той самий t → з хвоста),
+    за часом, останні `n`. Хвіст не стикується з історією (розрив) → None
+    (тоді тягнемо повну історію наново). `tail=None` → копія `prev`."""
+    if not prev:
+        return None
+    if tail is None:
+        return list(prev)[-int(n):]
+    try:
+        t_last = int(prev[-1].get('t'))
+        t_first = min(int(k.get('t')) for k in tail)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if t_first > t_last:
+        return None
+    m = {}
+    for k in list(prev) + list(tail):
+        try:
+            m[int(k.get('t'))] = k
+        except (TypeError, ValueError, AttributeError):
+            continue
+    return [m[t] for t in sorted(m)][-int(n):]
+
+
 def ohlc_of(klines, n=OHLC_BARS):
     out = []
     for k in (klines or [])[-int(n):]:
@@ -441,7 +467,7 @@ def vol_split_rows(rows, tf, sub, base):
     return out
 
 
-def vol_step(prev, tf, now, fetch, pages=VOL_PAGES_PER_PASS, bars=OHLC_BARS, page=VOL_PAGE):
+def vol_step(prev, tf, now, fetch, pages=VOL_PAGES_PER_PASS, bars=VOL_BARS, page=VOL_PAGE):
     """Один прохід розкладу обсягу. `fetch(base_min, end_ms)` → до `page`
     найновіших барів Bybit із t ≤ end_ms ([{t, o, p, v}], будь-який порядок).
     Заповнює ВІД НАЙНОВІШИХ: спершу жива свічка і свіжі закриті, далі історія
@@ -894,11 +920,19 @@ def _compute(sc, kind, sym, tf):
     now = time.time()
     if kind == 'bars':
         from detection.smc_structure import detect_smc_structure
-        kl = md.fetch_klines(sym, limit=OHLC_BARS, interval=tf)
+        _pd = _get(('bars', sym, tf)).get('data') or {}
+        prev = _pd.get('kl') if _pd.get('deep') == OHLC_BARS else None
+        kl = merge_bars(prev, None, OHLC_BARS)
+        if kl and len(prev) >= 20:
+            # 02.12: глибока історія вже є — дотягуємо лише хвіст (1 запит замість 2-3)
+            tail = md.fetch_klines(sym, limit=CHART_TAIL, interval=tf)
+            kl = merge_bars(prev, tail, OHLC_BARS) if tail else None
+        if not kl or not prev or len(prev) < 20:
+            kl = md.fetch_klines(sym, limit=OHLC_BARS, interval=tf)
         if not kl or len(kl) < 20:
             raise ValueError('монету не знайдено на біржі (немає барів)')
         an = detect_smc_structure(kl, internal_size=isize, swing_size=ssize)
-        return {'kl': kl, 'events': events_of(an)}, now + BARS_TTL
+        return {'kl': kl, 'events': events_of(an), 'deep': OHLC_BARS}, now + BARS_TTL
     if kind == 'imb':
         # 📐 Глибока історія для Pine-фільтра + розклад обсягу живих зон.
         from detection.imbalance import detect_volfvg
@@ -1463,8 +1497,13 @@ def anom_norm(raw, wl=None):
     return out
 
 
+# 📈 02.12: графік, який ще ніколи не налаштовували, відкривається на 1H, і OB / VOB
+# теж на 1H (особисті дефолти кабінету — НЕ залежать від TF сканера бота).
+INFO_DFL = {'tf': '1h', 'ob_tf': '1h', 'vob_tf': '1h'}
+
+
 def user_info(prefs, uni, dfl=None):
-    dfl = dfl or {'tf': '15m', 'ob_tf': '1h'}
+    dfl = INFO_DFL
     info = (prefs or {}).get('info') or {}
     wl = info.get('wl')
     if wl is None:                       # перший вхід — стартовий набір
@@ -1477,7 +1516,7 @@ def user_info(prefs, uni, dfl=None):
             'tf': norm_tf(info.get('tf'), CHART_TFS, dfl['tf']),
             'ob_tf': norm_tf(info.get('ob_tf'), OB_TFS, dfl['ob_tf'], allow_off=True),
             # Персональний дефолт InfoSite не залежить від TF VOB головного бота.
-            'vob_tf': norm_tf(info.get('vob_tf'), VOB_TFS, '15m', allow_off=True),
+            'vob_tf': norm_tf(info.get('vob_tf'), VOB_TFS, dfl['vob_tf'], allow_off=True),
             'hl_tf': norm_tf(info.get('hl_tf'), HL_TFS, OFF, allow_off=True),
             'sbr_tf': sbr_tf_norm(info.get('sbr_tf')),
             # що малювати на графіку (лише показ, рахується завжди)
