@@ -729,24 +729,27 @@
   var POC_TFS = ["15m", "1h", "4h"];
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
-             tf: "15m", ob_tf: "1h", vob_tf: "15m", hl_tf: "off", sbr_tf: "chart", poc_days: 7, poc_tf: "1h", show_imb: true, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
+             tf: "15m", ob_tf: "1h", vob_tf: "15m", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: true, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
-  var SBR_TFS = ["15m", "30m", "45m", "1h", "4h", "1d"];   // TF особистих 🔔 підписок (17.11: усі TF рушія; сервер шле sbr_tfs)
+  var SBR_TFS = ["1h", "4h"];   // TF особистих 🔔 підписок (02.12: лише 1H / 4H; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
-  /* 🔔 SBR на графіку — на ВСІХ TF графіка (вимога 16.11): «chart» = TF графіка. */
-  var SBR_CHART_TFS = ["15m", "30m", "1h", "4h", "1d"];
+  /* 🔔 SBR на графіку — лише 1H / 4H (вимога 02.12, ЗАМІЩУЄ «усі TF» 16.11);
+     сигнали обраного TF стоять на свічці графіка будь-якого TF. */
+  var SBR_CHART_TFS = ["1h", "4h"];
+  /* 🔷 Фірмова мітка VSV (02.12): лого на графіку замість літери B/S. */
+  var VSV_LOGO = (typeof Image !== "undefined") ? new Image() : null;
+  if (VSV_LOGO) { VSV_LOGO.onload = function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} }; VSV_LOGO.src = "img/logo.png"; }
   /* 👁 25.11: монета, відкрита подвійним кліком із VSV SIGNALS (може бути поза
      вашим WATCHLIST) — показується замість обраної, доки графік на весь екран. */
   function curSym() { return IW.view || IW.sel; }
   function iwKey(o) { o = o || IW; return [o.view || o.sel, o.tf, o.ob_tf, o.vob_tf, o.poc_days, o.poc_tf, o.hl_tf, o.sbr_tf, o.shl_tf, o.show_anom ? 1 : 0].join("|"); }
   function sbrTfOk(tf) { return SBR_TFS.indexOf(String(tf || "").toLowerCase()) >= 0; }
-  function sbrEff() { return IW.sbr_tf && IW.sbr_tf !== "chart" ? IW.sbr_tf : IW.tf; }
+  function sbrEff() { return SBR_CHART_TFS.indexOf(IW.sbr_tf) >= 0 ? IW.sbr_tf : "1h"; }
   function sbrCtl() {
     var on = !!IW.show_sbr;
     return '<span class="iw-sel s-sbr"><button type="button" data-layer="show_sbr" class="ly-sbr ' + (on ? "on" : "") + '" title="SBR — Session Band Reversal: розворот від межі волатильної смуги">SBR</button>' +
-      '<select id="iw-sbr-tf" title="TF сигналів SBR: «= графік» — TF графіка, або інший TF (мультитаймфреймний аналіз)" aria-label="Таймфрейм SBR"' + (on ? "" : " disabled") + ">" +
-      '<option value="chart"' + (IW.sbr_tf === "chart" ? " selected" : "") + ">= графік</option>" +
-      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === IW.sbr_tf ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("") + "</select></span>";
+      '<select id="iw-sbr-tf" title="TF сигналів SBR: 1H або 4H (позначка стоїть на свічці графіка, де сигнал спрацював)" aria-label="Таймфрейм SBR"' + (on ? "" : " disabled") + ">" +
+      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === sbrEff() ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("") + "</select></span>";
   }
 
   function tfLbl(tf) {
@@ -1643,6 +1646,22 @@
         ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; self._hits = [];
         marks.forEach(function (m) {
           var s = m.s, x = m.x, cy = m.cy, x0 = m.x0, y0 = m.y0, col = s.kind === "anom" ? (s.side === "SHORT" ? ANOM_SHORT : ANOM_LONG) : (s.side === "SHORT" ? "#f23645" : "#22c55e");
+          if (s.kind === "vsv") {
+            /* 🔷 лого VSV у кружку кольору напрямку + хвостик до свічки */
+            var rr = bs / 2 + 1;
+            ctx.beginPath();
+            if (s.side === "SHORT") { ctx.moveTo((x - 3) * hr, (cy + rr - 1) * vr); ctx.lineTo((x + 3) * hr, (cy + rr - 1) * vr); ctx.lineTo(x * hr, (cy + rr + 4) * vr); }
+            else { ctx.moveTo((x - 3) * hr, (cy - rr + 1) * vr); ctx.lineTo((x + 3) * hr, (cy - rr + 1) * vr); ctx.lineTo(x * hr, (cy - rr - 4) * vr); }
+            ctx.closePath(); ctx.fillStyle = col; ctx.fill();
+            ctx.beginPath(); ctx.arc(x * hr, cy * vr, rr * vr, 0, Math.PI * 2); ctx.fillStyle = dark ? "#0b0f17" : "#ffffff"; ctx.fill();
+            ctx.lineWidth = Math.max(1.5, 1.5 * hr); ctx.strokeStyle = col; ctx.stroke();
+            if (VSV_LOGO && VSV_LOGO.complete && VSV_LOGO.naturalWidth) {
+              var lw = (bs - 3) * hr, lh = (bs - 3) * vr;
+              try { ctx.drawImage(VSV_LOGO, x * hr - lw / 2, cy * vr - lh / 2, lw, lh); } catch (e) {}
+            } else { ctx.font = font(800, 8); ctx.fillStyle = col; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("V", x * hr, (cy + 0.5) * vr); }
+            ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; self._hits.push({ x0: x0, x1: x0 + bs, y0: y0, y1: y0 + bs, sig: s });
+            return;
+          }
           _rrect(ctx, x0 * hr, y0 * vr, bs * hr, bs * vr, 3 * vr); ctx.fillStyle = col; ctx.fill();
           ctx.strokeStyle = dark ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.25)"; ctx.lineWidth = Math.max(1, Math.round(hr)); ctx.stroke();
           ctx.beginPath();
@@ -1892,6 +1911,21 @@
     return out;
   }
 
+  /* 🔷 Фірмові сигнали VSV (02.12): коли увімкнено SBR — ЗАВЖДИ, лого замість
+     B/S; стоять на свічці графіка, де сигнал спрацював (закриття його бару). */
+  function vsvOf(c) {
+    if (!IW.show_sbr) return [];
+    var o = c.ohlc || [], byT = {}, out = [];
+    if (!o.length) return [];
+    o.forEach(function (b) { byT[b.time] = b; });
+    (c.vsv_sig || []).forEach(function (s) {
+      var ct = (s.ct || s.t) - 1; if (ct < o[0].time) return;
+      var t = snapSec(ct, o), bar = byT[t]; if (!bar) return;
+      out.push(Object.assign({ hi: bar.high, lo: bar.low, close: bar.close }, s, { t: t, kind: "vsv" }));
+    });
+    return out;
+  }
+
   function sbrOf(c) {
     if (!IW.show_sbr) return [];
     var o = c.ohlc || [], byT = {}, out = [], same = !c.sbr_eff || c.sbr_eff === (c.tf || IW.tf);
@@ -1931,6 +1965,7 @@
     if (!s) { el.style.display = "none"; IW.sigSel = null; sigArrow(); return; }
     IW.sigSel = { t: s.t, side: s.side, kind: s.kind || "" };
     if (s.kind === "anom") { anomCard(el, box, s, x, y); return; }
+    if (s.kind === "vsv") { vsvCard(el, box, s, x, y); return; }
     var S = s.side === "SHORT", ct = sct(s), dd = ct ? locDM(ct) : "", slPct = s.sl && s.close ? Math.abs(s.sl / s.close - 1) * 100 : null;
     var row = function (k, v, cls) { return '<div class="r"><span>' + k + '</span><b class="' + (cls || "") + '">' + v + "</b></div>"; };
     var sc = s.score != null ? Number(s.score) : null, scCls = sc == null ? "" : (sc >= 85 ? "v-hi" : (sc >= 65 ? "v-mid" : "v-lo"));
@@ -1941,6 +1976,22 @@
       row("Trigger", fmtPrice(s.trigger), "v-trg") +
       '<div class="r"><span>Score<small>(сила)</small></span><b class="' + scCls + '">' + (sc != null ? sc.toFixed(2) + "%" : "—") + "</b></div>" +
       row("Ризик", esc(s.risk || "—"), "v-risk") +
+      row("SL", fmtPrice(s.sl) + (slPct != null ? ' <i>' + slPct.toFixed(2) + "%</i>" : ""), "v-sl");
+    el.classList.toggle("is-short", S); el.classList.toggle("is-long", !S); el.classList.remove("is-anom"); el.style.display = "block";
+    var bw = box.clientWidth, bh = box.clientHeight, ew = el.offsetWidth, eh = el.offsetHeight;
+    var left = Math.min(Math.max(8, x + 14), bw - ew - 8), top = Math.min(Math.max(8, y - eh / 2), bh - eh - 8);
+    el.style.left = left + "px"; el.style.top = top + "px"; sigArrowLoop();
+  }
+
+  /* 🔷 Картка фірмового сигналу VSV (02.12): бік, час, Trigger, SL — без Score і Ризику. */
+  function vsvCard(el, box, s, x, y) {
+    var S = s.side === "SHORT", ct = sct(s), slPct = s.sl && s.trigger ? Math.abs(s.sl / s.trigger - 1) * 100 : null;
+    var row = function (k, v, cls) { return '<div class="r"><span>' + k + '</span><b class="' + (cls || "") + '">' + v + "</b></div>"; };
+    el.innerHTML =
+      '<div class="h ' + (S ? "short" : "long") + '"><span class="tag vsv-tag"><img src="img/logo.png" alt="VSV"></span>' + (S ? "SHORT" : "LONG") +
+      '<span class="tf">VSV · ' + esc(s.tf || "") + " · " + esc(ct ? locDM(ct) : "") + " " + esc(ct ? locHM(ct) : "") + "</span>" +
+      '<button class="x" aria-label="Закрити">×</button></div>' +
+      row("Trigger", fmtPrice(s.trigger), "v-trg") +
       row("SL", fmtPrice(s.sl) + (slPct != null ? ' <i>' + slPct.toFixed(2) + "%</i>" : ""), "v-sl");
     el.classList.toggle("is-short", S); el.classList.toggle("is-long", !S); el.classList.remove("is-anom"); el.style.display = "block";
     var bw = box.clientWidth, bh = box.clientHeight, ew = el.offsetWidth, eh = el.offsetHeight;
@@ -2741,7 +2792,7 @@
     var lv = [];
     if (c.poc && c.poc.poc) lv.push({ price: Number(c.poc.poc), title: "POC", color: "#f5f5f5" });
     if (c.shl && IW.show_shl) ["high", "low"].forEach(function (k) { var v = c.shl[k]; if (v && v.price > 0) lv.push({ price: Number(v.price), title: (v.label || "") + " " + (c.shl.tf || ""), color: k === "high" ? "#f87171" : "#4ade80" }); });
-    IW.prim.setHl(st.hl); IW.prim.set(boxesOf(c), st.lines, sbrOf(c).concat(anomOf(c)), lv); setPoc(c.poc); setShl(c.shl);
+    IW.prim.setHl(st.hl); IW.prim.set(boxesOf(c), st.lines, sbrOf(c).concat(anomOf(c)).concat(vsvOf(c)), lv); setPoc(c.poc); setShl(c.shl);
     if (fit || IW.chartKey !== key) { setAutoScale(true); IW.chart.timeScale().fitContent(); IW.chartKey = key; }
     /* Єдиний вигляд завантаження на графіку: будь-який текстовий варіант
        (зокрема reason із бекенду на кшталт «завантаження барів 1H»)

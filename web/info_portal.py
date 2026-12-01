@@ -562,22 +562,51 @@ def imb_of(klines, tf, now=None, sym=None, hist=None):
 
 
 SBR_TFS = ('1h', '4h')       # SBR — TF рушія бота («останній сигнал» у шапці графіка)
-# 🔔 Особисті підписки — БУДЬ-ЯКИЙ TF рушія SBR (вимога 17.11). Дзеркало
-# `sbr_signals.ALL_TFS` (тест звіряє): 15m/30m/45m/1d рушій рахує лише для
-# монет, де цей TF обрано.
-SBR_SUB_TFS = ('15m', '30m', '45m', '1h', '4h', '1d')
-# 🔔 SBR НА ГРАФІКУ КАБІНЕТУ — на ВСІХ таймфреймах графіка (вимога 16.11).
-# 'chart' = TF графіка; можна обрати й інший TF графіка (сигнали 4H на 15m-
-# графіку тощо) — тоді його рахує фоновий потік (частина 'sbr'), кеш — до
-# закриття бару цього TF.
-SBR_CHART = 'chart'
-SBR_CHART_TFS = CHART_TFS
+# 🔔 02.12 (ЗАМІЩУЄ 16.11/17.11): вибір SBR на інфосайті — ЛИШЕ 1H і 4H, і для
+# особистих підписок WATCHLIST, і для графіка. Сигнали обраного TF стають на
+# свічку графіка будь-якого TF (snapSec), інший TF рахує фоновий потік.
+SBR_SUB_TFS = SBR_TFS
+SBR_CHART = '1h'             # дефолт вибору SBR на графіку
+SBR_CHART_TFS = SBR_TFS
 
 
 def sbr_tf_norm(v):
-    """ЧИСТА: TF сигналів SBR на графіку → 'chart' або один із TF графіка."""
+    """ЧИСТА: TF сигналів SBR на графіку → '1h' або '4h' (старі 'chart'/інші → 1h)."""
     t = str(v or '').lower()
     return t if t in SBR_CHART_TFS else SBR_CHART
+
+
+VSV_MARK_SHOW = 60           # 🔷 фірмових міток VSV на графіку — найсвіжіші N
+
+
+def vsv_marks(sigs, tf, min_score, now=None):
+    """ЧИСТА: 🔷 фірмові сигнали VSV із сигналів SBR — ТЕ САМЕ правило, що
+    `vsv_signal.vsv_pick` (Score ≥ порогу, бік LONG/SHORT). Без Score / Ризику
+    (вимога 02.12: картка VSV — бік, час, Trigger, SL)."""
+    b = bar_sec(tf)
+    out = []
+    for x in sigs or []:
+        try:
+            sc = float(x.get('score'))
+        except (TypeError, ValueError):
+            continue
+        if sc + 1e-6 < float(min_score) or x.get('side') not in ('LONG', 'SHORT'):
+            continue
+        out.append({'side': x['side'], 't': to_sec(x.get('t')), 'ct': sig_close_sec(x, b),
+                    'trigger': x.get('trigger'), 'sl': x.get('sl'), 'n': x.get('n'),
+                    'tf': str(tf).upper(), 'vsv': True})
+    return out[-VSV_MARK_SHOW:]
+
+
+def vsv_chart_cfg():
+    """Монета / TF / поріг фірмового сигналу — з налаштувань рушія SBR (лише памʼять)."""
+    try:
+        from detection.vsv_signal import vsv_cfg
+        from detection.sbr_signals import get_sbr_engine
+        eng = get_sbr_engine()
+        return vsv_cfg(eng.get_settings() if eng else None)
+    except Exception:
+        return None
 
 
 def sbr_of(klines, tf, now=None):
@@ -614,6 +643,7 @@ def sig_of(payload):
         len(payload.get('imb') or []), sum(round(float(z.get('top') or 0), 8) for z in payload.get('imb') or []),
         sum(round(float(z.get('bottom') or 0), 8) for z in payload.get('imb') or []),
         len(payload.get('sbr') or []), ((payload.get('sbr') or [{}])[-1]).get('t'),
+        len(payload.get('vsv_sig') or []), ((payload.get('vsv_sig') or [{}])[-1]).get('t'),
         (payload.get('pd') or {}).get('pct'), (payload.get('poc') or {}).get('poc'),
         ((payload.get('shl') or {}).get('high') or {}).get('price'),
         ((payload.get('shl') or {}).get('low') or {}).get('price'),
@@ -937,6 +967,17 @@ def _compute(sc, kind, sym, tf):
         if not sk or len(sk) < 30:
             raise ValueError('немає барів ' + tf.upper())
         return ({'sigs': sbr_of(sk, tf, now)}, next_close(now, tf) + SETTLE_SEC)
+    if kind == 'vsv':
+        # 🔷 фірмові сигнали VSV на графіку (02.12): ті самі compute_signals на
+        # 1000 закритих барах TF сигналу, фільтр Score — `vsv_marks`.
+        from detection.sbr_signals import compute_signals, closed_bars, BARS
+        sk = md.fetch_klines(sym, limit=BARS, interval=tf)
+        if not sk or len(sk) < 30:
+            raise ValueError('немає барів ' + tf.upper())
+        c = vsv_chart_cfg() or {}
+        sigs = compute_signals(closed_bars(sk, bar_sec(tf), now), bar_sec(tf))
+        return ({'marks': vsv_marks(sigs, tf, c.get('vsv_min_score', 100.0), now)},
+                next_close(now, tf) + SETTLE_SEC)
     if kind == 'sbrlast':
         # 🔔 Монети немає в рушії SBR → ТА САМА compute_signals на тих самих
         # 1000 закритих барах (як рушій), раз на закриття бару.
@@ -1281,7 +1322,9 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     _vp = info_vob_params(getattr(sc, '_settings', None))
     vol = bool(vol)
     sbr_tf = sbr_tf_norm(sbr_tf)
-    sbr_eff = tf if sbr_tf == SBR_CHART else sbr_tf       # TF, на якому рахуємо SBR
+    sbr_eff = sbr_tf                                       # TF, на якому рахуємо SBR (1H / 4H)
+    _vc = vsv_chart_cfg() or {}
+    vsv_tf = _vc.get('vsv_tf') if sym == _vc.get('vsv_symbol') else None
     # 🏁 High/Low — свій TF кабінету (24.11); без вибору — як у боті
     _shl_tf = norm_tf(shl_tfv, HL_TFS, shl_tf(sc))
     # ⚠ сигнали «Аномалії обсягу» на графіку (24.11): монету веде рушій ШІ, поки
@@ -1299,7 +1342,8 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         for k, t in (('bars', tf), ('ob', ob_tf), ('vob', vob_tf if _vp['on'] else OFF),
                      ('shl', _shl_tf), ('imb', tf),
                      ('hl', hl_tf), ('vol', tf if vol else OFF),
-                     ('sbr', sbr_eff if sbr_eff != tf else OFF)):
+                     ('sbr', sbr_eff if sbr_eff != tf else OFF),
+                     ('vsv', vsv_tf or OFF)):
             if t != OFF and _bot_part(sc, k, sym, t) is None:
                 want((k, sym, t))
         for t in SBR_TFS:
@@ -1334,6 +1378,10 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     else:
         d, _e = part(sc, 'sbr', sym, sbr_eff)
         sbr, sbr_wait = list((d or {}).get('sigs') or []), d is None and not _e
+    vsv_sig = []
+    if vsv_tf:
+        d, _e = part(sc, 'vsv', sym, vsv_tf)
+        vsv_sig = list((d or {}).get('marks') or [])
     vsplit, vol_wait = None, False
     if vol and ohlc:
         d, _e = part(sc, 'vol', sym, tf)
@@ -1366,7 +1414,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         'imb': imb_of((bars or {}).get('kl'), tf, now, sym=sym,
                       hist=(part(sc, 'imb', sym, tf)[0] or {}).get('kl')),
         'sbr': sbr, 'sbr_tf': sbr_tf, 'sbr_eff': sbr_eff, 'sbr_wait': sbr_wait,
-        'sbr_last': sbr_last,
+        'sbr_last': sbr_last, 'vsv_sig': vsv_sig,
         'ob': ob, 'vob': vob, 'ob_wait': ob_wait, 'vob_wait': vob_wait,
         'pd': _pd(sc, sym), 'poc': poc, 'poc_state': _st, 'shl': shl, 'ts': now,
         'vsplit': vsplit, 'vol_wait': vol_wait, 'shl_tf': _shl_tf,

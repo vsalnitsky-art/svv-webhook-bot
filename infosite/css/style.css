@@ -801,3 +801,6 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 .draw-colors .dc-cap{margin-left:4px;height:20px;padding:0 7px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--txt);font:600 10px var(--mono);cursor:pointer;white-space:nowrap}
 .draw-colors .dc-cap:hover{border-color:#f7a600;color:#f7a600}
 .draw-input{position:absolute;z-index:48;width:200px;height:26px;padding:0 8px;border:1px solid #f7a600;border-radius:4px;background:var(--elev);color:var(--txt);font:600 12px var(--sans,Inter,sans-serif);outline:none;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+
+/* 02.12: 🔷 картка фірмового сигналу VSV — лого замість літери */
+.iw-sig .h .tag.vsv-tag{background:#0b0f17;padding:1px;display:inline-flex;align-items:center;justify-content:center}.iw-sig .h .tag.vsv-tag img{width:14px;height:14px;display:block}

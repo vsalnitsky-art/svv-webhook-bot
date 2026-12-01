@@ -131,9 +131,13 @@ def test_bot_coin_reads_memory_only():
     _check(p['events'] and p['events'][-1]['tag'] == 'CHoCH', 'структура CHoCH/BOS з памʼяті сканера')
     # 🏁 High/Low бот у памʼяті не тримає — його рахує фоновий потік (не запит сторінки)
     # 📐 IMB (15.11, Pine 1:1) потребує 1500 барів історії → теж фоновий потік
-    _check(not calls and all(k[0] in ('shl', 'sbrlast', 'imb') for k in ip._want),
+    _check(not calls and all(k[0] in ('shl', 'sbrlast', 'imb', 'sbr', 'vsv') for k in ip._want),
            'монета бота + TF бота — жодного звернення до біржі із запиту сторінки')
     _check(('BTCUSDT', 7, '1h') in ip._poc_want, 'POC поставлено фоновому потоку (деф. 7 днів · 1H)')
+    # 02.12: SBR лише 1H/4H → на 15m-графіку 1H-сигнали рахує фоновий потік; поки
+    # частина «рахується», відповідь не кешується — підставляємо готову
+    ip._comp[('sbr', 'BTCUSDT', '1h')] = {'data': {'sigs': []}, 'at': time.time()}
+    p = ip.coin_payload('btc', sc)
     _check(ip.coin_payload('BTCUSDT', sc) is p, 'спільний кеш на монету')
     print('✓ монета бота на TF бота: лише памʼять сканера, спільний кеш')
 
@@ -295,12 +299,14 @@ def test_payload_carries_imb_and_sbr():
     kl15 = [dict(k, t=(900 * 400 + i * 900) * 1000) for i, k in enumerate(kl)]
     s15 = ip.sbr_of(kl15, '15m', 900 * 400 + 500 * 900 + 10)
     _check(len(s15) == len(sig) and all(x['tf'] == '15M' for x in s15), 'на 15m ті самі сигнали, без обмеження TF')
-    _check(ip.SBR_CHART_TFS == ip.CHART_TFS, 'вибір TF SBR = усі TF графіка')
-    _check(ip.sbr_tf_norm('4H') == '4h' and ip.sbr_tf_norm('2h') == 'chart' and ip.sbr_tf_norm(None) == 'chart',
-           'невідомий TF → = графік')
+    # 02.12: вибір SBR на графіку — лише 1H / 4H (16.11 «усі TF» скасовано)
+    _check(tuple(ip.SBR_CHART_TFS) == ('1h', '4h'), 'вибір TF SBR = 1H / 4H')
+    _check(ip.sbr_tf_norm('4H') == '4h' and ip.sbr_tf_norm('15m') == '1h' and ip.sbr_tf_norm('chart') == '1h'
+           and ip.sbr_tf_norm(None) == '1h', 'інше / старе «= графік» → 1H')
+    ip._comp[('sbr', 'BTCUSDT', '1h')] = {'data': {'sigs': []}, 'at': time.time()}
     p = ip.coin_payload('BTCUSDT', sc)
     _check('imb' in p and 'sbr' in p, 'відповідь графіка несе IMB і SBR')
-    _check(p['sbr_tf'] == 'chart' and p['sbr_eff'] == p['tf'] and p['sbr_wait'] is False, 'деф. = TF графіка')
+    _check(p['sbr_tf'] == '1h' and p['sbr_eff'] == '1h' and p['sbr_wait'] is False, 'деф. 1H')
     asked = []
     _old_want = ip.want
     ip.want = lambda key: asked.append(key) or True
@@ -310,8 +316,8 @@ def test_payload_carries_imb_and_sbr():
         ip.want = _old_want
     _check(p4['sbr_eff'] == '4h' and p4['sbr_wait'] is True and ('sbr', 'BTCUSDT', '4h') in asked,
            'інший TF → рахує фоновий потік, поки «⏳ рахується»')
-    cur2, _ = ip.apply_change(ip.user_info({}, []), {'sbr_tf': '1D'}, [])
-    _check(cur2['sbr_tf'] == '1d', 'вибір TF SBR зберігається')
+    cur2, _ = ip.apply_change(ip.user_info({}, []), {'sbr_tf': '4H'}, [])
+    _check(cur2['sbr_tf'] == '4h', 'вибір TF SBR зберігається')
     js_ = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     _check('function sbrCtl()' in js_ and 'id="iw-sbr-tf"' in js_ and '"iw-sbr-tf": "sbr_tf"' in js_
            and '&sbr_tf=' in js_ and 'title="SBR — лише на 1H і 4H"' not in js_, 'кнопка + вибір TF SBR у кабінеті')
@@ -366,8 +372,8 @@ def test_imb_carries_volume_and_impulse_share():
 def test_personal_sbr_subscriptions():
     cur = ip.user_info({'info': {'wl': ['BTCUSDT', 'ETHUSDT'],
                                  'sbr': {'BTCUSDT': ['1h', '15m', '2h'], 'XRPUSDT': ['4h']}}}, [])
-    _check(cur['sbr'] == {'BTCUSDT': ['15m', '1h']},
-           ('17.11: будь-який TF рушія (невідомі відкидаються) і лише монети списку', cur['sbr']))
+    _check(cur['sbr'] == {'BTCUSDT': ['1h']},
+           ('02.12: лише 1H/4H (невідомі відкидаються) і лише монети списку', cur['sbr']))
     cur, _ = ip.apply_change(cur, {'sbr': {'symbol': 'BTCUSDT', 'tfs': ['1h']}}, [])
     cur, _ = ip.apply_change(cur, {'sbr': {'symbol': 'eth', 'tfs': ['4h', '1h']}}, [])
     _check(cur['sbr'] == {'BTCUSDT': ['1h'], 'ETHUSDT': ['1h', '4h']}, cur['sbr'])
@@ -396,27 +402,16 @@ def test_sbr_engine_delivers_personally_and_tracks_extra():
 
 
 def test_personal_sbr_all_timeframes_1711():
-    S = _load('sbr_signals_t2', 'detection/sbr_signals.py')
-    _check(tuple(ip.SBR_SUB_TFS) == tuple(S.ALL_TFS), 'TF підписок = усі TF рушія (дзеркало)')
-    subs = [('1', {'BTCUSDT': ['15m', '1h']}), ('2', {'ETHUSDT': ['45m', '1d']}),
-            ('3', {'SOLUSDT': ['4h']})]
-    m = ip.sbr_tfs_map(subs)
-    _check(m == {'15m': ['BTCUSDT'], '45m': ['ETHUSDT'], '1d': ['ETHUSDT']}, m)
-    old = ip.sbr_subs
-    ip.sbr_subs = lambda force=False: subs
-    try:
-        ex = ip.sbr_extra_symbols()
-    finally:
-        ip.sbr_subs = old
-    _check(ex == ['BTCUSDT', 'SOLUSDT'], ('1H/4H тягнемо лише там, де їх обрано', ex))
-    rc = ip.sbr_recipients(subs, 'ETHUSDT', [('45m', {'side': 'LONG'}), ('1h', {'side': 'LONG'})])
-    _check(list(rc) == ['2'] and [x[0] for x in rc['2']] == ['45m'], rc)
+    # 02.12 (ЗАМІЩУЄ 17.11): підписки 🔔 WATCHLIST — лише 1H / 4H
+    _check(tuple(ip.SBR_SUB_TFS) == ('1h', '4h'), 'TF підписок = 1H / 4H')
+    n = ip.sbr_norm({'BTCUSDT': ['15m', '1h'], 'ETHUSDT': ['45m', '1d'], 'SOLUSDT': ['4h']})
+    _check(n == {'BTCUSDT': ['1h'], 'SOLUSDT': ['4h']}, n)
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check('"15m", "30m", "45m", "1h", "4h", "1d"' in js and 'd.sbr_tfs' in js
-           and 'iw-bell-tfs' in js, 'меню 🔔 — усі TF, список із сервера')
+    _check('var SBR_TFS = ["1h", "4h"];' in js and 'var SBR_CHART_TFS = ["1h", "4h"];' in js
+           and 'value="chart"' not in js, 'меню 🔔 і графік — лише 1H/4H')
     _check("'sbr_tfs': list(SBR_SUB_TFS)" in open(os.path.join(_HERE, 'web', 'info_portal.py'),
                                                 encoding='utf-8').read(), 'сервер шле TF')
-    print('✓ особисті SBR: усі TF рушія')
+    print('✓ особисті SBR: лише 1H / 4H')
 
 
 def test_blocked_user_has_no_access_and_no_group():
@@ -1051,3 +1046,23 @@ if __name__ == '__main__':
     for fn in fns:
         fn()
     print(f'\nOK — {len(fns)} тестів')
+
+
+def test_vsv_marks_on_chart_0212():
+    """02.12: 🔷 фірмові мітки VSV на графіку — ті самі сигнали SBR із Score ≥ порогу,
+    картка без Score / Ризику, лого замість B/S."""
+    sigs = [{'side': 'LONG', 't': 1000 * 1000, 'score': 100.0, 'trigger': 1, 'sl': 0.9, 'risk': 'x'},
+            {'side': 'SHORT', 't': 2800 * 1000, 'score': 76.3, 'trigger': 2, 'sl': 2.1},
+            {'side': 'SHORT', 't': 4600 * 1000, 'score': 99.9999999, 'trigger': 3, 'sl': 3.2}]
+    m = ip.vsv_marks(sigs, '30m', 100.0)
+    _check([x['side'] for x in m] == ['LONG', 'SHORT'] and all(x['vsv'] for x in m), m)
+    _check(all('score' not in x and 'risk' not in x for x in m), 'без Score / Ризику')
+    _check(m[0]['ct'] == 1000 + 1800 and m[0]['tf'] == '30M', m[0])
+    js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
+    card = js[js.index('function vsvCard('):js.index('function anomCard(')]
+    _check('Score' not in card and 'Ризик' not in card and 'Trigger' in card and '"SL"' in card, 'картка VSV')
+    _check('sbrOf(c).concat(anomOf(c)).concat(vsvOf(c))' in js and 'VSV_LOGO' in js
+           and 's.kind === "vsv"' in js, 'мітки VSV малюються лого разом із SBR')
+    src = open(os.path.join(_HERE, 'web', 'info_portal.py'), encoding='utf-8').read()
+    _check("'vsv_sig': vsv_sig" in src and "if kind == 'vsv':" in src, 'бекенд віддає vsv_sig')
+    print('✓ мітки VSV на графіку')
