@@ -51,7 +51,8 @@
     var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
     if (!IW) return;
     
-    var time = IW.chart.timeScale().coordinateToTime(clickX);
+    var time = window.VSV_TIME ? window.VSV_TIME.at(IW, clickX) : null;
+    if (time == null) time = IW.chart.timeScale().coordinateToTime(clickX);
     if (time === null) {
       var oc = IW.coin && IW.coin.ohlc;
       if (!oc || !oc.length) return;
@@ -203,7 +204,7 @@
 
     posList.forEach(function(pos) {
       if (pos.symbol && IW.sel && pos.symbol !== IW.sel) { pos.dom.wrap.style.display = "none"; return; }
-      var x1 = ts.timeToCoordinate(pos.time);
+      var x1 = window.VSV_TIME ? window.VSV_TIME.x(IW, pos.time) : ts.timeToCoordinate(pos.time);
       if (x1 === null) {
         var range = ts.getVisibleLogicalRange();
         var first = IW.coin && IW.coin.ohlc && IW.coin.ohlc[0];
@@ -500,7 +501,7 @@
            а сам індекс зберігаємо — об’єкт лишається точно там, де його намалювали. */
         var x2p = function (x) {
           var l = ts.coordinateToLogical ? ts.coordinateToLogical(x) : null;
-          var t = ts.coordinateToTime(x);
+          var t = (l != null && window.VSV_TIME) ? window.VSV_TIME.at(IW, x) : ts.coordinateToTime(x);
           if (t == null && l != null && step > 0) t = Number(ohlc[last].time) + Math.round(l - last) * step;
           if (t == null && ohlc.length) t = Number(ohlc[last].time);
           return { t: t != null ? Number(t) : null, l: l };
@@ -682,6 +683,15 @@
     ["#site-search", "i-search", "Пошук монети", "", "Знайти у всесвіті бота"],
     ["#pp-amt", "i-eye", "Суми P&L", "", "Показати / сховати"]
   ];
+  function tipT(x) { try { return (window.VSV_I18N && VSV_I18N.translate) ? (VSV_I18N.translate(x) || x) : x; } catch (e) { return x; } }
+  function tipEsc(x) { return String(x).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  /* Стан кнопки, який код пише в title (напр. «Heikin Ashi — повернути…»), стає
+     поясненням фірмової підказки, а не ДРУГОЮ підказкою поверх неї. */
+  function hintOf(el, def) {
+    var d = el.getAttribute("data-tvtip-title");
+    if (!d) return def || "";
+    return tipEsc(tipT(d).replace(/\s*\([^()]{1,8}\)\s*$/, ""));
+  }
   function initTips() {
     var tip = null, tm = null;
     function hide() { clearTimeout(tm); tm = null; if (tip) { tip.remove(); tip = null; } }
@@ -698,7 +708,7 @@
           tip.innerHTML = (t[1] ? '<svg class="tv-tip-ic"><use href="#' + t[1] + '"/></svg>' : "") +
             '<span class="tv-tip-name">' + t[2] + "</span>" +
             (t[3] ? '<kbd class="tv-tip-kbd">' + t[3] + "</kbd>" : "") +
-            (t[4] ? '<span class="tv-tip-hint">' + t[4] + "</span>" : "");
+            (hintOf(el, t[4]) ? '<span class="tv-tip-hint">' + hintOf(el, t[4]) + "</span>" : "");
           document.body.appendChild(tip);
           var r = el.getBoundingClientRect(), tw = tip.offsetWidth;
           if (el.closest(".drawing-rail")) {
@@ -726,7 +736,25 @@
      пояснення. */
   function initGlobalTips() {
     var tip = null, tm = null, cur = null;
+    var ups = [];
+    function restoreUps() {
+      ups.forEach(function (u) {
+        if (u.hasAttribute("data-vtip-up")) {
+          if (!u.hasAttribute("title")) u.setAttribute("title", u.getAttribute("data-vtip-up"));
+          u.removeAttribute("data-vtip-up");
+        }
+      });
+      ups = [];
+    }
+    /* Зовнішні елементи з title: коли ми забрали title внутрішнього, браузер
+       показав би підказку ЗОВНІШНЬОГО — другу, поверх нашої. Ховаємо й їх. */
+    function stripUps(t) {
+      for (var u = t.parentElement; u && u !== document.body; u = u.parentElement) {
+        if (u.hasAttribute("title")) { u.setAttribute("data-vtip-up", u.getAttribute("title")); u.removeAttribute("title"); ups.push(u); }
+      }
+    }
     function restore() {
+      restoreUps();
       if (cur && cur.hasAttribute("data-vtip")) {
         if (!cur.hasAttribute("title")) cur.setAttribute("title", cur.getAttribute("data-vtip"));
         cur.removeAttribute("data-vtip");
@@ -758,8 +786,9 @@
     }
     var lastX = -1, lastY = -1;
     function pick(node) {
-      var t = node && node.closest ? node.closest("[title],[data-vtip]") : null;
-      if (t && (t.hasAttribute("data-tvtip") || t.closest(".tv-tip") || t.tagName === "IFRAME")) t = null;
+      if (!node || !node.closest) return null;
+      var t = node.closest("[title],[data-vtip],[data-tvtip]");
+      if (t && (t.closest(".tv-tip") || t.tagName === "IFRAME")) t = null;
       return t;
     }
     function check(node) {
@@ -767,12 +796,14 @@
       if (t === cur) return;
       hide();
       if (!t) return;
+      if (t.hasAttribute("data-tvtip")) { cur = t; stripUps(t); return; }   /* фірмова: своя підказка, зовнішні title — геть */
       var text = t.getAttribute("title");
       if (!text || !text.trim()) return;
       cur = t;
       t.setAttribute("data-vtip", text);
       t.removeAttribute("title");
-      tm = setTimeout(function () { if (cur === t && t.isConnected) show(t, text); }, 380);
+      stripUps(t);
+      tm = setTimeout(function () { if (cur === t && t.isConnected) show(t, tipT(t.getAttribute("data-vtip") || text)); }, 380);
     }
     /* pointermove — бо таблиці перемальовуються під нерухомим курсором: новий
        елемент із title без руху не дає pointerover, і браузер показав би свою
@@ -807,6 +838,24 @@
     ["pointerdown", "wheel", "keydown"].forEach(function (ev) { document.addEventListener(ev, hide, true); });
     window.addEventListener("scroll", hide, true);
     window.addEventListener("blur", hide);
+    /* Код оновлює title на ходу (стан кнопки, ціна, точність…). Якщо це фірмова
+       кнопка або елемент під курсором — браузер інакше показав би ДРУГУ, сіру
+       підказку поверх нашої. Забираємо title одразу. */
+    try {
+      new MutationObserver(function (recs) {
+        recs.forEach(function (r) {
+          var el = r.target;
+          if (!el || !el.hasAttribute || !el.hasAttribute("title")) return;
+          var v = el.getAttribute("title");
+          if (el.hasAttribute("data-tvtip")) { el.setAttribute("data-tvtip-title", v); el.removeAttribute("title"); return; }
+          if (ups.indexOf(el) >= 0) { el.setAttribute("data-vtip-up", v); el.removeAttribute("title"); return; }
+          if (el === cur) {
+            el.setAttribute("data-vtip", v); el.removeAttribute("title");
+            if (tip) { tip.remove(); tip = null; show(el, tipT(v)); }
+          }
+        });
+      }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["title"] });
+    } catch (e) {}
     window.VSV_TIP_HIDE = hide;
   }
 

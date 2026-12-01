@@ -3754,6 +3754,85 @@
       return d;
     }).catch(function () { return null; });
   }
+  /* 01.12: МАЛЮНКИ ПРИВʼЯЗАНІ ДО ЧАСУ, а не до номера свічки. Логічний індекс
+     на іншому TF / після догрузки історії вказує на ІНШУ свічку, тож точка
+     «з'їжджала». Як у TradingView: точка = (час, ціна); центр свічки i =
+     її час відкриття t_i, між свічками — лінійно: час t ↔ логічний
+     i + (t − t_i)/крок (за межами даних — продовження з кроком крайньої
+     свічки). Тож на будь-якому TF і масштабі точка стоїть рівно в тому
+     моменті й на тій ціні, куди її поставили, а при звуженні / розширенні
+     графіка обʼєкт звужується / розширюється разом із ним. */
+  var VSV_TIME = (function () {
+    var cache = { key: "", times: [] };
+    function times(iw) {
+      var o = (iw && iw.coin && iw.coin.ohlc) || [], n = o.length;
+      var key = n ? n + "|" + o[0].time + "|" + o[n - 1].time : "";
+      if (key !== cache.key) { cache.key = key; cache.times = o.map(function (b) { return Number(b.time); }); }
+      return cache.times;
+    }
+    function stepAt(tt, i) {
+      var n = tt.length;
+      if (n < 2) return 60;
+      if (i <= 0) return Math.max(1, tt[1] - tt[0]);
+      if (i >= n - 1) return Math.max(1, tt[n - 1] - tt[n - 2]);
+      return Math.max(1, tt[i + 1] - tt[i]);
+    }
+    function t2l(iw, t) {
+      var tt = times(iw), n = tt.length;
+      t = Number(t);
+      if (!n || !isFinite(t)) return null;
+      if (t < tt[0]) return (t - tt[0]) / stepAt(tt, 0);
+      if (t >= tt[n - 1]) return n - 1 + (t - tt[n - 1]) / stepAt(tt, n - 1);
+      var lo = 0, hi = n - 1;
+      while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (tt[mid] <= t) lo = mid; else hi = mid; }
+      return lo + (t - tt[lo]) / (tt[lo + 1] - tt[lo]);
+    }
+    function l2t(iw, l) {
+      var tt = times(iw), n = tt.length;
+      l = Number(l);
+      if (!n || !isFinite(l)) return null;
+      var k = l, i = Math.floor(k);
+      if (i < 0) return tt[0] + k * stepAt(tt, 0);
+      if (i >= n - 1) return tt[n - 1] + (k - (n - 1)) * stepAt(tt, n - 1);
+      return tt[i] + (k - i) * (tt[i + 1] - tt[i]);
+    }
+    /* Бібліотека рахує лише ЦІЛІ логічні індекси (дробовий → 0, а клік
+       округлює до свічки), тож дробову частину інтерполюємо самі — інакше
+       точка «прилипала» б до центру свічки, а не стояла там, де поставили. */
+    function l2x(iw, l) {
+      var ts = iw.chart.timeScale();
+      if (!ts.logicalToCoordinate) return null;
+      var i = Math.floor(l), f = l - i, a = ts.logicalToCoordinate(i);
+      if (a == null) return null;
+      if (!f) return a;
+      var b = ts.logicalToCoordinate(i + 1);
+      return b == null ? a : a + f * (b - a);
+    }
+    function x2l(iw, px) {
+      var ts = iw.chart.timeScale();
+      if (!ts.coordinateToLogical) return null;
+      var l0 = ts.coordinateToLogical(px);
+      if (l0 == null) return null;
+      var a = ts.logicalToCoordinate(l0), b = ts.logicalToCoordinate(l0 + 1);
+      if (a == null || b == null || b === a) return l0;
+      return l0 + (px - a) / (b - a);
+    }
+    function x(iw, t) {
+      if (!iw || !iw.chart) return null;
+      var l = t2l(iw, t);
+      if (l == null) return null;
+      var v = l2x(iw, l);
+      return v != null ? v : iw.chart.timeScale().timeToCoordinate(t);
+    }
+    function at(iw, px) {
+      if (!iw || !iw.chart) return null;
+      var l = x2l(iw, px);
+      return l == null ? null : l2t(iw, l);
+    }
+    return { t2l: t2l, l2t: l2t, x: x, at: at, x2l: x2l, l2x: l2x };
+  })();
+  window.VSV_TIME = VSV_TIME;
+
   window.VSV_HOOK = { get IW() { return IW; }, applyCandles: applyCandlePalette, volume: volToggle,
     curSym: function () { return curSym(); }, fmtTime: locFull, drawLoad: drawLoad, drawSave: drawSave };
 })();

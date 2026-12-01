@@ -57,6 +57,8 @@
   function point(iw,e){
     var r=T.svg.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,ts=iw.chart.timeScale();
     var t=ts.coordinateToTime(x),p=iw.series.coordinateToPrice(y),l=ts.coordinateToLogical?ts.coordinateToLogical(x):null;
+    /* 01.12: точка = ЧАС (не номер свічки) — однаково стоїть на будь-якому TF. */
+    if(l!=null&&window.VSV_TIME){var lf=window.VSV_TIME.x2l(iw,x);if(lf!=null)l=lf;var tc=window.VSV_TIME.l2t(iw,l);if(tc!=null)return{x:x,y:y,t:tc,p:p,l:l}}
     /* Права область за останнім баром: час обчислюємо через логічний індекс,
        щоб об’єкти можна було малювати де завгодно, без «прилипання». */
     var ohlc=iw.coin&&iw.coin.ohlc;
@@ -77,27 +79,36 @@
     if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
     render();
   }
+  /* 01.12: x точки — ЗА ЧАСОМ (VSV_TIME), а не за номером свічки: на іншому TF
+     чи після догрузки історії номер вказує на іншу свічку. Номер (l) — лише
+     запас для записів без часу. */
+  function xAt(iw,tm,lg){
+    if(tm!=null&&window.VSV_TIME){var v=window.VSV_TIME.x(iw,tm);if(v!=null)return v}
+    var ts=iw.chart.timeScale();
+    if(lg!=null&&ts.logicalToCoordinate)return ts.logicalToCoordinate(lg);
+    return tm!=null?ts.timeToCoordinate(tm):null;
+  }
   function handle(x,y,n){return '<circle class="draw-handle" data-handle="'+n+'" cx="'+x+'" cy="'+y+'" r="4"/>'}
   function drawingHTML(d,iw,draft){
     if(!d||d.symbol!==curSym(iw))return"";
     var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(draft?" draft":"")+(T.selected===d.id?" selected":"")+(d.color?" colored":""),out="",st=d.color&&/^#[0-9a-fA-F]{6}$/.test(d.color)?' style="--dc:'+d.color+'"':"";
     if(d.type==="pencil"){
       if(!d.points||d.points.length<2)return"";
-      var path=d.points.map(function(p,i){var x=ts.logicalToCoordinate?ts.logicalToCoordinate(p.l):ts.timeToCoordinate(p.t),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
+      var path=d.points.map(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
       if(!path)return"";
       var pcap="";if(d.label){var m0=/^M([\d.-]+) ([\d.-]+)/.exec(path);if(m0)pcap='<text class="draw-cap" x="'+m0[1]+'" y="'+Math.max(12,Number(m0[2])-10)+'">'+esc(d.label)+'</text>'}
       return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/>'+pcap+'</g>';
     }
     if(d.t1==null||d.p1==null)return"";
     if(d.type==="text"){
-      var tx0=ts.logicalToCoordinate&&d.l1!=null?ts.logicalToCoordinate(d.l1):ts.timeToCoordinate(d.t1),ty0=sr.priceToCoordinate(d.p1);
+      var tx0=xAt(iw,d.t1,d.l1),ty0=sr.priceToCoordinate(d.p1);
       if(tx0==null||ty0==null||!d.text)return"";
       var tw0=Math.max(24,Math.round(String(d.text).length*7.2)+10);
       return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><rect class="draw-rect-hit" x="'+(tx0-4)+'" y="'+(ty0-15)+'" width="'+tw0+'" height="21"/><text class="draw-text" x="'+tx0+'" y="'+ty0+'">'+esc(d.text)+'</text>'+handle(tx0-4,ty0-5,0)+'</g>';
     }
     /* Спочатку логічні координати (працюють і вільній правій області),
        часові — як запасний варіант для старих збережених об’єктів. */
-    var xOf=function(tm,lg){return lg!=null&&ts.logicalToCoordinate?ts.logicalToCoordinate(lg):ts.timeToCoordinate(tm)};
+    var xOf=function(tm,lg){return xAt(iw,tm,lg)};
     var x1=d.type==="hline"?0:xOf(d.t1,d.l1),x2=d.type==="hline"?T.svg.clientWidth:xOf(d.t2,d.l2),y1=sr.priceToCoordinate(d.p1),y2=sr.priceToCoordinate(d.p2);
     if(y1==null)return"";
     if(d.type==="trend"){
@@ -266,7 +277,7 @@
     var ed=T.edit,d=T.drawings.find(function(x){return x.id===ed.id});if(!d)return;
     var p=point(iw,e),s=ed.start,dt=p.t!=null&&s.t!=null?p.t-s.t:0,dp=p.p-s.p,dl=p.l!=null&&s.l!=null?p.l-s.l:0;
     if(d.type==="pencil"){
-      d.points=ed.original.points.map(function(q){return{l:q.l+dl,t:q.t,p:q.p+dp}});render();return;
+      d.points=ed.original.points.map(function(q){return{l:q.l!=null?q.l+dl:q.l,t:q.t!=null?q.t+dt:q.t,p:q.p+dp}});render();return;
     }
     var ol1=ed.original.l1,ol2=ed.original.l2;
     if(d.type==="text"){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;d.t2=d.t1;d.p2=d.p1;d.l2=d.l1;render();return}

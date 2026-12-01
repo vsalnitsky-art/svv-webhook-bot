@@ -13,7 +13,7 @@ def test_global_tips_use_tv_tip_style():
     i = js.index('function initGlobalTips')
     seg = js[i:i + 4000]
     assert '"tv-tip tv-tip--text"' in seg
-    assert 'closest("[title],[data-vtip]")' in seg               # будь-який title
+    assert 'closest("[title],[data-vtip],[data-tvtip]")' in seg and 'stripUps(t)' in seg   # будь-який title, зовнішні не дублюють
     assert 'removeAttribute("title")' in seg and 'setAttribute("title"' in seg   # повертається
     assert 'data-i18n-ignore' in seg                              # рядки не склеюються
     assert 'textContent' in seg and 'innerHTML' not in seg        # текст без розмітки
@@ -38,7 +38,7 @@ def test_no_flicker_on_rerender_and_no_row_tip():
     assert '"pointermove", onMove' in seg and 'elementFromPoint' in seg and 'isConnected' in seg
     app = _rd('infosite/js/app.js')
     assert 'Подвійний клік — відкрити на графіку на весь екран' not in app    # підказку рядка прибрано
-    assert 'chart-pro.js?v=216' in _rd('infosite/index.html')
+    assert 'chart-pro.js?v=217' in _rd('infosite/index.html')
 
 
 if __name__ == '__main__':
