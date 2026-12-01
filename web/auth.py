@@ -688,9 +688,9 @@ def info_anom_subscribers():
 
 
 def info_vsv_setup_subscribers():
-    """🛰 Особисто «СЕТАП» у VSV SIGNALS (вимога 02.12): [chat_id…] — АКТИВНІ
-    користувачі з привʼязаним Telegram, правом 🛡 `sec_signals` і увімкненим
-    тумблером `prefs['info']['vsv_setup']`."""
+    """🛰 Особисто «СЕТАП» у VSV SIGNALS (вимога 02.12): [(chat_id, [SYM…])] —
+    АКТИВНІ користувачі з привʼязаним Telegram, правом 🛡 `sec_signals` і
+    монетами, обраними 🔔 у рядках таблиці (`prefs['info']['vsv_setup']`)."""
     s = get_session()
     try:
         out = []
@@ -703,8 +703,9 @@ def info_vsv_setup_subscribers():
                 prefs = {}
             if not _up().effective(u.is_admin, prefs.get('perms')).get('sec_signals'):
                 continue
-            if (prefs.get('info') or {}).get('vsv_setup'):
-                out.append(str(u.telegram_chat_id))
+            syms = (prefs.get('info') or {}).get('vsv_setup')
+            if isinstance(syms, list) and syms:
+                out.append((str(u.telegram_chat_id), [str(x) for x in syms]))
         return out
     except Exception:
         return []

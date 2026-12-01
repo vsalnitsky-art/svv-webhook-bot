@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=285">
+  <link rel="stylesheet" href="css/style.css?v=286">
 </head>
 <body class="perm-no-sec_paper">
   <svg class="svg-sprite" aria-hidden="true">
@@ -36,6 +36,7 @@
       <symbol id="i-trend" viewBox="0 0 24 24"><circle cx="5" cy="19" r="2"/><circle cx="19" cy="5" r="2"/><path d="m7 17 10-10"/></symbol>
       <symbol id="i-hline" viewBox="0 0 24 24"><path d="M3 12h18M8 8l4 4 4-4"/></symbol>
       <symbol id="i-rect" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="1"/></symbol>
+      <symbol id="i-arc" viewBox="0 0 24 24"><path d="M3.5 18.5C6 8 18 8 20.5 18.5"/><circle cx="3.5" cy="18.5" r="1.4"/><circle cx="20.5" cy="18.5" r="1.4"/><circle cx="12" cy="10.6" r="1.4"/></symbol>
       <symbol id="i-fib" viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h16M4 20h16M7 3v18"/></symbol>
       <symbol id="i-pencil" viewBox="0 0 24 24"><path d="m4 20 4.5-1 11-11a2.1 2.1 0 0 0-3-3l-11 11L4 20Z"/><path d="m14.5 6 3 3M5.5 15l3 3"/></symbol>
       <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16M9 20h6"/></symbol>
@@ -187,6 +188,7 @@
             <button type="button" class="draw-btn" data-draw="trend" title="Трендова лінія" aria-label="Трендова лінія"><svg><use href="#i-trend"/></svg></button>
             <button type="button" class="draw-btn" data-draw="hline" title="Горизонтальна лінія" aria-label="Горизонтальна лінія"><svg><use href="#i-hline"/></svg></button>
             <button type="button" class="draw-btn" data-draw="rect" title="Прямокутник" aria-label="Прямокутник"><svg><use href="#i-rect"/></svg></button>
+            <button type="button" class="draw-btn" data-draw="arc" title="Дуга (як у TradingView): початок → кінець → вигин" aria-label="Дуга"><svg><use href="#i-arc"/></svg></button>
             <button type="button" class="draw-btn" data-draw="fib" title="Корекція Фібоначчі" aria-label="Корекція Фібоначчі"><svg><use href="#i-fib"/></svg></button>
             <button type="button" class="draw-btn" data-draw="pencil" title="Олівець — вільне малювання" aria-label="Олівець"><svg><use href="#i-pencil"/></svg></button>
             <button type="button" class="draw-btn" data-draw="text" title="Текст на графіку (подвійний клік по об’єкту — підпис / редагування)" aria-label="Текст"><svg><use href="#i-text"/></svg></button>
@@ -206,7 +208,7 @@
         <span class="rec-badge">VSV SIGNALS</span>
         <button type="button" class="rec-info-btn" id="rec-info-btn" aria-expanded="false" aria-controls="rec-info" title="Що показує VSV SIGNALS">ⓘ Що це?</button>
         <div class="pp-period" id="rec-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="charged"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h5m-2-2 2 2-2 2M21 12h-5m2-2-2 2 2 2M10 5v14M14 5v14"/></svg><span>Стиснення (0)</span></button><button type="button" data-d="impulse"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 3 8-9"/><path d="M15 5h6v6"/></svg><span>Імпульс (0)</span></button><button type="button" data-d="ai">VSV·AI (0)</button></div>
-        <label class="rec-grade-filter" title="Фільтр класу VSV Score"><span>VSV Score</span><select id="rec-grade" aria-label="Ранг VSV Score"><option value="A">A — найкращі</option><option value="B">B — сильні</option><option value="C">C — помірні</option><option value="all" selected>Усі класи</option></select></label><label class="rec-setup-tg" id="rec-setup-tg" style="display:none" title="Особисто вам у Telegram: щойно в таблиці зʼявляється «СЕТАП» — один сигнал на напрямок (монета, бік, ціна, сценарій, план)."><input type="checkbox" id="rec-setup-tg-on"><span>СЕТАП → Telegram</span><small id="rec-setup-tg-w"></small></label>
+        <label class="rec-grade-filter" title="Фільтр класу VSV Score"><span>VSV Score</span><select id="rec-grade" aria-label="Ранг VSV Score"><option value="A">A — найкращі</option><option value="B">B — сильні</option><option value="C">C — помірні</option><option value="all" selected>Усі класи</option></select></label>
         <span class="pp-note muted" id="rec-note"></span>
       </div>
       <div class="rec-info" id="rec-info" hidden>
@@ -280,17 +282,17 @@
     (function(){var k="vsv-info-theme",s=null;try{s=localStorage.getItem(k)}catch(e){}document.documentElement.setAttribute("data-theme",s||"dark");document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#theme-btn"))return;var c=document.documentElement.getAttribute("data-theme")||"dark",n=c==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(x){}})})();
   </script>
   <script src="js/vendor/lightweight-charts.js"></script>
-  <script src="js/demo.js?v=13"></script>
+  <script src="js/demo.js?v=14"></script>
   <script src="js/config.js?v=77"></script>
   <script src="js/version-sync.js?v=2"></script>
   <script src="js/i18n-dictionaries.js?v=275"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=283"></script>
+  <script src="js/i18n-ui.js?v=284"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=284"></script>
+  <script src="js/app.js?v=285"></script>
   <script src="js/chart-pro.js?v=214"></script>
-  <script src="js/chart-tools.js?v=266"></script>
+  <script src="js/chart-tools.js?v=267"></script>
   <script src="js/ui.js?v=202"></script>
 </body>
 </html>

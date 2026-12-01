@@ -720,7 +720,7 @@
   }
 
   var REC_MS = 10000, PROFILE_MS = 15000, ACCOUNT_MS = 30000, UNIVERSE_MS = 60000;
-  var CHART_TFS = ["15m", "30m", "1h", "4h", "1d"];
+  var CHART_TFS = ["5m", "15m", "30m", "1h", "4h", "1d"];
   var OB_TFS = ["15m", "30m", "1h", "4h"];
   var VOB_TFS = ["5m", "15m", "30m", "1h", "4h"];
   // 📈 HH/HL/LH/LL — свінг-структура на графіку (15.11), свій TF, деф. вимкнено
@@ -735,7 +735,7 @@
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
   /* 🔔 SBR на графіку — лише 1H / 4H (вимога 02.12, ЗАМІЩУЄ «усі TF» 16.11);
      сигнали обраного TF стоять на свічці графіка будь-якого TF. */
-  var SBR_CHART_TFS = ["1h", "4h"];
+  var SBR_CHART_TFS = ["15m", "1h", "4h"];   // 02.12: 15m — лише сигнали Score = 100%
   /* 🔷 Фірмова мітка VSV (02.12): лого на графіку замість літери B/S. */
   var VSV_LOGO = (typeof Image !== "undefined") ? new Image() : null;
   if (VSV_LOGO) { VSV_LOGO.onload = function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} }; VSV_LOGO.src = "img/logo.png"; }
@@ -748,8 +748,8 @@
   function sbrCtl() {
     var on = !!IW.show_sbr;
     return '<span class="iw-sel s-sbr"><button type="button" data-layer="show_sbr" class="ly-sbr ' + (on ? "on" : "") + '" title="SBR — Session Band Reversal: розворот від межі волатильної смуги">SBR</button>' +
-      '<select id="iw-sbr-tf" title="TF сигналів SBR: 1H або 4H (позначка стоїть на свічці графіка, де сигнал спрацював)" aria-label="Таймфрейм SBR"' + (on ? "" : " disabled") + ">" +
-      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === sbrEff() ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("") + "</select></span>";
+      '<select id="iw-sbr-tf" title="TF сигналів SBR: 15M (лише Score 100%), 1H або 4H (позначка стоїть на свічці графіка, де сигнал спрацював)" aria-label="Таймфрейм SBR"' + (on ? "" : " disabled") + ">" +
+      SBR_CHART_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === sbrEff() ? " selected" : "") + ">" + tfLbl(tf) + (tf === "15m" ? " · 100%" : "") + "</option>"; }).join("") + "</select></span>";
   }
 
   function tfLbl(tf) {
@@ -1091,20 +1091,26 @@
     if (changed) { IW.sig = ""; IW.coin = null; loadCoin(true); }
   }
 
-  // 🛰 02.12: «СЕТАП» у VSV SIGNALS → особисто в Telegram (свій тумблер у кожного)
+  // 🛰 02.12: «СЕТАП» у VSV SIGNALS → особисто в Telegram — 🔔 у рядку КОНКРЕТНОЇ монети
   function recSetupTgPaint(d) {
-    var box = $("#rec-setup-tg"), cb = $("#rec-setup-tg-on"), w = $("#rec-setup-tg-w");
-    if (!box || !cb) return;
-    box.style.display = "";
-    if (typeof d.vsv_setup === "boolean") cb.checked = d.vsv_setup;
-    box.classList.toggle("on", !!cb.checked);
-    if (w) w.textContent = (cb.checked && IW.tg_linked === false) ? "⚠ Telegram не прив’язано" : "";
+    if (!Array.isArray(d.vsv_setup)) return;
+    IW.vsvSetup = d.vsv_setup.slice();
+    if (typeof REC !== "undefined" && REC && REC.rows) recRender();
   }
-  document.addEventListener("change", function (e) {
-    if (!e.target || e.target.id !== "rec-setup-tg-on") return;
-    var on = !!e.target.checked;
-    saveMine({ vsv_setup: on });
-  });
+  function recSetBtn(r) {
+    if (!Array.isArray(IW.vsvSetup)) return "";          // без входу — кнопки немає
+    var S = String(r.symbol || "").toUpperCase(), on = IW.vsvSetup.indexOf(S) >= 0;
+    var tip = on ? "СЕТАП → Telegram увімкнено для цієї монети · клік — вимкнути"
+                 : "Клік — надсилати вам у Telegram появу «СЕТАП» по цій монеті (один сигнал на напрямок)";
+    return '<button type="button" class="rec-set-btn' + (on ? " on" : "") + '" data-vsvset="' + esc(S) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(recT(tip) + (on && IW.tg_linked === false ? "\n⚠ Telegram не прив’язано" : "")) + '">' + (on ? "🔔" : "🔕") + "</button>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target && e.target.closest ? e.target.closest("#rec-tbl [data-vsvset]") : null;
+    if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    var S = b.getAttribute("data-vsvset"), on = (IW.vsvSetup || []).indexOf(S) < 0;
+    saveMine({ vsv_setup: { symbol: S, on: on } });
+  }, true);
 
   var mineBusy = false, mineVersion = 0;
   function saveMine(body) {
@@ -1841,7 +1847,7 @@
   document.addEventListener("dblclick", function (e) {
     var tr = e.target && e.target.closest ? e.target.closest("#rec-tbl tr.rec-row[data-sym]") : null;
     if (tr && e.target.closest("[data-wladd]")) return;
-    if (!tr || e.target.closest(".rec-an-btn")) return;
+    if (!tr || e.target.closest(".rec-an-btn") || e.target.closest(".rec-set-btn")) return;
     try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
     recOpenOnChart(tr.getAttribute("data-sym"));
   });
@@ -3305,7 +3311,7 @@
     var icon = '<span class="rec-coin' + (inWl ? " in-wl" : "") + '" data-wladd="' + esc(r.symbol) + '" role="button" tabindex="0" title="' + esc(inWl ? "Уже у вашому WATCHLIST" : "Клік — додати до вашого WATCHLIST") + '">' + coinIcon(r.symbol) + '<span class="rec-ex" title="' + exTitle + '">' + (SPB_ICON[ex] || "") + "</span></span>";
     var nb = r.bybit === false ? ' <span class="rec-nb" title="' + esc(recT("Інструмент не торгується на Bybit")) + '">⚠</span>' : "";
     var aiCell = '<span class="rec-ai-slot">' + (r.ai_ready ? '<span class="rec-ai on" title="' + esc(recT("VSV·AI бачить сформований сетап") + (r.ai_scenario ? " · " + recT(r.ai_scenario) : "")) + '">' + AI_BRAND + "<b>" + recT("СЕТАП") + "</b></span>" : "") + "</span>";
-    return '<tr class="rec-row' + (r.impulse ? " imp" : "") + (r.ai_ready ? " ai-pick" : "") + '" data-sym="' + esc(r.symbol) + '" title="' + esc(recT("Подвійний клік — відкрити на графіку на весь екран")) + '"><td class="sym"><span class="rec-symw">' + icon + '<span class="rec-sym">' + tvSym(r.symbol) + nb + "</span>" + aiCell + recAnBtn(r) + "</span></td><td>" + recDirCell(r) + "</td>" +
+    return '<tr class="rec-row' + (r.impulse ? " imp" : "") + (r.ai_ready ? " ai-pick" : "") + '" data-sym="' + esc(r.symbol) + '" title="' + esc(recT("Подвійний клік — відкрити на графіку на весь екран")) + '"><td class="sym"><span class="rec-symw">' + icon + '<span class="rec-sym">' + tvSym(r.symbol) + nb + "</span>" + aiCell + recSetBtn(r) + recAnBtn(r) + "</span></td><td>" + recDirCell(r) + "</td>" +
       '<td class="r">' + recScoreCell(r) + '</td><td class="r">' + recChargeCell(r) + '</td><td class="r">' + recSqCell(r) + '</td><td class="r">' + recVolatCell(r) +
       '</td><td class="r">' + recVolCell(r) + '</td><td class="r">' + recAmpCell(r) + "</td><td>" + recPhaseCell(r) + "</td></tr>";
   }

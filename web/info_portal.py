@@ -35,7 +35,7 @@ from html import escape as _html_escape
 IWL_MAX = 20                 # стеля особистого списку (вимога 08.11)
 IWL_DEFAULT = ('BTCUSDT', 'ETHUSDT')
 # 1m/5m прибрано з графіка, 1m — з VOB (вимога 08.11: надто шумно і важко).
-CHART_TFS = ('15m', '30m', '1h', '4h', '1d')
+CHART_TFS = ('5m', '15m', '30m', '1h', '4h', '1d')   # 02.12: + 5m
 OB_TFS = ('15m', '30m', '1h', '4h')
 VOB_TFS = ('5m', '15m', '30m', '1h', '4h')
 # 📈 HH / HL / LH / LL — свінг-структура на графіку кабінету (вимога 15.11):
@@ -567,11 +567,13 @@ SBR_TFS = ('1h', '4h')       # SBR — TF рушія бота («останні�
 # свічку графіка будь-якого TF (snapSec), інший TF рахує фоновий потік.
 SBR_SUB_TFS = SBR_TFS
 SBR_CHART = '1h'             # дефолт вибору SBR на графіку
-SBR_CHART_TFS = SBR_TFS
+SBR_CHART_TFS = ('15m',) + SBR_TFS
+# 🔔 02.12 (друга правка): 15m повернуто ЛИШЕ для графіка і ЛИШЕ сигнали Score = 100%.
+SBR_MIN_SCORE = {'15m': 100.0}
 
 
 def sbr_tf_norm(v):
-    """ЧИСТА: TF сигналів SBR на графіку → '1h' або '4h' (старі 'chart'/інші → 1h)."""
+    """ЧИСТА: TF сигналів SBR на графіку → '15m' / '1h' / '4h' (старі 'chart'/інші → 1h)."""
     t = str(v or '').lower()
     return t if t in SBR_CHART_TFS else SBR_CHART
 
@@ -621,7 +623,11 @@ def sbr_of(klines, tf, now=None):
     b = bar_sec(tf)
     cb = closed_bars(klines or [], b, now)
     out = []
-    for x in compute_signals(cb, b)[-SBR_SHOW:]:
+    ms = SBR_MIN_SCORE.get(str(tf).lower())
+    sigs = compute_signals(cb, b)
+    if ms is not None:                    # 15m — лише «чіткі» сигнали Score = 100%
+        sigs = [x for x in sigs if float(x.get('score') or 0) >= ms - 1e-6]
+    for x in sigs[-SBR_SHOW:]:
         out.append({'side': x['side'], 't': to_sec(x['t']), 'ct': sig_close_sec(x, b), 'n': x.get('n'),
                     'trigger': x.get('trigger'), 'score': x.get('score'),
                     'risk': x.get('risk'), 'sl': x.get('sl'),
@@ -1490,11 +1496,23 @@ def user_info(prefs, uni, dfl=None):
             'anom': anom_norm(info.get('anom'), wl),
             # ⚠ вигляд повідомлення: коротке (деф.) | повне (вимога 24.11)
             'anom_fmt': anom_fmt_norm(info.get('anom_fmt')),
-            # 🛰 особисто: поява «СЕТАП» у VSV SIGNALS → Telegram (02.12, деф. вимк.)
-            'vsv_setup': bool(info.get('vsv_setup', False))}
+            # 🛰 особисто: поява «СЕТАП» у VSV SIGNALS → Telegram — ПО МОНЕТАХ (02.12)
+            'vsv_setup': vsv_setup_norm(info.get('vsv_setup'))}
 
 
 ANOM_FMTS = ('short', 'full')
+VSV_SETUP_MAX = 60           # 🛰 стеля монет із «СЕТАП → Telegram» у користувача
+
+
+def vsv_setup_norm(v):
+    """ЧИСТА: монети, по яких користувач чекає «СЕТАП» у Telegram (без дублів,
+    валідні назви, ≤ VSV_SETUP_MAX). Не список (старе булеве) → порожньо."""
+    out = []
+    for x in (v if isinstance(v, (list, tuple)) else []):
+        S = norm_symbol(x)
+        if valid_symbol(S) and S not in out:
+            out.append(S)
+    return out[-VSV_SETUP_MAX:]
 
 
 def anom_fmt_norm(v):
@@ -1566,8 +1584,12 @@ def apply_change(cur, body, uni):
     out['anom'] = anom_norm(anom, wl)
     if 'anom_fmt' in body:
         out['anom_fmt'] = anom_fmt_norm(body.get('anom_fmt'))
-    if 'vsv_setup' in body:
-        out['vsv_setup'] = bool(body.get('vsv_setup'))
+    vs = vsv_setup_norm(cur.get('vsv_setup'))
+    if isinstance(body.get('vsv_setup'), dict):  # {symbol, on}
+        S = norm_symbol(body['vsv_setup'].get('symbol'))
+        if valid_symbol(S):
+            vs = [x for x in vs if x != S] + ([S] if body['vsv_setup'].get('on') else [])
+    out['vsv_setup'] = vsv_setup_norm(vs)
     out['wl'], out['sel'] = wl, sel
     return out, err
 
@@ -3063,8 +3085,8 @@ def vsv_tg_tick(now=None, send=None):
 
 
 # ─── 🛰 «СЕТАП» У VSV SIGNALS → ОСОБИСТО В TELEGRAM (вимога 02.12) ────────
-# Тумблер біля таблиці VSV SIGNALS — свій у КОЖНОГО користувача
-# (`prefs['info']['vsv_setup']`, деф. вимк.), повідомлення — особисто з
+# 🔔 у РЯДКУ монети таблиці VSV SIGNALS — свій у КОЖНОГО користувача і для
+# КОЖНОЇ монети (`prefs['info']['vsv_setup']` = [SYM]), повідомлення — особисто з
 # головного бота (не в групу). Подія = монета таблиці отримала «СЕТАП»
 # (`ai_ready` — ТОЙ САМИЙ готовий сценарій VSV·AI, що й позначка в таблиці).
 # Один сигнал на напрямок: той самий бік не повторюється, доки сетап тримається,
@@ -3076,7 +3098,7 @@ _vsubs = {'at': 0.0, 'data': []}
 
 
 def vsv_setup_subs(force=False):
-    """[chat_id…] — активні користувачі з увімкненим тумблером (кеш 30с)."""
+    """[(chat_id, [SYM…])] — активні користувачі та їхні монети (кеш 30с)."""
     now = time.time()
     with _subs_lock:
         if not force and now - _vsubs['at'] < SUBS_TTL:
@@ -3094,6 +3116,12 @@ def vsv_setup_subs(force=False):
 def vsv_setup_subs_invalidate():
     with _subs_lock:
         _vsubs['at'] = 0.0
+
+
+def vsv_setup_recipients(subs, symbol):
+    """ЧИСТА: [chat_id…] — хто чекає «СЕТАП» саме по цій монеті."""
+    S = norm_symbol(symbol)
+    return [str(c) for c, syms in (subs or []) if S in vsv_setup_norm(syms)]
 
 
 def vsv_setup_new(rows, amap, st, now, cooldown=VSV_SETUP_COOLDOWN):
@@ -3199,13 +3227,16 @@ def vsv_setup_tick(now=None, send=None):
             pass
     if not new:
         return []
-    chats = vsv_setup_subs()
-    if not chats:
+    subs = vsv_setup_subs()
+    if not subs:
         return []
     if send is None:
         from web.tg_bot import tg_send as send
     done = []
     for r, side, a in new:
+        chats = vsv_setup_recipients(subs, r.get('symbol'))
+        if not chats:
+            continue
         txt = vsv_setup_text(r, side, a)
         ok = 0
         for c in chats:

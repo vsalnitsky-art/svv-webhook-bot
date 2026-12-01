@@ -9,7 +9,7 @@
   var nativeFetch=window.fetch.bind(window),now=function(){return Math.floor(Date.now()/1000)};
   /* Deterministic preview: do not mix generated candles with real Bybit stream prices. */
   window.WebSocket=undefined;
-  var state={wl:["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT"],max:20,sel:"BTCUSDT",tf:"15m",ob_tf:"1h",vob_tf:"15m",poc_days:7,poc_tf:"1h",show_imb:true,show_sbr:false,show_shl:true,shl_tf:"1h",show_anom:true,sbr:{BTCUSDT:["1h","4h"]},tg_linked:true,perms:{sec_terminal:true,sec_signals:true,sec_paper:true,ly_struct:true,ly_ob:true,ly_vob:true,ly_imb:true,ly_sbr:true,ly_anom:true,ly_hl:true,ly_poc:true,ly_shl:true,ly_pd:true,ly_vol:true,ly_liq:true,ntf_sbr:true,ntf_anom:true}};
+  var state={wl:["BTCUSDT","ETHUSDT","SOLUSDT","XRPUSDT","DOGEUSDT"],max:20,sel:"BTCUSDT",tf:"15m",ob_tf:"1h",vob_tf:"15m",poc_days:7,poc_tf:"1h",show_imb:true,show_sbr:false,show_shl:true,shl_tf:"1h",show_anom:true,sbr:{BTCUSDT:["1h","4h"]},vsv_setup:["BTCUSDT"],tg_linked:true,perms:{sec_terminal:true,sec_signals:true,sec_paper:true,ly_struct:true,ly_ob:true,ly_vob:true,ly_imb:true,ly_sbr:true,ly_anom:true,ly_hl:true,ly_poc:true,ly_shl:true,ly_pd:true,ly_vol:true,ly_liq:true,ntf_sbr:true,ntf_anom:true}};
   var market={BTCUSDT:[104382.65,1.84],ETHUSDT:[3521.42,2.37],SOLUSDT:[168.74,-1.26],XRPUSDT:[2.1842,.64],DOGEUSDT:[.16842,-2.13]};
   function hash(s){var h=2166136261;for(var i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return Math.abs(h)}
   function candles(sym,tf){
@@ -51,7 +51,7 @@
     if(path.indexOf("/api/i18n/")===0)return{ok:true,language:path.split("/").pop(),strings:{}};
     if(path==="/api/me/language")return{ok:true,language:body.language||window.VSV_I18N&&window.VSV_I18N.getLanguage()||"uk"};
     if(path==="/api/me/watchlist"){
-      if(method==="POST"){if(body.add){var s=String(body.add).toUpperCase().replace(/[^A-Z0-9]/g,"");if(s&&!/USDT$/.test(s))s+="USDT";if(state.wl.indexOf(s)<0)state.wl.push(s)}if(body.remove){state.wl=state.wl.filter(function(x){return x!==body.remove});if(state.draw)delete state.draw[body.remove]}["sel","tf","ob_tf","vob_tf","poc_days","poc_tf","show_imb","show_sbr","show_shl","shl_tf","show_anom"].forEach(function(k){if(body[k]!==undefined)state[k]=body[k]});if(body.sbr)state.sbr[body.sbr.symbol]=body.sbr.tfs}return state;
+      if(method==="POST"){if(body.add){var s=String(body.add).toUpperCase().replace(/[^A-Z0-9]/g,"");if(s&&!/USDT$/.test(s))s+="USDT";if(state.wl.indexOf(s)<0)state.wl.push(s)}if(body.remove){state.wl=state.wl.filter(function(x){return x!==body.remove});if(state.draw)delete state.draw[body.remove]}["sel","tf","ob_tf","vob_tf","poc_days","poc_tf","show_imb","show_sbr","show_shl","shl_tf","show_anom"].forEach(function(k){if(body[k]!==undefined)state[k]=body[k]});if(body.sbr)state.sbr[body.sbr.symbol]=body.sbr.tfs;if(body.vsv_setup){var vs=body.vsv_setup.symbol;state.vsv_setup=state.vsv_setup.filter(function(x){return x!==vs});if(body.vsv_setup.on)state.vsv_setup.push(vs)}}return state;
     }
     if(path==="/api/me/drawings"){state.draw=state.draw||{};if(method==="POST"){if(state.wl.indexOf(body.symbol)<0)return{ok:false,error:"монети немає у вашому WATCHLIST — малюнок не збережено",draw:state.draw};if((body.items||[]).length)state.draw[body.symbol]=body.items;else delete state.draw[body.symbol]}return{ok:true,draw:state.draw}}
     if(path==="/api/info/rows")return{rows:Object.keys(market).map(function(s){return{symbol:s,price:market[s][0],chg24:market[s][1],mm:s==="BTCUSDT"?{dir:"SHORT",str:77}:null}})};

@@ -18,12 +18,12 @@ from __future__ import annotations
 import math
 import re
 
-TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure', 'text')
+TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure', 'text', 'arc')   # 02.12: + Дуга
 TEXT_MAX = 120             # ✍️ текст на графіку / підпис об'єкта (01.12)
 MAX_PER_COIN = 60          # обʼєктів на монету
 MAX_POINTS = 600           # точок олівця на обʼєкт (довший — проріджуємо)
 MAX_COIN_BYTES = 120_000   # стеля JSON однієї монети
-NUM_KEYS = ('t1', 'p1', 't2', 'p2', 'l1', 'l2')
+NUM_KEYS = ('t1', 'p1', 't2', 'p2', 'l1', 'l2', 't3', 'p3', 'l3')
 _COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
 _ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
 _SYM = re.compile(r'^[A-Z0-9]{2,30}$')
@@ -108,6 +108,8 @@ def norm_item(d, symbol):
         return out
     if d['type'] != 'hline' and (out.get('p2') is None or out.get('t2') is None):
         return None
+    if d['type'] == 'arc' and (out.get('p3') is None or out.get('t3') is None):
+        out['t3'], out['p3'] = (out['t1'] + out['t2']) / 2.0, (out['p1'] + out['p2']) / 2.0   # без вигину
     return out
 
 

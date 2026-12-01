@@ -74,7 +74,7 @@
     T.tool=tool||"cursor";T.draft=null;T.edit=null;if(T.tool==="cursor")guideHide();
     if(T.svg){T.svg.classList.toggle("active",T.tool!=="cursor");T.svg.style.pointerEvents=T.tool!=="cursor"?"auto":"none"}
     document.querySelectorAll("[data-draw]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-draw")===T.tool)});
-    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
+    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
     render();
   }
   function handle(x,y,n){return '<circle class="draw-handle" data-handle="'+n+'" cx="'+x+'" cy="'+y+'" r="4"/>'}
@@ -109,6 +109,13 @@
       if(x1==null||x2==null||y2==null)return"";
       var x=Math.min(x1,x2),y=Math.min(y1,y2),w=Math.abs(x2-x1),h=Math.abs(y2-y1);
       out='<rect class="draw-rect-hit" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/><rect class="draw-rect" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/><text class="draw-label" x="'+(x+6)+'" y="'+(y+14)+'">'+priceFmt(Math.max(d.p1,d.p2))+'</text>'+handle(x1,y1,0)+handle(x2,y2,1);
+    }else if(d.type==="arc"){
+      /* ◠ 02.12: Дуга як у TradingView — пів-еліпс на хорді P1→P2, вигин задає
+         третя точка (відстань від хорди); заливка між дугою і хордою. */
+      if(x1==null||x2==null||y2==null)return"";
+      var ag=arcGeom(d,x1,y1,x2,y2,xOf,sr);if(!ag)return"";
+      out='<path class="draw-rect-hit" d="'+ag.path+' Z"/><path class="draw-hit" d="'+ag.path+'"/><path class="draw-rect draw-arc" d="'+ag.path+'"/>'+
+        (draft&&d.ph===1?"":handle(ag.ax,ag.ay,2))+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="fib"){
       if(x1==null||x2==null||y2==null)return"";
       var left=Math.min(x1,x2),right=Math.max(x1,x2),levels=[0,.236,.382,.5,.618,.786,1];
@@ -138,9 +145,21 @@
     }
     if(d.label&&out){var lx=null,ly=null;
       if(d.type==="hline"){lx=Math.max(8,T.svg.clientWidth-12-String(d.label).length*6.8);ly=y1-7}
+      else if(d.type==="arc"&&x1!=null&&x2!=null&&y2!=null){var ag2=arcGeom(d,x1,y1,x2,y2,xOf,sr);if(ag2){lx=ag2.ax;ly=ag2.ay+(ag2.b<0?-8:18)}}
       else if(x1!=null&&x2!=null&&y2!=null){lx=Math.min(x1,x2);ly=Math.min(y1,y2)-(d.type==="trend"?8:22);if(d.type==="trend"){lx=(x1+x2)/2;ly=(y1+y2)/2-8}}
-      if(lx!=null)out+='<text class="draw-cap" x="'+lx+'" y="'+Math.max(12,ly)+'"'+(d.type==="trend"?' text-anchor="middle"':'')+'>'+esc(d.label)+'</text>';}
+      if(lx!=null)out+='<text class="draw-cap" x="'+lx+'" y="'+Math.max(12,ly)+'"'+(d.type==="trend"||d.type==="arc"?' text-anchor="middle"':'')+'>'+esc(d.label)+'</text>';}
     return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'">'+out+'</g>';
+  }
+  /* ◠ Геометрія дуги в пікселях: центр — середина хорди, піввісь a = ½ хорди,
+     b — знакова відстань третьої точки від хорди (по нормалі). */
+  function arcGeom(d,x1,y1,x2,y2,xOf,sr){
+    var dx=x2-x1,dy=y2-y1,L=Math.sqrt(dx*dx+dy*dy);if(!(L>=1))return null;
+    var mx=(x1+x2)/2,my=(y1+y2)/2,ux=dx/L,uy=dy/L,nx=-uy,ny=ux,b=0;
+    if(d.p3!=null&&(d.t3!=null||d.l3!=null)){var x3=xOf(d.t3,d.l3),y3=sr.priceToCoordinate(d.p3);if(x3!=null&&y3!=null)b=(x3-mx)*nx+(y3-my)*ny}
+    var ax=mx+nx*b,ay=my+ny*b,rot=Math.atan2(dy,dx)*180/Math.PI,path;
+    if(Math.abs(b)<0.5)path="M"+x1.toFixed(2)+" "+y1.toFixed(2)+" L"+x2.toFixed(2)+" "+y2.toFixed(2);
+    else path="M"+x1.toFixed(2)+" "+y1.toFixed(2)+" A"+(L/2).toFixed(2)+" "+Math.abs(b).toFixed(2)+" "+rot.toFixed(3)+" 0 "+(b<0?1:0)+" "+x2.toFixed(2)+" "+y2.toFixed(2);
+    return{path:path,ax:ax,ay:ay,b:b};
   }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
@@ -152,7 +171,7 @@
   }
   /* 🎨 01.12: колір обраного об’єкта (лінії, прямокутник, Фібоначчі, олівець). */
   var COLORS=["#f5b83d","#2962ff","#00e676","#ff1744","#e040fb","#00bcd4","#ff9800","#ffffff"];
-  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1,text:1};
+  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1,text:1,arc:1};
   function paintColors(){
     var box=document.getElementById("iw-box");if(!box)return;
     var el=box.querySelector(".draw-colors");
@@ -231,6 +250,7 @@
     if(!T.draft)return;
     var d=T.draft;
     if(d.type==="pencil"&&(!d.points||d.points.length<2)){T.draft=null;render();return}
+    if(d.type==="arc")delete d.ph;
     if(d.type!=="hline"&&d.type!=="pencil"&&Math.abs(d.x1-d.x2)<4&&Math.abs(d.y1-d.y2)<4){T.draft=null;render();return}
     delete d.x1;delete d.x2;delete d.y1;delete d.y2;
     T.drawings.push(d);T.draft=null;save();select(d.id);activate("cursor");
@@ -252,7 +272,8 @@
     if(d.type==="text"){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;d.t2=d.t1;d.p2=d.p1;d.l2=d.l1;render();return}
     if(ed.handle===0){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;if(d.type==="hline"){d.t2=d.t1;d.p2=d.p1;d.l2=d.l1}}
     else if(ed.handle===1){d.t2=ed.original.t2+dt;d.p2=ed.original.p2+dp;if(ol2!=null)d.l2=ol2+dl}
-    else{d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;d.t2=ed.original.t2+dt;d.p2=ed.original.p2+dp;if(ol1!=null)d.l1=ol1+dl;if(ol2!=null)d.l2=ol2+dl}
+    else if(ed.handle===2){d.t3=ed.original.t3+dt;d.p3=ed.original.p3+dp;if(ed.original.l3!=null)d.l3=ed.original.l3+dl}
+    else{if(d.type==="arc"){d.t3=ed.original.t3+dt;d.p3=ed.original.p3+dp;if(ed.original.l3!=null)d.l3=ed.original.l3+dl}d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;d.t2=ed.original.t2+dt;d.p2=ed.original.p2+dp;if(ol1!=null)d.l1=ol1+dl;if(ol2!=null)d.l2=ol2+dl}
     render();
   }
   function initDrawings(iw){
@@ -268,19 +289,30 @@
         e.preventDefault();e.stopPropagation();var h=e.target.getAttribute&&e.target.getAttribute("data-handle");beginEdit(d,h,e);return;
       }
       var p=point(iw,e);if(p.p==null)return;e.preventDefault();e.stopPropagation();try{T.svg.setPointerCapture(e.pointerId)}catch(x){}
+      if(T.draft&&T.draft.type==="arc"){var ad=T.draft;
+        if(ad.ph===1){ad.t2=p.t;ad.p2=p.p;ad.l2=p.l;ad.x2=p.x;ad.y2=p.y;arcPhase2(ad)}
+        else{ad.t3=p.t;ad.p3=p.p;ad.l3=p.l;ad.ph=3}
+        render();return}
       var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
       if(T.tool==="text"){var tp=p;activate("cursor");textInput(tp.x,tp.y,"",function(v){if(!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);save();select(td.id);render()});return}
+      if(T.tool==="arc")d.ph=1;
       if(T.tool==="hline"){delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
     });
     T.svg.addEventListener("pointermove",function(e){
       try{var r0=T.svg.getBoundingClientRect(),pr=iw.series.coordinateToPrice(e.clientY-r0.top),tm=iw.chart.timeScale().coordinateToTime(e.clientX-r0.left);if(pr!=null&&tm!=null&&iw.chart.setCrosshairPosition)iw.chart.setCrosshairPosition(pr,tm,iw.series)}catch(x){}
       if(T.edit){e.preventDefault();moveEdit(iw,e);return}
       if(!T.draft)return;var p=point(iw,e);if(p.p==null)return;
-      if(T.draft.type==="pencil"){var pts=T.draft.points,last=pts[pts.length-1];if(!last||Math.abs(last.x-p.x)+Math.abs(last.y-p.y)>2){pts.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y})}if(pts.length>1200)pts.splice(1,1)}else{T.draft.t2=p.t;T.draft.p2=p.p;T.draft.l2=p.l;T.draft.x2=p.x;T.draft.y2=p.y}
+      if(T.draft.type==="pencil"){var pts=T.draft.points,last=pts[pts.length-1];if(!last||Math.abs(last.x-p.x)+Math.abs(last.y-p.y)>2){pts.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y})}if(pts.length>1200)pts.splice(1,1)}else if(T.draft.type==="arc"&&T.draft.ph>=2){T.draft.t3=p.t;T.draft.p3=p.p;T.draft.l3=p.l}else{T.draft.t2=p.t;T.draft.p2=p.p;T.draft.l2=p.l;T.draft.x2=p.x;T.draft.y2=p.y}
       e.preventDefault();render();
     });
-    function up(e){if(T.edit){T.edit=null;save();activate("cursor");e.preventDefault();return}if(!T.draft)return;e.preventDefault();finishDraft()}
+    function up(e){if(T.edit){T.edit=null;save();activate("cursor");e.preventDefault();return}if(!T.draft)return;e.preventDefault();
+      var ad=T.draft;if(ad.type==="arc"){
+        if(ad.ph===1){if(Math.abs(ad.x1-ad.x2)>=4||Math.abs(ad.y1-ad.y2)>=4)arcPhase2(ad);render();return}
+        if(ad.ph!==3)return}
+      finishDraft()}
+    /* ◠ хорду зафіксовано → вигин, стартуємо з прямої (третя точка = середина хорди). */
+    function arcPhase2(ad){ad.ph=2;ad.t3=ad.t1!=null&&ad.t2!=null?(ad.t1+ad.t2)/2:(ad.t1!=null?ad.t1:ad.t2);ad.p3=(ad.p1+ad.p2)/2;ad.l3=ad.l1!=null&&ad.l2!=null?(ad.l1+ad.l2)/2:null}
     T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;render()});
     T.svg.addEventListener("pointerleave",function(){try{if(iw.chart.clearCrosshairPosition)iw.chart.clearCrosshairPosition()}catch(x){}});
     if(!box.__drawBound){box.__drawBound=true;

@@ -10692,11 +10692,14 @@ SHORT показник бота "VSV-бабло ⚖ рівновага — на�
 Ассети `app.js/style.css?v=283`. Тест: `test_btc_mm_mark_0212.py` (2).
 
 ## 🛰 «СЕТАП» У VSV SIGNALS → ОСОБИСТО В TELEGRAM · ↔ WATCHLIST ПРАВОРУЧ (02.12)
-- **Тумблер** `#rec-setup-tg` («СЕТАП → Telegram») у шапці VSV SIGNALS —
-  свій у кожного користувача: `prefs['info']['vsv_setup']` (деф. ВИМК,
-  `user_info`/`apply_change`, `POST /api/me/watchlist {vsv_setup}`; без права
-  🛡 `sec_signals` не зберігається). Отримувачі — `auth.info_vsv_setup_subscribers`
-  (активні, Telegram привʼязано, `sec_signals`), шле `tg_send` ОСОБИСТО (не в групу).
+- **🔔 / 🔕 у РЯДКУ монети** VSV SIGNALS (`recSetBtn`, `data-vsvset`; друга правка
+  02.12 ЗАМІЩУЄ загальний тумблер у шапці): свій вибір у кожного користувача і
+  для КОЖНОЇ монети — `prefs['info']['vsv_setup']` = [SYM] (`vsv_setup_norm`,
+  ≤60; старе булеве → []), `POST /api/me/watchlist {vsv_setup:{symbol,on}}`
+  (без права 🛡 `sec_signals` не зберігається). Без входу кнопки немає.
+  Отримувачі — `auth.info_vsv_setup_subscribers` → [(chat, [SYM])] (активні,
+  Telegram привʼязано, `sec_signals`), `vsv_setup_recipients` — лише ті, хто
+  обрав саме цю монету; шле `tg_send` ОСОБИСТО (не в групу).
 - Подія = рядок таблиці з `ai_ready` (той самий «СЕТАП») і боком ШІ
   (`AiEngine.recommend`, кеш `_rec_cache['amap']`). ЧИСТА `vsv_setup_new`:
   перший прохід — тиха база; один сигнал на напрямок — той самий бік не
@@ -10710,6 +10713,22 @@ SHORT показник бота "VSV-бабло ⚖ рівновага — на�
 - **Watchlist праворуч від графіка:** інфосайт — кінець `style.css`
   (`.iw-layout>.iw-wl{order:2}`, колонки `minmax(0,1fr) 276/300/230px`, ≤820px —
   як було, зверху); бот — `smart_money.html` (`.sm-watchlist{order:2}`, `1fr 280px`)
-  + `vsv-theme.css` (≥901px; ≤900px `order:0`). Ассети: style `?v=285`,
-  app `?v=284`, i18n-ui `?v=283`, vsv-theme `?v=303`.
-Тест: `test_vsv_setup_tg_0212.py` (6).
+  + `vsv-theme.css` (≥901px; ≤900px `order:0`).
+Тест: `test_vsv_setup_tg_0212.py`.
+
+## 🔔 SBR 15M (ЛИШЕ SCORE 100%) · 5m НА ГРАФІКУ · ◠ «ДУГА» ЯК У TV (02.12)
+- `SBR_CHART_TFS = ('15m', '1h', '4h')` — лише вибір SBR на ГРАФІКУ кабінету;
+  15m показує ЛИШЕ сигнали Score = 100% (`SBR_MIN_SCORE`, фільтр у `sbr_of`,
+  опція «15m · 100%»). Особисті 🔔 підписки й «останній сигнал» у шапці —
+  і далі 1H / 4H (`SBR_TFS`/`SBR_SUB_TFS`).
+- `CHART_TFS` += **5m** (бекенд і `app.js`); жива свічка — той самий WS Bybit.
+- **◠ Дуга** (`data-draw="arc"`, іконка `#i-arc`): P1 → P2 (кліками або
+  протягуванням) → рухом миші вигин → клік. Пів-еліпс на хорді P1→P2, друга
+  піввісь — знакова відстань третьої точки від хорди (`arcGeom`, SVG `A`),
+  заливка між дугою і хордою (клас `draw-rect`, колір `--dc`), ручки P1 / P2 /
+  вершина (handle 2 → `t3/p3/l3`). Перетягування, колір, підпис — як у решти.
+  Сервер: `user_drawings.TYPES` += `arc`, `NUM_KEYS` += `t3/p3/l3` (без третьої
+  точки — вершина = середина хорди).
+Ассети: style `?v=286`, app `?v=285`, i18n-ui `?v=284`, chart-tools `?v=267`,
+demo `?v=14`, vsv-theme `?v=303`.
+Тест: `test_vsv_setup_tg_0212.py` (9); замки `test_info_portal` (SBR/TF) оновлено.

@@ -298,10 +298,11 @@ def test_payload_carries_imb_and_sbr():
     _check(isinstance(sig, list) and all(set(('side', 't', 'trigger', 'score', 'sl', 'tf')) <= set(x) for x in sig), sig[:1])
     kl15 = [dict(k, t=(900 * 400 + i * 900) * 1000) for i, k in enumerate(kl)]
     s15 = ip.sbr_of(kl15, '15m', 900 * 400 + 500 * 900 + 10)
-    _check(len(s15) == len(sig) and all(x['tf'] == '15M' for x in s15), 'на 15m ті самі сигнали, без обмеження TF')
-    # 02.12: вибір SBR на графіку — лише 1H / 4H (16.11 «усі TF» скасовано)
-    _check(tuple(ip.SBR_CHART_TFS) == ('1h', '4h'), 'вибір TF SBR = 1H / 4H')
-    _check(ip.sbr_tf_norm('4H') == '4h' and ip.sbr_tf_norm('15m') == '1h' and ip.sbr_tf_norm('chart') == '1h'
+    # 02.12 (друга правка): 15m — лише сигнали Score = 100%
+    _check(all(x['tf'] == '15M' and float(x['score']) >= 100 - 1e-6 for x in s15)
+           and len(s15) == sum(1 for x in sig if float(x['score']) >= 100 - 1e-6), 'на 15m лише Score 100%')
+    _check(tuple(ip.SBR_CHART_TFS) == ('15m', '1h', '4h'), 'вибір TF SBR = 15M(100%) / 1H / 4H')
+    _check(ip.sbr_tf_norm('4H') == '4h' and ip.sbr_tf_norm('15m') == '15m' and ip.sbr_tf_norm('5m') == '1h' and ip.sbr_tf_norm('chart') == '1h'
            and ip.sbr_tf_norm(None) == '1h', 'інше / старе «= графік» → 1H')
     ip._comp[('sbr', 'BTCUSDT', '1h')] = {'data': {'sigs': []}, 'at': time.time()}
     p = ip.coin_payload('BTCUSDT', sc)
@@ -407,8 +408,8 @@ def test_personal_sbr_all_timeframes_1711():
     n = ip.sbr_norm({'BTCUSDT': ['15m', '1h'], 'ETHUSDT': ['45m', '1d'], 'SOLUSDT': ['4h']})
     _check(n == {'BTCUSDT': ['1h'], 'SOLUSDT': ['4h']}, n)
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check('var SBR_TFS = ["1h", "4h"];' in js and 'var SBR_CHART_TFS = ["1h", "4h"];' in js
-           and 'value="chart"' not in js, 'меню 🔔 і графік — лише 1H/4H')
+    _check('var SBR_TFS = ["1h", "4h"];' in js and 'var SBR_CHART_TFS = ["15m", "1h", "4h"];' in js
+           and 'value="chart"' not in js, 'меню 🔔 — 1H/4H, графік — 15M(100%)/1H/4H')
     _check("'sbr_tfs': list(SBR_SUB_TFS)" in open(os.path.join(_HERE, 'web', 'info_portal.py'),
                                                 encoding='utf-8').read(), 'сервер шле TF')
     print('✓ особисті SBR: лише 1H / 4H')
@@ -597,7 +598,7 @@ def test_imb_slivers_are_hidden():
 def test_tfs_poc_params_ob_declutter_0811():
     """1m/5m прибрано з графіка, 1m — з VOB; POC — свої параметри (деф. 7 днів ·
     1H); OB-бокси без купи перекритих; підписи графіка без накладань."""
-    _check('1m' not in ip.CHART_TFS and '5m' not in ip.CHART_TFS and '1m' not in ip.VOB_TFS, 'TF прибрано')
+    _check('1m' not in ip.CHART_TFS and '5m' in ip.CHART_TFS and '1m' not in ip.VOB_TFS, 'TF: 1m прибрано, 5m повернуто 02.12')
     _check(ip.norm_tf('1m', ip.CHART_TFS, '15m') == '15m', 'збережене 1m → дефолт')
     _check(ip.poc_norm() == (7, '1h') and ip.poc_norm(14, '4h') == (14, '4h')
            and ip.poc_norm(9, '1m') == (7, '1h'), 'POC: дозволені значення, деф. 7 · 1H')
