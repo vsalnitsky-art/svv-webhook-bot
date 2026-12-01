@@ -1086,9 +1086,25 @@
     if (Array.isArray(d.sbr_tfs) && d.sbr_tfs.length) SBR_TFS = d.sbr_tfs.slice();
     if (typeof d.tg_linked === "boolean") IW.tg_linked = d.tg_linked;
     if (d.perms) applyPerms(d.perms);
+    recSetupTgPaint(d);
     renderList(); renderTfBar();
     if (changed) { IW.sig = ""; IW.coin = null; loadCoin(true); }
   }
+
+  // 🛰 02.12: «СЕТАП» у VSV SIGNALS → особисто в Telegram (свій тумблер у кожного)
+  function recSetupTgPaint(d) {
+    var box = $("#rec-setup-tg"), cb = $("#rec-setup-tg-on"), w = $("#rec-setup-tg-w");
+    if (!box || !cb) return;
+    box.style.display = "";
+    if (typeof d.vsv_setup === "boolean") cb.checked = d.vsv_setup;
+    box.classList.toggle("on", !!cb.checked);
+    if (w) w.textContent = (cb.checked && IW.tg_linked === false) ? "⚠ Telegram не прив’язано" : "";
+  }
+  document.addEventListener("change", function (e) {
+    if (!e.target || e.target.id !== "rec-setup-tg-on") return;
+    var on = !!e.target.checked;
+    saveMine({ vsv_setup: on });
+  });
 
   var mineBusy = false, mineVersion = 0;
   function saveMine(body) {

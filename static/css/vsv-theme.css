@@ -423,7 +423,7 @@ body.vsv-auth-body th{background:#232830!important}
 }
 @media(max-width:900px){
   body.vsv-bot-body .sm-layout{grid-template-columns:minmax(0,1fr)!important;height:auto;min-height:0}
-  body.vsv-bot-body .sm-watchlist{max-height:390px}
+  body.vsv-bot-body .sm-watchlist{max-height:390px;order:0}
   body.vsv-bot-body .sm-chart-area{min-height:480px}
 }
 @media(max-width:640px){
@@ -487,3 +487,9 @@ body.vsv-bot-body .vsv-terminal-intro{padding:10px 14px}
 body.vsv-bot-body .vsv-terminal-intro h2{font-size:18px}
 body.vsv-bot-body .vsv-bot-terminal{padding-top:8px;gap:8px}
 body.vsv-bot-body .empty-state{padding:12px}
+
+/* 02.12: Watchlist праворуч від графіка (на вузькому екрані — як і раніше зверху) */
+@media(min-width:901px){
+  body.vsv-bot-body .sm-layout{grid-template-columns:minmax(0,1fr) 276px!important}
+  body.vsv-bot-body .sm-layout>.sm-watchlist{order:2}
+}

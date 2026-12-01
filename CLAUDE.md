@@ -10690,3 +10690,26 @@ SHORT показник бота "VSV-бабло ⚖ рівновага — на�
 - Слот `.iw-mm-slot` одразу після «USDT» (`mmMark(sym)` у `renderList`),
   живе оновлення в `renderQuotes` (рядок не перемальовується). Підказка — `mmTip`.
 Ассети `app.js/style.css?v=283`. Тест: `test_btc_mm_mark_0212.py` (2).
+
+## 🛰 «СЕТАП» У VSV SIGNALS → ОСОБИСТО В TELEGRAM · ↔ WATCHLIST ПРАВОРУЧ (02.12)
+- **Тумблер** `#rec-setup-tg` («СЕТАП → Telegram») у шапці VSV SIGNALS —
+  свій у кожного користувача: `prefs['info']['vsv_setup']` (деф. ВИМК,
+  `user_info`/`apply_change`, `POST /api/me/watchlist {vsv_setup}`; без права
+  🛡 `sec_signals` не зберігається). Отримувачі — `auth.info_vsv_setup_subscribers`
+  (активні, Telegram привʼязано, `sec_signals`), шле `tg_send` ОСОБИСТО (не в групу).
+- Подія = рядок таблиці з `ai_ready` (той самий «СЕТАП») і боком ШІ
+  (`AiEngine.recommend`, кеш `_rec_cache['amap']`). ЧИСТА `vsv_setup_new`:
+  перший прохід — тиха база; один сигнал на напрямок — той самий бік не
+  повторюється, доки сетап стоїть, і не частіше `VSV_SETUP_COOLDOWN` (6 год);
+  протилежний бік — новий сигнал; порожня таблиця стан не чіпає. Стан —
+  БД `vsv_setup_tg_v1`. `vsv_setup_tick` — у потоці `vsv-signals-tg` (60с,
+  прогрів 5 хв), 🧾 Лог `source='VSV'`.
+- Текст `vsv_setup_text` (≤6 рядків): бік · #монета · ціна · сценарій ·
+  🎯 впевненість · 🛑 SL / 🎯 ціль / R (план ШІ) · VSV Score · заряд.
+  Переклад — `telegram_i18n._VSV_SETUP_EXTRA`.
+- **Watchlist праворуч від графіка:** інфосайт — кінець `style.css`
+  (`.iw-layout>.iw-wl{order:2}`, колонки `minmax(0,1fr) 276/300/230px`, ≤820px —
+  як було, зверху); бот — `smart_money.html` (`.sm-watchlist{order:2}`, `1fr 280px`)
+  + `vsv-theme.css` (≥901px; ≤900px `order:0`). Ассети: style `?v=285`,
+  app `?v=284`, i18n-ui `?v=283`, vsv-theme `?v=303`.
+Тест: `test_vsv_setup_tg_0212.py` (6).

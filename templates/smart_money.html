@@ -35,13 +35,14 @@
 
 .sm-layout {
     display: grid;
-    grid-template-columns: 280px 1fr;
+    grid-template-columns: 1fr 280px;
     gap: 12px;
     height: 640px;
     min-height: 600px;
 }
 
 .sm-watchlist {
+    order: 2; /* 02.12: Watchlist праворуч від графіка */
     background: linear-gradient(135deg, #0f1420 0%, #1a1f2e 100%);
     border: 1px solid rgba(255,255,255,0.08);
     border-radius: 6px;

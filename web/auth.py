@@ -687,6 +687,31 @@ def info_anom_subscribers():
         s.close()
 
 
+def info_vsv_setup_subscribers():
+    """🛰 Особисто «СЕТАП» у VSV SIGNALS (вимога 02.12): [chat_id…] — АКТИВНІ
+    користувачі з привʼязаним Telegram, правом 🛡 `sec_signals` і увімкненим
+    тумблером `prefs['info']['vsv_setup']`."""
+    s = get_session()
+    try:
+        out = []
+        for u in s.query(User).filter(User.telegram_chat_id.isnot(None)).all():
+            if not _is_active(u):
+                continue
+            try:
+                prefs = json.loads(u.prefs or '{}')
+            except Exception:
+                prefs = {}
+            if not _up().effective(u.is_admin, prefs.get('perms')).get('sec_signals'):
+                continue
+            if (prefs.get('info') or {}).get('vsv_setup'):
+                out.append(str(u.telegram_chat_id))
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
 def info_trade_subscribers():
     """🤖 Торгівля з кабінету: [(uid, email, trade)] — АКТИВНІ користувачі з
     увімкненою торгівлею, яким адміністратор ДАВ право (🛡 `trade_paper` /
@@ -1558,7 +1583,7 @@ body.full{align-items:flex-start;justify-content:flex-start}
 .fullcard{max-width:1560px!important;width:calc(100vw - 32px);margin:16px auto!important}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/css/vsv-theme.css?v=302">
+<link rel="stylesheet" href="/static/css/vsv-theme.css?v=303">
 </head><body class="vsv-bot-body vsv-auth-body {{ 'full' if full else '' }}">
 <div class="card {{ 'fullcard' if full else '' }}" style="max-width:{{width or 400}}px">
 {% if not full %}<img class="brandlogo" src="/info/img/logo.png" alt="VSV" onerror="this.style.display='none'">{% endif %}

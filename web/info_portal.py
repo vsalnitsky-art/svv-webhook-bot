@@ -1489,7 +1489,9 @@ def user_info(prefs, uni, dfl=None):
             # ⚠ особисті сповіщення «Аномалії обсягу» (вимога 18.11)
             'anom': anom_norm(info.get('anom'), wl),
             # ⚠ вигляд повідомлення: коротке (деф.) | повне (вимога 24.11)
-            'anom_fmt': anom_fmt_norm(info.get('anom_fmt'))}
+            'anom_fmt': anom_fmt_norm(info.get('anom_fmt')),
+            # 🛰 особисто: поява «СЕТАП» у VSV SIGNALS → Telegram (02.12, деф. вимк.)
+            'vsv_setup': bool(info.get('vsv_setup', False))}
 
 
 ANOM_FMTS = ('short', 'full')
@@ -1564,6 +1566,8 @@ def apply_change(cur, body, uni):
     out['anom'] = anom_norm(anom, wl)
     if 'anom_fmt' in body:
         out['anom_fmt'] = anom_fmt_norm(body.get('anom_fmt'))
+    if 'vsv_setup' in body:
+        out['vsv_setup'] = bool(body.get('vsv_setup'))
     out['wl'], out['sel'] = wl, sel
     return out, err
 
@@ -2643,6 +2647,7 @@ def recommended_payload(now=None):
          'mm4': mm4,
          'scan': scan_meta, 'wl_n': len(wl_recs), 'ai_ready': ai_n, 'ts': now}
     _rec_cache['p'] = (now, p)
+    _rec_cache['amap'] = (now, amap)      # 🛰 бік / план сетапу — лише для особистих TG
     return p
 
 
@@ -3057,12 +3062,178 @@ def vsv_tg_tick(now=None, send=None):
     return syms if ok else []
 
 
+# ─── 🛰 «СЕТАП» У VSV SIGNALS → ОСОБИСТО В TELEGRAM (вимога 02.12) ────────
+# Тумблер біля таблиці VSV SIGNALS — свій у КОЖНОГО користувача
+# (`prefs['info']['vsv_setup']`, деф. вимк.), повідомлення — особисто з
+# головного бота (не в групу). Подія = монета таблиці отримала «СЕТАП»
+# (`ai_ready` — ТОЙ САМИЙ готовий сценарій VSV·AI, що й позначка в таблиці).
+# Один сигнал на напрямок: той самий бік не повторюється, доки сетап тримається,
+# і не частіше `VSV_SETUP_COOLDOWN` (блимання); протилежний бік — новий сигнал.
+VSV_SETUP_KEY = 'vsv_setup_tg_v1'
+VSV_SETUP_COOLDOWN = 6 * 3600
+_vsv_setup = {'st': None}
+_vsubs = {'at': 0.0, 'data': []}
+
+
+def vsv_setup_subs(force=False):
+    """[chat_id…] — активні користувачі з увімкненим тумблером (кеш 30с)."""
+    now = time.time()
+    with _subs_lock:
+        if not force and now - _vsubs['at'] < SUBS_TTL:
+            return _vsubs['data']
+    try:
+        from web.auth import info_vsv_setup_subscribers
+        data = info_vsv_setup_subscribers()
+    except Exception:
+        data = []
+    with _subs_lock:
+        _vsubs['at'], _vsubs['data'] = now, data
+    return data
+
+
+def vsv_setup_subs_invalidate():
+    with _subs_lock:
+        _vsubs['at'] = 0.0
+
+
+def vsv_setup_new(rows, amap, st, now, cooldown=VSV_SETUP_COOLDOWN):
+    """ЧИСТА: рядки VSV SIGNALS + рішення ШІ → ([(рядок, бік, рішення ШІ)], новий стан).
+
+    Перший прохід — тиха база (сетапи, що вже стоять, не шлемо); порожня
+    таблиця — «немає даних», стан не чіпаємо."""
+    st = dict(st or {})
+    if not rows:
+        return [], st
+    m = {k: dict(v) for k, v in (st.get('m') or {}).items() if isinstance(v, dict)}
+    ready = {}
+    for r in rows:
+        S = str((r or {}).get('symbol') or '').upper()
+        a = (amap or {}).get(S) or {}
+        side = str(a.get('side') or '').upper()
+        if S and (r or {}).get('ai_ready') and side in ('LONG', 'SHORT'):
+            ready[S] = (r, side, a)
+    out = []
+    init = bool(st.get('init'))
+    for S, (r, side, a) in ready.items():
+        rec = m.get(S) or {}
+        if rec.get('on') and rec.get('side') == side:
+            continue
+        if not init or (rec.get('side') == side and now - float(rec.get('t') or 0) < cooldown):
+            m[S] = {'side': side, 't': float(rec.get('t') or now) if init else now, 'on': True}
+            continue
+        out.append((r, side, a))
+        m[S] = {'side': side, 't': now, 'on': True}
+    for S, rec in m.items():
+        if S not in ready:
+            rec['on'] = False
+    m = {k: v for k, v in m.items() if v.get('on') or now - float(v.get('t') or 0) < 2 * cooldown}
+    return out, {'init': True, 'm': m}
+
+
+def _vsv_px(v):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return '—'
+    if v <= 0:
+        return '—'
+    d = 2 if v >= 100 else 4 if v >= 1 else 6 if v >= 0.01 else 8
+    t = f'{v:,.{d}f}'
+    return t.rstrip('0').rstrip('.') if '.' in t else t
+
+
+def vsv_setup_text(row, side, ai):
+    """ЧИСТА: коротке особисте повідомлення про «СЕТАП» — лише головне."""
+    r, a = row or {}, ai or {}
+    S = _html_escape(str(r.get('symbol') or '').upper())
+    L = side == 'LONG'
+    lines = ['🛰 <b>VSV SIGNALS · СЕТАП</b>',
+             f"{'🟢' if L else '🔴'} <b>{'LONG' if L else 'SHORT'}</b> · <b>#{S}</b> · 💵 <code>{_vsv_px(r.get('price'))}</code>"]
+    sc = _html_escape(str(a.get('scenario_name') or r.get('ai_scenario') or ''))
+    meta = [f'🤖 {sc}'] if sc else []
+    if a.get('confidence') is not None:
+        meta.append(f"🎯 впевненість {float(a['confidence']):.0f}%")
+    if meta:
+        lines.append(' · '.join(meta))
+    p = a.get('plan') if isinstance(a.get('plan'), dict) else {}
+    lv = []
+    if p.get('stop'):
+        lv.append(f"🛑 SL <code>{_vsv_px(p['stop'])}</code>")
+    if p.get('target'):
+        lv.append(f"🎯 ціль <code>{_vsv_px(p['target'])}</code>")
+    if p.get('rr') is not None:
+        try:
+            lv.append(f"R {float(p['rr']):.1f}")
+        except (TypeError, ValueError):
+            pass
+    if lv:
+        lines.append(' · '.join(lv))
+    lines.append(f"🏆 VSV {float(r.get('score') or 0):.0f} {_html_escape(str(r.get('grade') or 'C'))}"
+                 f" · 🌀 заряд {float(r.get('charge') or 0):.0f}")
+    return '\n'.join(lines)
+
+
+def vsv_setup_tick(now=None, send=None):
+    """Один прохід: нові «СЕТАП» → особисто підписникам. → [(SYM, бік)]."""
+    now = time.time() if now is None else now
+    if now - _vsv_tg['boot'] < VSV_TG_WARMUP_SEC:
+        return []
+    st = _vsv_setup.get('st')
+    if st is None:
+        db = _vsv_db()
+        try:
+            raw = db.get_setting(VSV_SETUP_KEY, None) if db is not None else None
+        except Exception:
+            raw = None
+        st = raw if isinstance(raw, dict) else {}
+    rows = (recommended_payload(now) or {}).get('rows') or []
+    amap = (_rec_cache.get('amap') or (0, {}))[1] or {}
+    new, st2 = vsv_setup_new(rows, amap, st, now)
+    _vsv_setup['st'] = st2
+    if st2 != st:
+        db = _vsv_db()
+        try:
+            if db is not None:
+                db.set_setting(VSV_SETUP_KEY, st2)
+        except Exception:
+            pass
+    if not new:
+        return []
+    chats = vsv_setup_subs()
+    if not chats:
+        return []
+    if send is None:
+        from web.tg_bot import tg_send as send
+    done = []
+    for r, side, a in new:
+        txt = vsv_setup_text(r, side, a)
+        ok = 0
+        for c in chats:
+            try:
+                ok += 1 if send(c, txt) else 0
+            except Exception:
+                pass
+        S = str(r.get('symbol') or '').upper()
+        done.append((S, side))
+        try:
+            from detection.activity_log import log_activity
+            log_activity(S, 'signal', f"🛰 VSV SIGNALS · СЕТАП {side} → особисто в Telegram: {ok}/{len(chats)}",
+                         side=side, source='VSV', extra={'vsv_setup': True, 'sent': ok})
+        except Exception:
+            pass
+    return done
+
+
 def _vsv_tg_loop():
     while True:
         try:
             vsv_dir_tick()
         except Exception as e:
             print(f"[VSV-DIR] {type(e).__name__}: {e}")
+        try:
+            vsv_setup_tick()
+        except Exception as e:
+            print(f"[VSV-SETUP] {type(e).__name__}: {e}")
         try:
             vsv_tg_tick()
         except Exception as e:
@@ -3245,7 +3416,7 @@ def register_info_portal(app):
         if request.method == 'POST':
             body = dict(request.get_json(silent=True) or {})
             # 🛡 підписка без права не вмикається (і не зберігається)
-            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom')):
+            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals')):
                 if k in body and not pm.get(pk):
                     body.pop(k)
                     err = err or 'Адміністратор не надав доступ до цих сповіщень'
@@ -3262,6 +3433,7 @@ def register_info_portal(app):
                     pass
             sbr_subs_invalidate()
             anom_subs_invalidate()
+            vsv_setup_subs_invalidate()
         return jsonify({'ok': not err, 'error': err, 'max': IWL_MAX, 'universe_n': len(uni),
                         'tg_linked': bool(getattr(u, 'telegram_chat_id', None)),
                         'sbr_tfs': list(SBR_SUB_TFS), **cur,

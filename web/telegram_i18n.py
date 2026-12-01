@@ -318,7 +318,28 @@ _ANOMALY_DIRECTION_EXTRA = {
         'anom_disclaimer_short': 'Es un escenario probable, no una garantía ni una señal de entrada.',
     },
 }
-for _translations in (_ANOMALY_EXTRA, _ANOMALY_DIRECTION_EXTRA):
+# 🛰 Особисто «СЕТАП» у VSV SIGNALS (02.12): цілі фрази — мовою отримувача.
+_VSV_SETUP_EXTRA = {
+    'uk': {'vsv_setup_conf': 'впевненість', 'vsv_setup_tgt': 'ціль', 'vsv_setup_charge': 'заряд',
+           'vsv_setup_e1': 'Розворот: кульмінація + абсорбція', 'vsv_setup_e2': 'Пробій після стиснення',
+           'vsv_setup_e3': 'Продовження з відкату', 'vsv_setup_e4': 'хибний пробій'},
+    'en': {'vsv_setup_conf': 'confidence', 'vsv_setup_tgt': 'target', 'vsv_setup_charge': 'charge',
+           'vsv_setup_e1': 'Reversal: climax + absorption', 'vsv_setup_e2': 'Breakout after compression',
+           'vsv_setup_e3': 'Pullback continuation', 'vsv_setup_e4': 'false breakout'},
+    'ru': {'vsv_setup_conf': 'уверенность', 'vsv_setup_tgt': 'цель', 'vsv_setup_charge': 'заряд',
+           'vsv_setup_e1': 'Разворот: кульминация + абсорбция', 'vsv_setup_e2': 'Пробой после сжатия',
+           'vsv_setup_e3': 'Продолжение после отката', 'vsv_setup_e4': 'ложный пробой'},
+    'pl': {'vsv_setup_conf': 'pewność', 'vsv_setup_tgt': 'cel', 'vsv_setup_charge': 'ładunek',
+           'vsv_setup_e1': 'Odwrócenie: kulminacja + absorpcja', 'vsv_setup_e2': 'Wybicie po kompresji',
+           'vsv_setup_e3': 'Kontynuacja po korekcie', 'vsv_setup_e4': 'fałszywe wybicie'},
+    'de': {'vsv_setup_conf': 'Konfidenz', 'vsv_setup_tgt': 'Ziel', 'vsv_setup_charge': 'Ladung',
+           'vsv_setup_e1': 'Umkehr: Klimax + Absorption', 'vsv_setup_e2': 'Ausbruch nach Kompression',
+           'vsv_setup_e3': 'Fortsetzung nach Rücksetzer', 'vsv_setup_e4': 'Fehlausbruch'},
+    'es': {'vsv_setup_conf': 'confianza', 'vsv_setup_tgt': 'objetivo', 'vsv_setup_charge': 'carga',
+           'vsv_setup_e1': 'Giro: clímax + absorción', 'vsv_setup_e2': 'Ruptura tras compresión',
+           'vsv_setup_e3': 'Continuación tras retroceso', 'vsv_setup_e4': 'ruptura falsa'},
+}
+for _translations in (_ANOMALY_EXTRA, _ANOMALY_DIRECTION_EXTRA, _VSV_SETUP_EXTRA):
     for _lang, _values in _translations.items():
         _EXTRA.setdefault(_lang, {}).update(_values)
 
