@@ -856,6 +856,20 @@
     if (!m) return "";
     return m.dir === "LONG" ? " mm-long" : (m.dir === "SHORT" ? " mm-short" : "");
   }
+  /* 02.12: невеличка позначка біля назви BTC — реагує ЛИШЕ на LONG / SHORT
+     показника бота «VSV-бабло» (⚖ рівновага або немає даних → позначки немає).
+     Джерело — те саме поле r.mm, що й колір назви. */
+  function mmMarkInner(sym) {
+    if (MM_SYMS.indexOf(sym) < 0) return "";
+    var m = (IW.rows[sym] || {}).mm;
+    if (!m || (m.dir !== "LONG" && m.dir !== "SHORT")) return "";
+    var L = m.dir === "LONG";
+    return '<span class="iw-mm-mark ' + (L ? "long" : "short") + '">' + (L ? "▲" : "▼") + "</span>";
+  }
+  function mmMark(sym) {
+    if (MM_SYMS.indexOf(sym) < 0) return "";
+    return '<span class="iw-mm-slot" title="' + esc(mmTip(sym)) + '">' + mmMarkInner(sym) + "</span>";
+  }
   function mmTip(sym) {
     if (MM_SYMS.indexOf(sym) < 0) return sym;
     var m = (IW.rows[sym] || {}).mm;
@@ -889,7 +903,7 @@
         : '<span class="iw-chg ' + (chg > 0 ? "up" : (chg < 0 ? "dn" : "")) + '" title="Зміна за 24 год">' +
           (chg > 0 ? "+" : "") + Number(chg).toFixed(2) + "%</span>";
       return '<div class="iw-row' + (sym === IW.sel ? " sel" : "") + '" data-sym="' + esc(sym) + '">' +
-        '<div class="iw-main"><span class="iw-sym' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + coinIcon(sym) + '<b class="' + (r.src && r.src !== "ext" ? "in-bot" : "") + '">' + esc(sym.replace(/USDT$/, "")) + '</b><small>USDT</small>' + ext + "</span>" +
+        '<div class="iw-main"><span class="iw-sym' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + coinIcon(sym) + '<b class="' + (r.src && r.src !== "ext" ? "in-bot" : "") + '">' + esc(sym.replace(/USDT$/, "")) + '</b><small>USDT</small>' + mmMark(sym) + ext + "</span>" +
         '<span class="iw-quote"><span class="iw-price' + dirCls(sym) + '">' + (livePx(sym) ? fmtPrice(livePx(sym)) : "—") + "</span>" + chgHtml + '</span></div>' +
         bell.btn + '<button class="iw-del" data-del="' + esc(sym) + '" title="Видалити з WATCHLIST">×</button>' + bell.menu +
         (r.err ? '<div class="iw-err" title="' + esc(r.err) + '">⚠ ' + esc(r.err) + "</div>" : "") + "</div>";
@@ -909,6 +923,12 @@
         if (name.title !== title) name.title = title;
         name.classList.toggle("mm-long", !!(r.mm && r.mm.dir === "LONG"));
         name.classList.toggle("mm-short", !!(r.mm && r.mm.dir === "SHORT"));
+        var slot = name.querySelector(".iw-mm-slot");
+        if (slot) {
+          var mk = mmMarkInner(sym);
+          if (slot.innerHTML !== mk) slot.innerHTML = mk;
+          if (slot.title !== title) slot.title = title;
+        }
       }
       var price = row.querySelector(".iw-price"), chgEl = row.querySelector(".iw-chg");
       if (price) {
