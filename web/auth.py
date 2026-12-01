@@ -26,7 +26,7 @@ import time
 import secrets
 import smtplib
 import threading
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 
 from flask import (session, request, redirect, url_for, jsonify, g,
@@ -1946,11 +1946,13 @@ def register_auth_routes(app):
         _prefs = _load_prefs(u)
         au = getattr(u, 'access_until', None)
         if u.is_admin or not au:
-            access = 'безлімітний'
+            access, access_ts = 'безлімітний', None
         else:
             left = (au - datetime.utcnow()).total_seconds() / 86400
             access = (f'до {au.strftime("%d.%m.%Y")} · ще {left:.0f} дн' if left > 0
                       else f'завершився {au.strftime("%d.%m.%Y")}')
+            # 01.12: дату на сторінці покаже годинник пристрою (access_until — UTC).
+            access_ts = au.replace(tzinfo=timezone.utc).timestamp()
         _pm = _perms_eff(u)
         trade_href = (_info_url or '/info') + '/#trade-card'
         from web.admin_pages import render_cabinet
@@ -1960,7 +1962,7 @@ def register_auth_routes(app):
             'tg': ((' '.join(x for x in [tgn, (f'@{tgu}' if tgu else '')] if x) or 'прив’язано')
                    if tgc else '—'),
             'tg_linked': bool(tgc), 'bot_ok': _bot_ok,
-            'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access,
+            'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
             'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')),
             'trade_href': trade_href, 'home': home,

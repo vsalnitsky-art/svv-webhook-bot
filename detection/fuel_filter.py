@@ -9167,7 +9167,7 @@ class FuelFilterDaemon:
             _bt = self._ob_epoch_now(sym)
             if _bt:
                 parts.append('такт 1H-OB '
-                             + time.strftime('%d.%m %H:%M', time.gmtime(_bt / 1000.0)))
+                             + time.strftime('%d.%m %H:%M', time.gmtime(_bt / 1000.0)) + ' UTC')
         except Exception:
             pass
         if info.get('gate_exempt'):

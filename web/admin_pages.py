@@ -15,6 +15,7 @@
 • Без Jinja: сторінка збирається рядками, динамічні значення екрануються
   (`markupsafe.escape` на сервері, `esc()` у JS).
 """
+import re
 from markupsafe import escape
 
 FONTS = ('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700'
@@ -169,6 +170,9 @@ let _toastT=null;
 function toast(msg,ok){let t=document.getElementById('toast');if(!t){t=document.createElement('div');t.id='toast';document.body.appendChild(t);}
   t.className='toast '+(ok===false?'err':'ok');t.textContent=msg;requestAnimationFrame(()=>t.classList.add('show'));
   clearTimeout(_toastT);_toastT=setTimeout(()=>t.classList.remove('show'),3200);}
+
+// 01.12: дати з сервера (UTC) — годинником пристрою.
+document.querySelectorAll('[data-local-date]').forEach(function(el){var d=new Date(Number(el.getAttribute('data-local-date'))*1000);if(!isNaN(d))el.textContent=String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+d.getFullYear();});
 """
 
 ADMIN_JS = r"""
@@ -532,6 +536,21 @@ trload();kload();
 """
 
 
+def _access_html(c):
+    """⏳ Термін доступу: дату (UTC на сервері) перемальовує годинник пристрою."""
+    txt = str(c.get('access') or '—')
+    ts = c.get('access_ts')
+    try:
+        ts = float(ts) if ts is not None else None
+    except (TypeError, ValueError):
+        ts = None
+    m = re.search(r'\d{2}\.\d{2}\.\d{4}', txt) if ts else None
+    if not m:
+        return str(escape(txt))
+    return (str(escape(txt[:m.start()])) + f'<span data-local-date="{int(ts)}">{escape(m.group(0))}</span>'
+            + str(escape(txt[m.end():])))
+
+
 def render_cabinet(c, info_url):
     """👤 Повна сторінка особистого кабінету. `c` — дані з сервера (email,
     is_admin, role, tg, tg_linked, bot, access, ntf_btc, ntf_fnd, trade,
@@ -555,7 +574,7 @@ def render_cabinet(c, info_url):
         '<div class="kv">'
         f'<span class="k">Логін</span><span class="v">{e(c.get("email") or "")}</span>'
         f'<span class="k">📨 Telegram</span><span class="v">{e(c.get("tg") or "—")}</span>'
-        f'<span class="k">⏳ Доступ</span><span class="v">{e(c.get("access") or "—")}</span>'
+        f'<span class="k">⏳ Доступ</span><span class="v">{_access_html(c)}</span>'
         f'<span class="k">🤖 Доступ до бота</span><span class="v">{e(c.get("bot") or "—")}</span>'
         '</div>'
         f'<div class="btns"><button class="btn" onclick="tglink()">{e(tg_btn)}</button></div>'

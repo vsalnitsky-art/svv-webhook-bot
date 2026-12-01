@@ -218,8 +218,8 @@ def test_tg_text_like_the_tv_label():
     _check(lines == [
         '🔔 <b>SBR</b> · 🔴 <b>SHORT #1</b>',
         '<b>#ETHUSDT</b> · <code>4H</code> · 📊 <b>76.39%</b>',
-        '🎯 Trigger: <code>2,455.85</code>',
-        '🛑 SL: <code>2,576.36</code>',
+        '🎯 Trigger: <code>$2,455.85</code>',
+        '🛑 SL: <code>$2,576.36</code>',
     ], f'формат 30.10: {lines}')
     # 1H+4H на одному закритті — ОДНЕ повідомлення, рівні старшого TF, Score більший
     s1 = dict(sig, score=80.0, trigger=2450.0, sl=2500.0, n=3)
@@ -479,7 +479,7 @@ def test_alarm_enables_the_main_button_and_keeps_working():
         e = S.SbrEngine(_MemDB(), lambda: [], None, lambda t: (group.append(t) or True, ''))
         e._admin_notify = lambda t: sent.append(t) or True
         e.update_settings({'alarm_on': True, 'alarm_symbol': 'BTC', 'alarm_tf': 'any',
-                           'alarm_side': 'LONG'})
+                           'alarm_side': 'LONG', 'alarm_tm': '', 'alarm_ai': ''})
         _check('BTCUSDT' in e._universe(), 'монета будильника рахується рушієм')
         e._on_signals('BTCUSDT', [('1h', _asig('SHORT'))], 100.0)
         _check(calls == [], 'SHORT не будить LONG-будильник')
@@ -684,7 +684,7 @@ def test_alarm_switches_tm_and_reports_it():
         e._admin_notify = lambda t: sent.append(t) or True
         e._tm_switch = lambda on: S.alarm_set_tm(on, tm)
         e.update_settings({'alarm_on': True, 'alarm_symbol': 'BTC', 'alarm_tfs': ['30m'],
-                           'alarm_side': 'LONG', 'alarm_tm': 'on'})
+                           'alarm_side': 'LONG', 'alarm_tm': 'on', 'alarm_ai': ''})
         e._on_signals('BTCUSDT', [('30m', _asig('LONG'))], 100.0)
         L = e.get_settings()['alarm_last']
         _check(tm.on and L['tm'] == 'on' and L['tm_ok'] and L['tf'] == '30M', L)

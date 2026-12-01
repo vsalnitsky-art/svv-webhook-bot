@@ -888,7 +888,7 @@
                                        {% if settings.alert_daily_summary | default(true) %}checked{% endif %}>
                                 <span class="alert-emoji">📋</span>
                                 <span class="alert-name">Daily Summary</span>
-                                <span class="alert-desc">Daily report at 20:00 UTC</span>
+                                <span class="alert-desc">Daily report at <span data-utc-hm="20:00">20:00 UTC</span></span>
                             </label>
                             <label class="checkbox-label alert-toggle">
                                 <input type="checkbox" id="alert_system" name="alert_system" 
@@ -2150,5 +2150,12 @@ function copyToClipboard(elementId) {
         showToast('📋 Copied');
     });
 }
+
+// 01.12: час щоденного звіту (сервер — 20:00 UTC) показуємо годинником пристрою.
+document.querySelectorAll('[data-utc-hm]').forEach(function (el) {
+    var p = el.getAttribute('data-utc-hm').split(':'), d = new Date();
+    d.setUTCHours(Number(p[0]), Number(p[1]), 0, 0);
+    el.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+});
 </script>
 {% endblock %}

@@ -3264,8 +3264,8 @@ async function loadSchedulerStatus() {
             let html = '';
             for (const job of status.jobs) {
                 const stats = status.job_stats[job.id] || {};
-                const lastRun = stats.last_run ? new Date(stats.last_run).toLocaleTimeString() : 'Never';
-                const nextRun = job.next_run ? new Date(job.next_run).toLocaleTimeString() : 'N/A';
+                const lastRun = stats.last_run ? new Date(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(String(stats.last_run)) ? String(stats.last_run).replace(' ', 'T') + 'Z' : stats.last_run).toLocaleTimeString() : 'Never';
+                const nextRun = job.next_run ? new Date(/^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(String(job.next_run)) ? String(job.next_run).replace(' ', 'T') + 'Z' : job.next_run).toLocaleTimeString() : 'N/A';
                 const successRate = stats.runs > 0 ? Math.round((stats.success / stats.runs) * 100) : 0;
                 
                 html += `

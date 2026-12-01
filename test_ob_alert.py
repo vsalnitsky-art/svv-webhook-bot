@@ -640,7 +640,7 @@ def test_ui_paints_the_row_from_structured_fields():
     # і рендер справді підключений у таблиці логу
     _check("s.event === 'ob_new' && s.x && s.x.parts" in html,
            'розфарбований рендер мусить бути підключений до таблиці логу')
-    _check('_obNewHTML(s.x.parts, esc(s.detail))' in html,
+    _check('_obNewHTML(s.x.parts, esc(_utcTxtLocal(s.detail, s.t)))' in html,
            'із фолбеком на плаский текст, якщо parts немає')
     print('✓ UI фарбує рядок зі структурних полів (1H / 4H / час / ціна)')
 

@@ -758,9 +758,11 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 .rec-an-note{margin-top:10px!important;font-size:11px;color:var(--muted,#8b93a1)}
 
 /* 01.12: назва монети у VSV SIGNALS — завжди повністю (без «PIE…»). Котирування USDT
-   ховаємо (воно однакове в усіх рядках), повний символ — у підказці посилання. */
-#rec-tbl .rec-sym{flex:0 1 auto;min-width:0;overflow:visible;text-overflow:clip}
-#rec-tbl .rec-sym .sym-q{display:none}
+   — як у Watchlist (дрібно, приглушено); не влазить — обрізається саме USDT, а не назва. */
+#rec-tbl .rec-sym{display:flex;align-items:baseline;flex:0 1 auto;min-width:0;overflow:visible;text-overflow:clip}
+#rec-tbl .rec-sym>a{display:inline-flex;align-items:baseline;flex:0 1 auto;min-width:0;white-space:nowrap}
+#rec-tbl .rec-sym .sym-b{flex:0 0 auto}
+#rec-tbl .rec-sym .sym-q{display:inline-block;flex:0 1 auto;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:clip;font:500 9px var(--font);color:var(--muted);margin-left:3px}
 #rec-tbl td.sym{overflow:visible}
 #rec-tbl .rec-ai-slot{flex:0 0 auto;min-width:0;margin-left:auto}
 .rec-an-dlg .rec-an-head{padding-right:40px}

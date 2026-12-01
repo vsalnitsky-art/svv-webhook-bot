@@ -6627,6 +6627,25 @@ function _pcSec(t) { t = Number(t) || 0; return t > 1e12 ? t / 1000 : t; }
 function _pcHM(t) { const d = new Date(_pcSec(t) * 1000); return `${_pz(d.getHours())}:${_pz(d.getMinutes())}`; }
 function _pcDM(t) { const d = new Date(_pcSec(t) * 1000); return `${_pz(d.getDate())}.${_pz(d.getMonth() + 1)}`; }
 function _pcFull(t) { const d = new Date(_pcSec(t) * 1000); return `${_pcDM(t)}.${String(d.getFullYear()).slice(-2)} ${_pcHM(t)}`; }
+// 01.12: наївний ISO-час сервера (без «Z» / зсуву) — це UTC; без позначки браузер
+// прочитав би його як МІСЦЕВИЙ і зсунув на часовий пояс.
+function _asUtc(v) { if (v == null || v === '' || typeof v !== 'string') return v; return /^\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?$/.test(v) ? v.replace(' ', 'T') + 'Z' : v; }
+// 01.12: сервер пише в 🧾 Лог моменти як «DD.MM[.YY] [о] HH:MM[:SS] UTC».
+// На сторінці — ЛИШЕ годинник пристрою: такі підписи переводимо в місцевий час
+// (рік береться з YY, інакше з моменту запису; «майбутнє» > 2 доби → минулий рік).
+function _utcTxtLocal(str, refSec) {
+    if (str == null) return str;
+    const ref = _pcSec(refSec) || (Date.now() / 1000);
+    return String(str).replace(/(\d{2})\.(\d{2})(?:\.(\d{2}))?( о)? (\d{2}):(\d{2})(?::(\d{2}))? UTC/g,
+        (all, dd, mm, yy, o, hh, mi, ss) => {
+            let y = yy ? 2000 + Number(yy) : new Date(ref * 1000).getUTCFullYear();
+            let ms = Date.UTC(y, Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss || 0));
+            if (!yy && ms / 1000 > ref + 2 * 86400) ms = Date.UTC(y - 1, Number(mm) - 1, Number(dd), Number(hh), Number(mi), Number(ss || 0));
+            if (!isFinite(ms)) return all;
+            const t = ms / 1000;
+            return `${_pcDM(t)}${yy ? '.' + String(new Date(ms).getFullYear()).slice(-2) : ''}${o || ''} ${_pcHM(t)}${ss ? ':' + _pz(new Date(ms).getSeconds()) : ''}`;
+        });
+}
 const _PC_MON = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
 function _pcTick(t, type) {
     const d = new Date(_pcSec(t) * 1000);
@@ -6660,11 +6679,11 @@ function _obNewHTML(p, fallback) {
     // Приглушений колір: це довідка, а не момент події.
     if (p.bar_time || p.bar_time_txt) {
         bits.push(`<span style="color:#6b7280">свічка блоку</span> `
-            + `<span style="color:#9aa3b5;font-family:monospace">${p.bar_time ? _pcFull(p.bar_time) : p.bar_time_txt}</span>`);
+            + `<span style="color:#9aa3b5;font-family:monospace">${p.bar_time ? _pcFull(p.bar_time) : _utcTxtLocal(p.bar_time_txt + " UTC")}</span>`);
     }
     // 4) Час появи: слово сіре, ЧИСЛО світле monospace.
     bits.push(`<span style="color:#6b7280">зʼявився</span> `
-        + `<span style="color:#e5e7eb;font-family:monospace">${p.appeared ? _pcFull(p.appeared) : (p.appeared_txt ? p.appeared_txt + ' UTC' : '—')}</span>`);
+        + `<span style="color:#e5e7eb;font-family:monospace">${p.appeared ? _pcFull(p.appeared) : (p.appeared_txt ? _utcTxtLocal(p.appeared_txt + ' UTC') : '—')}</span>`);
     // 4) Швидкість реакції — окремим акцентом: це те, що користувач перевіряє.
     if (p.lag_txt && p.lag_txt !== '—') {
         bits.push(`<span style="color:#6b7280">⚡ виявлено за </span>`
@@ -6695,7 +6714,7 @@ async function exportActivityLog(fmt) {
     // session carries the trade it produced (real + paper) with its chronology.
     // JSON = structured sessions (the analytical format); CSV = flat events with
     // trade-link columns.
-    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    const _sd = new Date(); const stamp = `${_sd.getFullYear()}-${_pz(_sd.getMonth() + 1)}-${_pz(_sd.getDate())}-${_pz(_sd.getHours())}-${_pz(_sd.getMinutes())}-${_pz(_sd.getSeconds())}`;
     let blob, name;
     try {
         if (fmt === 'json') {
@@ -6795,8 +6814,8 @@ async function loadActivityLog() {
                 // 🆕 «Новий OB» малюємо ПО ЗМІСТУ (кольори за природою даних),
                 // решта подій — як раніше, одним кольором.
                 const body = (s.event === 'ob_new' && s.x && s.x.parts)
-                    ? _obNewHTML(s.x.parts, esc(s.detail))
-                    : `<span style="color:#cbd5e1">${esc(s.detail)}</span>`;
+                    ? _obNewHTML(s.x.parts, esc(_utcTxtLocal(s.detail, s.t)))
+                    : `<span style="color:#cbd5e1">${esc(_utcTxtLocal(s.detail, s.t))}</span>`;
                 return `<div style="line-height:1.4">`
                     + `<span style="color:${m[2]};font-weight:900">●</span> `
                     + `<span style="color:#6b7280;font-size:0.64rem">${tt}</span> `
@@ -8228,7 +8247,7 @@ function renderVolradarActiveTableCached() {
 //   { short: '23h' | '45m' | '<1m', full: '23 hours 12 minutes', minutes: number }
 function computeRadarRemaining(expiresAtIso) {
     if (!expiresAtIso) return { short: '?', full: 'unknown', minutes: 0 };
-    const expiresMs = new Date(expiresAtIso).getTime();
+    const expiresMs = new Date(_asUtc(expiresAtIso)).getTime();
     const remainingMs = Math.max(0, expiresMs - Date.now());
     const minutes = Math.floor(remainingMs / 60000);
     if (minutes >= 60) {
@@ -8421,7 +8440,7 @@ function renderVolradarActiveTable(items) {
         const dirIcon = dir === 'BULL' ? '🟢' : '🔴';
         const r = computeRadarRemaining(it.expires_at);
         const ttlColor = r.minutes < 60 ? '#fbbf24' : (r.minutes < 360 ? '#a5b4fc' : '#888');
-        const added = new Date(it.added_at).toLocaleString();
+        const added = new Date(_asUtc(it.added_at)).toLocaleString();
         const zone = `${formatPriceCompact(it.ob_bottom)} – ${formatPriceCompact(it.ob_top)}`;
         return `<tr>
             <td><strong>${it.symbol}</strong></td>
@@ -8481,7 +8500,7 @@ function renderVolradarStats(stats) {
     tbody.innerHTML = stats.map(s => {
         const conv = (s.conversion_rate * 100).toFixed(1);
         const convColor = s.conversion_rate >= 0.5 ? '#22c55e' : (s.conversion_rate >= 0.25 ? '#fbbf24' : '#ef4444');
-        const lastAdded = s.last_added_at ? new Date(s.last_added_at).toLocaleDateString() : '—';
+        const lastAdded = s.last_added_at ? new Date(_asUtc(s.last_added_at)).toLocaleDateString() : '—';
         return `<tr>
             <td><strong>${s.symbol}</strong></td>
             <td>${s.times_added}</td>
@@ -9896,7 +9915,7 @@ function renderSignalSession(sig, events) {
     for (const e of items) {
         const m = meta[e.event] || ['•', e.event || '', '#cbd5e1'];
         const t = fmtT(e.t);
-        const detail = e.detail ? (' — ' + String(e.detail)) : '';
+        const detail = e.detail ? (' — ' + _utcTxtLocal(String(e.detail), e.t)) : '';
         out += `<div style="margin:2px 0;color:#d1d5db">`
              + `<span style="color:#6b7280">${t}</span> `
              + `<span>${m[0]}</span> `
@@ -14987,7 +15006,7 @@ async function exportTradeArchive() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `trade_archive_${new Date().toISOString().slice(0,10)}.json`;
+        a.download = `trade_archive_${(d => `${d.getFullYear()}-${_pz(d.getMonth() + 1)}-${_pz(d.getDate())}`)(new Date())}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -20224,7 +20243,7 @@ function journeyTree(journey, meta) {
         const x = e.x || {};
         let chips = [];
         let detail = e.detail
-            ? `<div style="font-size:0.66rem;color:#9aa3b5;margin-top:1px">${esc(e.detail)}</div>` : '';
+            ? `<div style="font-size:0.66rem;color:#9aa3b5;margin-top:1px">${esc(typeof _utcTxtLocal === 'function' ? _utcTxtLocal(e.detail, e.t) : e.detail)}</div>` : '';
         if (e.event === 'anomaly') {
             col = _JR_AN_COL[x.kind] || col;
             nm = (_JR_AN_UA[x.kind] || 'Аномалія') + (x.hint === 'up' ? ' ▲' : (x.hint === 'dn' ? ' ▼' : ''));

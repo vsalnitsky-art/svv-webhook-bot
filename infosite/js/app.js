@@ -1341,7 +1341,7 @@
     var tUp = "▲" + up.toFixed(0) + "%", tDn = "▼" + dn.toFixed(0) + "%";
     var wDn = ctx.measureText(tDn).width, wUp = ctx.measureText(tUp).width;
     var wRight = wDn + wUp + 6 * hr, xRight = px1 - 6 * hr;
-    var tTitle = "LIQUIDITY · " + String(liq.exchange || "").toUpperCase() + " · " + liqBarsLbl(liq.bars);
+    var tTitle = "LIQUIDITY · " + String(liq.exchange || "").toUpperCase() + " · " + cvT(liqBarsLbl(liq.bars));
     var wTitle = ctx.measureText(tTitle).width, twoLines = false;
     if (px0 + 7 * hr + wTitle + 10 * hr > xRight - wRight) {
       tTitle = "LIQUIDITY · " + String(liq.exchange || "").toUpperCase(); wTitle = ctx.measureText(tTitle).width;
@@ -1406,7 +1406,7 @@
         }
       }
       var dist = mag.dist != null ? (mag.dir === "up" ? "↑" : "↓") + Number(mag.dist).toFixed(2) + "%" : "";
-      var t1 = "🧲 магніт " + _liqPx(mag.lo) + (mag.hi > mag.lo ? "–" + _liqPx(mag.hi) : ""), t2 = dist;
+      var t1 = "🧲 " + cvT("магніт") + " " + _liqPx(mag.lo) + (mag.hi > mag.lo ? "–" + _liqPx(mag.hi) : ""), t2 = dist;
       ctx.font = font(700, 11); var w1 = ctx.measureText(t1).width;
       ctx.font = font(600, 10.5); var w2 = t2 ? ctx.measureText(t2).width + 8 * hr : 0;
       var cw = w1 + w2 + 16 * hr, ch = 18 * vr, cx = XR - cw - 10 * hr, cyy = magY - ch / 2;
@@ -1420,6 +1420,8 @@
     }
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; return taken;
   }
+  // Текст на canvas спостерігач перекладу не бачить → перекладаємо при малюванні.
+  function cvT(x) { try { return (window.VSV_I18N && VSV_I18N.translate) ? (VSV_I18N.translate(x) || x) : x; } catch (e) { return x; } }
   function liqBarsLbl(n) { n = Number(n) || 0; return n >= 48 && n % 24 === 0 ? (n / 24) + " дн" : n + " год"; }
   function liqUsd(v) { v = Number(v) || 0; if (v >= 1e9) return "$" + (v / 1e9).toFixed(2) + "B"; if (v >= 1e6) return "$" + (v / 1e6).toFixed(v >= 1e8 ? 0 : 1) + "M"; if (v >= 1e3) return "$" + (v / 1e3).toFixed(0) + "K"; return "$" + v.toFixed(0); }
 
@@ -3187,6 +3189,7 @@
     document.title = IW_TITLE_USER + " - " + tr("Мій кабінет");
   }
   document.addEventListener("vsv:language", setDocTitle);
+  document.addEventListener("vsv:language", function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} });
   function recDirCell(r) {
     var h = r.hint;
     if (!h) return '<span class="muted" title="' + esc(recT("Напрямок ще не порахований")) + '">—</span>';
