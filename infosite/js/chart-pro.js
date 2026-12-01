@@ -668,8 +668,10 @@
     ['[data-draw="trend"]', "i-trend", "Трендова лінія", "", "Тягніть між двома точками"],
     ['[data-draw="hline"]', "i-hline", "Горизонтальна лінія", "", "Клік для розміщення"],
     ['[data-draw="rect"]', "i-rect", "Прямокутник", "", "Тягніть між двома точками"],
+    ['[data-draw="arc"]', "i-arc", "Дуга", "", "Початок → кінець → вигин"],
     ['[data-draw="fib"]', "i-fib", "Корекція Фібоначчі", "", "Тягніть між двома точками"],
     ['[data-draw="pencil"]', "i-pencil", "Олівець", "", "Вільне малювання"],
+    ['[data-draw="text"]', "i-text", "Текст", "", "Подвійний клік по об’єкту — підпис"],
     ["#tv-undo-draw", "i-undo", "Скасувати", "", "Прибрати останнє малювання"],
     ["#tv-delete-draw", "i-trash", "Видалити об’єкт", "Delete", "Виділений об’єкт"],
     ["#tv-clear-draw", "i-trash", "Очистити малювання", "", "Видалити всі об’єкти"],
@@ -711,7 +713,73 @@
       });
       el.addEventListener("pointerleave", hide);
       el.addEventListener("pointerdown", hide);
+      el.setAttribute("data-tvtip", "1");
     });
+    initGlobalTips();
+  }
+
+  /* 01.12: УСІ підказки інфосайту — в тому самому стилі .tv-tip, що й інструменти
+     графіка («Курсор», «Трендова лінія»). Будь-який елемент із title: на час
+     наведення title ховається (інакше браузер показав би свою сіру підказку) і
+     повертається ТИМ САМИМ текстом — переклад (i18n) його не «перезапише»,
+     бо значення збігається з уже перекладеним. Перший рядок — назва, решта —
+     пояснення. */
+  function initGlobalTips() {
+    var tip = null, tm = null, cur = null;
+    function restore() {
+      if (cur && cur.hasAttribute("data-vtip")) {
+        if (!cur.hasAttribute("title")) cur.setAttribute("title", cur.getAttribute("data-vtip"));
+        cur.removeAttribute("data-vtip");
+      }
+      cur = null;
+    }
+    function hide() { clearTimeout(tm); tm = null; if (tip) { tip.remove(); tip = null; } restore(); }
+    function place(el) {
+      var r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+      var left = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 6));
+      var top = r.bottom + 8;
+      if (top + th > window.innerHeight - 6) top = Math.max(6, r.top - th - 8);
+      tip.style.left = Math.round(left) + "px"; tip.style.top = Math.round(top) + "px";
+    }
+    function show(el, text) {
+      var lines = String(text).split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!lines.length) return;
+      tip = document.createElement("div");
+      tip.className = "tv-tip tv-tip--text" + (lines.length > 1 ? " tv-tip--multi" : "");
+      tip.setAttribute("data-i18n-ignore", "");   /* title уже перекладено — не «склеювати» рядки */
+      var nm = document.createElement("span"); nm.className = "tv-tip-name"; nm.textContent = lines[0];
+      tip.appendChild(nm);
+      if (lines.length > 1) {
+        var h = document.createElement("span"); h.className = "tv-tip-hint"; h.textContent = lines.slice(1).join("\n");
+        tip.appendChild(h);
+      }
+      document.body.appendChild(tip);
+      place(el);
+    }
+    document.addEventListener("pointerover", function (e) {
+      if (e.pointerType === "touch") return;
+      var t = e.target && e.target.closest ? e.target.closest("[title],[data-vtip]") : null;
+      if (t && (t.hasAttribute("data-tvtip") || t.closest(".tv-tip") || t.tagName === "IFRAME")) t = null;
+      if (t === cur) return;
+      hide();
+      if (!t) return;
+      var text = t.getAttribute("title");
+      if (!text || !text.trim()) return;
+      cur = t;
+      t.setAttribute("data-vtip", text);
+      t.removeAttribute("title");
+      tm = setTimeout(function () { if (cur === t && document.body.contains(t)) show(t, text); }, 380);
+    }, true);
+    document.addEventListener("pointerout", function (e) {
+      if (!cur) return;
+      var to = e.relatedTarget;
+      if (to && cur.contains(to)) return;
+      if (e.target === cur || cur.contains(e.target)) hide();
+    }, true);
+    ["pointerdown", "wheel", "keydown"].forEach(function (ev) { document.addEventListener(ev, hide, true); });
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("blur", hide);
+    window.VSV_TIP_HIDE = hide;
   }
 
   function init() {

@@ -812,3 +812,9 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 @media(min-width:1600px){.iw-layout{grid-template-columns:minmax(0,1fr) 300px}}
 @media(min-width:821px) and (max-width:1080px){.iw-layout{grid-template-columns:minmax(0,1fr) 230px}}
 .rec-set-btn{flex:0 0 auto;width:22px;height:20px;padding:0;margin-left:2px;border:1px solid var(--line,#2a2f38);border-radius:5px;background:transparent;font-size:11px;line-height:18px;cursor:pointer;opacity:.55;filter:grayscale(1)}.rec-set-btn:hover{opacity:1;filter:none}.rec-set-btn.on{opacity:1;filter:none;border-color:color-mix(in srgb,var(--long) 55%,var(--line));background:color-mix(in srgb,var(--long) 14%,transparent)}
+
+/* ── 01.12 · єдиний стиль підказок: усі title інфосайту → .tv-tip ── */
+.tv-tip--text{max-width:340px;white-space:normal;line-height:1.4}
+.tv-tip--multi{flex-direction:column;align-items:flex-start;gap:4px}
+.tv-tip--multi .tv-tip-hint{white-space:pre-line;font-size:10.5px}
+.tv-tip--text .tv-tip-name{overflow-wrap:anywhere}
