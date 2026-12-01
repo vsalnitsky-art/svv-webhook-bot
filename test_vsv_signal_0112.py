@@ -34,10 +34,12 @@ def test_pick_requires_exactly_100_btc_30m():
 
 
 def test_caption_only_direction_trigger_sl():
+    """02.12: напрямок + «зміни потребують уваги», БЕЗ рівнів Trigger / SL."""
     cap = vs.vsv_caption('SHORT', _sig(side='SHORT'))
-    assert 'SHORT' in cap and 'Trigger' in cap and 'SL' in cap
+    assert 'SHORT' in cap and 'потребують уваги' in cap
+    assert 'Trigger' not in cap and 'SL' not in cap and '91234' not in cap
     assert 'score' not in cap.lower()
-    assert len([l for l in cap.split('\n') if l.strip()]) == 3
+    assert len([l for l in cap.split('\n') if l.strip()]) == 2
 
 
 def test_render_gif_when_pillow_available():
@@ -133,7 +135,9 @@ def test_gif_without_duplicate_caption_and_colored_compact_0112():
     assert w / h >= 1.55 and w <= 560
     body = src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
     body = src[src.index('def render_gif('):]
-    assert 'fill=col)' in body and "('STOP LOSS', sig.get('sl'), C_SHORT)" in body
+    body = body[:body.index('\ndef ')] if '\ndef ' in body else body
+    assert "'TRIGGER'" not in body and "'STOP LOSS'" not in body and "sig.get('sl')" not in body
+    assert 'ATTN_TEXT' in body and "('▲ LONG' if L else '▼ SHORT')" in body   # напрямок лишився
 
 
 if __name__ == '__main__':

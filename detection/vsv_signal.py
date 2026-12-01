@@ -85,13 +85,17 @@ def _fmt(p) -> str:
     return f'{v:.6f}'.rstrip('0').rstrip('.')
 
 
+ATTN_TITLE = 'УВАГА'
+ATTN_TEXT = 'На графіку відбуваються зміни, що потребують уваги'
+
+
 def vsv_caption(side: str, sig: Dict) -> str:
-    """ЧИСТА: текст під GIF — ЛИШЕ напрямок, Trigger, SL (вимога 01.12)."""
+    """ЧИСТА: текст під GIF / фолбек — напрямок + «зміни потребують уваги».
+    02.12: рівнів (Trigger / SL) НЕ пишемо — вимога користувача."""
     L = side == 'LONG'
     return '\n'.join([
         f"<b>{'🟢 LONG' if L else '🔴 SHORT'}</b>",
-        f"🎯 Trigger: <code>{_fmt(sig.get('trigger'))}</code>",
-        f"🛑 SL: <code>{_fmt(sig.get('sl'))}</code>",
+        f"⚡ {ATTN_TEXT}",
     ])
 
 
@@ -320,7 +324,7 @@ class _Wave:
 
 def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[bytes]:
     """GIF ~1.6с у стилі інфосайту: логотип VSV, монета (картинка + назва),
-    напрямок, Trigger, SL. Немає Pillow → None (сигнал піде текстом)."""
+    напрямок і «зміни потребують уваги» (без рівнів). Немає Pillow → None (сигнал піде текстом)."""
     try:
         from PIL import Image, ImageDraw
     except Exception:
@@ -338,7 +342,14 @@ def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[b
         f_q = _font(18, bold=True)
         f_dir = _font(40, bold=True)
         f_lbl = _font(13, bold=True)
-        f_val = _font(26, mono=True)
+        f_attn = None
+        for _sz in (19, 18, 17, 16, 15):            # підгонка під ширину картки
+            f_attn = _font(_sz, bold=True)
+            try:
+                if f_attn.getlength(ATTN_TEXT) <= W - 24 * 2 - 36:
+                    break
+            except Exception:
+                break
         wave = _Wave('LONG' if L else 'SHORT')
         frames = []
         for i in range(FRAMES):
@@ -388,17 +399,15 @@ def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[b
             fr.alpha_composite(wave.frame(ph), (wx0, wy0))
             d = ImageDraw.Draw(fr)
             d.rounded_rectangle((wx0, wy0, wx1 - 1, wy1 - 1), radius=12, outline=C_LINE)
-            # нижній ряд: Trigger · SL
-            # 🎨 01.12: кожен показник своїм кольором (Trigger бурштин, SL червоний)
-            y0 = 308
-            for k, (lbl, val, col) in enumerate((('TRIGGER', sig.get('trigger'), C_AMBER),
-                                                 ('STOP LOSS', sig.get('sl'), C_SHORT))):
-                x = 24 + k * 304
-                d.rounded_rectangle((x, y0, x + 288, y0 + 78), radius=12,
-                                    fill=tuple(int(14 + c * .10) for c in col), outline=col, width=2)
-                d.rectangle((x, y0 + 12, x + 4, y0 + 66), fill=col)
-                d.text((x + 18, y0 + 11), lbl, font=f_lbl, fill=col)
-                d.text((x + 18, y0 + 34), _fmt(val), font=f_val, fill=col)
+            # нижній ряд (02.12): без рівнів — «зміни на графіку потребують уваги»
+            y0, x0, x1 = 308, 24, W - 24
+            d.rounded_rectangle((x0, y0, x1, y0 + 78), radius=12,
+                                fill=tuple(int(14 + c * .10) for c in C_AMBER), outline=C_AMBER, width=2)
+            d.rectangle((x0, y0 + 12, x0 + 4, y0 + 66), fill=C_AMBER)
+            d.ellipse((x0 + 18, y0 + 14, x0 + 30, y0 + 26),
+                      fill=C_AMBER if pulse > .35 else (90, 70, 30))
+            d.text((x0 + 38, y0 + 11), ATTN_TITLE, font=f_lbl, fill=C_AMBER)
+            d.text((x0 + 18, y0 + 36), ATTN_TEXT, font=f_attn, fill=C_TXT)
             img = fr.convert('RGB')
             if OUT_SCALE != 1:
                 img = img.resize((int(W * OUT_SCALE), int(H * OUT_SCALE)), Image.LANCZOS)

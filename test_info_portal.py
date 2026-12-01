@@ -1060,7 +1060,10 @@ def test_vsv_marks_on_chart_0212():
     _check(m[0]['ct'] == 1000 + 1800 and m[0]['tf'] == '30M', m[0])
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     card = js[js.index('function vsvCard('):js.index('function anomCard(')]
-    _check('Score' not in card and 'Ризик' not in card and 'Trigger' in card and '"SL"' in card, 'картка VSV')
+    _check('Score' not in card and 'Ризик' not in card and 'Trigger' not in card and '"SL"' not in card
+           and 's.tf' not in card and 'потребують уваги' in card and '"SHORT" : "LONG"' in card,
+           'картка VSV: напрямок + увага, без рівнів')
+    _check('trigger' not in m[0] and 'sl' not in m[0], m[0])
     _check('sbrOf(c).concat(anomOf(c)).concat(vsvOf(c))' in js and 'VSV_LOGO' in js
            and 's.kind === "vsv"' in js, 'мітки VSV малюються лого разом із SBR')
     src = open(os.path.join(_HERE, 'web', 'info_portal.py'), encoding='utf-8').read()

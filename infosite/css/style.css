@@ -804,3 +804,4 @@ body.perm-no-sec_terminal .pm-sec_terminal,body.perm-no-sec_signals .pm-sec_sign
 
 /* 02.12: 🔷 картка фірмового сигналу VSV — лого замість літери */
 .iw-sig .h .tag.vsv-tag{background:#0b0f17;padding:1px;display:inline-flex;align-items:center;justify-content:center}.iw-sig .h .tag.vsv-tag img{width:14px;height:14px;display:block}
+.iw-sig .r.vsv-attn{padding:9px 12px 4px}.iw-sig .r.vsv-attn span{text-transform:none;letter-spacing:0;font:600 12px var(--font);line-height:1.45;color:var(--text)}

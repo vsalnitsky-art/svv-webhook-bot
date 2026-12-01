@@ -1985,14 +1985,12 @@
 
   /* 🔷 Картка фірмового сигналу VSV (02.12): бік, час, Trigger, SL — без Score і Ризику. */
   function vsvCard(el, box, s, x, y) {
-    var S = s.side === "SHORT", ct = sct(s), slPct = s.sl && s.trigger ? Math.abs(s.sl / s.trigger - 1) * 100 : null;
-    var row = function (k, v, cls) { return '<div class="r"><span>' + k + '</span><b class="' + (cls || "") + '">' + v + "</b></div>"; };
+    var S = s.side === "SHORT", ct = sct(s);
     el.innerHTML =
       '<div class="h ' + (S ? "short" : "long") + '"><span class="tag vsv-tag"><img src="img/logo.png" alt="VSV"></span>' + (S ? "SHORT" : "LONG") +
-      '<span class="tf">VSV · ' + esc(s.tf || "") + " · " + esc(ct ? locDM(ct) : "") + " " + esc(ct ? locHM(ct) : "") + "</span>" +
+      '<span class="tf">VSV · ' + esc(ct ? locDM(ct) : "") + " " + esc(ct ? locHM(ct) : "") + "</span>" +
       '<button class="x" aria-label="Закрити">×</button></div>' +
-      row("Trigger", fmtPrice(s.trigger), "v-trg") +
-      row("SL", fmtPrice(s.sl) + (slPct != null ? ' <i>' + slPct.toFixed(2) + "%</i>" : ""), "v-sl");
+      '<div class="r vsv-attn"><span>⚡ На графіку відбуваються зміни, що потребують уваги</span></div>';
     el.classList.toggle("is-short", S); el.classList.toggle("is-long", !S); el.classList.remove("is-anom"); el.style.display = "block";
     var bw = box.clientWidth, bh = box.clientHeight, ew = el.offsetWidth, eh = el.offsetHeight;
     var left = Math.min(Math.max(8, x + 14), bw - ew - 8), top = Math.min(Math.max(8, y - eh / 2), bh - eh - 8);

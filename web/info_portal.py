@@ -582,7 +582,7 @@ VSV_MARK_SHOW = 60           # 🔷 фірмових міток VSV на гра�
 def vsv_marks(sigs, tf, min_score, now=None):
     """ЧИСТА: 🔷 фірмові сигнали VSV із сигналів SBR — ТЕ САМЕ правило, що
     `vsv_signal.vsv_pick` (Score ≥ порогу, бік LONG/SHORT). Без Score / Ризику
-    (вимога 02.12: картка VSV — бік, час, Trigger, SL)."""
+    (вимога 02.12: картка VSV — бік, час і «зміни потребують уваги», без рівнів)."""
     b = bar_sec(tf)
     out = []
     for x in sigs or []:
@@ -593,7 +593,7 @@ def vsv_marks(sigs, tf, min_score, now=None):
         if sc + 1e-6 < float(min_score) or x.get('side') not in ('LONG', 'SHORT'):
             continue
         out.append({'side': x['side'], 't': to_sec(x.get('t')), 'ct': sig_close_sec(x, b),
-                    'trigger': x.get('trigger'), 'sl': x.get('sl'), 'n': x.get('n'),
+                    'n': x.get('n'),
                     'tf': str(tf).upper(), 'vsv': True})
     return out[-VSV_MARK_SHOW:]
 
