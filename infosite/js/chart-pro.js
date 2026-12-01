@@ -756,10 +756,14 @@
       document.body.appendChild(tip);
       place(el);
     }
-    document.addEventListener("pointerover", function (e) {
-      if (e.pointerType === "touch") return;
-      var t = e.target && e.target.closest ? e.target.closest("[title],[data-vtip]") : null;
+    var lastX = -1, lastY = -1;
+    function pick(node) {
+      var t = node && node.closest ? node.closest("[title],[data-vtip]") : null;
       if (t && (t.hasAttribute("data-tvtip") || t.closest(".tv-tip") || t.tagName === "IFRAME")) t = null;
+      return t;
+    }
+    function check(node) {
+      var t = pick(node);
       if (t === cur) return;
       hide();
       if (!t) return;
@@ -768,8 +772,32 @@
       cur = t;
       t.setAttribute("data-vtip", text);
       t.removeAttribute("title");
-      tm = setTimeout(function () { if (cur === t && document.body.contains(t)) show(t, text); }, 380);
-    }, true);
+      tm = setTimeout(function () { if (cur === t && t.isConnected) show(t, text); }, 380);
+    }
+    /* pointermove — бо таблиці перемальовуються під нерухомим курсором: новий
+       елемент із title без руху не дає pointerover, і браузер показав би свою
+       сіру підказку поверх нашої. */
+    function onMove(e) {
+      if (e.pointerType === "touch") return;
+      lastX = e.clientX; lastY = e.clientY;
+      check(e.target);
+    }
+    document.addEventListener("pointerover", onMove, true);
+    document.addEventListener("pointermove", onMove, true);
+    /* Елемент під підказкою перемалювали: той самий текст на новому елементі —
+       підказка лишається на місці (без мерехтіння), інакше — ховаємо. */
+    setInterval(function () {
+      if (!cur || cur.isConnected) return;
+      var text = cur.getAttribute("data-vtip"), at = lastX >= 0 ? document.elementFromPoint(lastX, lastY) : null;
+      var t = pick(at);
+      if (t && t.getAttribute("title") === text) {
+        cur = t; t.setAttribute("data-vtip", text); t.removeAttribute("title");
+        if (tip) place(t);
+        return;
+      }
+      var hadTip = !!tip; hide();
+      if (t && !hadTip) check(at);
+    }, 250);
     document.addEventListener("pointerout", function (e) {
       if (!cur) return;
       var to = e.relatedTarget;

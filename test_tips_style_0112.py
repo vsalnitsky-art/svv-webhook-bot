@@ -26,10 +26,20 @@ def test_css_and_versions():
     css = _rd('infosite/css/style.css')
     assert '.tv-tip--multi{flex-direction:column' in css and '.tv-tip--text{max-width:340px' in css
     idx = _rd('infosite/index.html')
-    assert 'chart-pro.js?v=215' in idx and 'style.css?v=287' in idx
+    assert 'style.css?v=287' in idx
     ui = _rd('infosite/js/i18n-ui.js')
     assert '"Початок → кінець → вигин"' in ui and '"Подвійний клік по об’єкту — підпис"' in ui
 
 
+def test_no_flicker_on_rerender_and_no_row_tip():
+    js = _rd('infosite/js/chart-pro.js')
+    i = js.index('function initGlobalTips')
+    seg = js[i:i + 5000]
+    assert '"pointermove", onMove' in seg and 'elementFromPoint' in seg and 'isConnected' in seg
+    app = _rd('infosite/js/app.js')
+    assert 'Подвійний клік — відкрити на графіку на весь екран' not in app    # підказку рядка прибрано
+    assert 'chart-pro.js?v=216' in _rd('infosite/index.html')
+
+
 if __name__ == '__main__':
-    test_global_tips_use_tv_tip_style(); test_css_and_versions(); print('OK 2')
+    test_global_tips_use_tv_tip_style(); test_css_and_versions(); test_no_flicker_on_rerender_and_no_row_tip(); print('OK 3')
