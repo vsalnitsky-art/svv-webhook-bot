@@ -306,6 +306,30 @@ def merge_bars(prev, tail, n=OHLC_BARS):
     return [m[t] for t in sorted(m)][-int(n):]
 
 
+def ohlc_since(p, since):
+    """ЧИСТА (02.12): відповідь графіка лише з НОВИМИ свічками.
+
+    Браузер уже має історію і шле `since` = час своєї останньої ЗАКРИТОЇ свічки.
+    Закриті свічки не змінюються, тож віддаємо лише свічки від `since` включно
+    (вона сама — як точка зшивки) + `ohlc_tail`/`ohlc_n`. Немає такої свічки у
+    вікні сервера (розрив, інший TF, стара історія) → повна відповідь (браузер
+    перезбере історію). Спільний кеш НЕ змінюємо — повертаємо копію."""
+    try:
+        t0 = int(float(since))
+    except (TypeError, ValueError):
+        return p
+    o = p.get('ohlc') if isinstance(p, dict) else None
+    if t0 <= 0 or not o or not p.get('ok'):
+        return p
+    for i in range(len(o) - 1, -1, -1):
+        tt = o[i].get('time')
+        if tt == t0:
+            return dict(p, ohlc=o[i:], ohlc_tail=t0, ohlc_n=len(o))
+        if tt is not None and tt < t0:
+            break
+    return p
+
+
 def ohlc_of(klines, n=OHLC_BARS):
     out = []
     for k in (klines or [])[-int(n):]:
@@ -3412,7 +3436,7 @@ def register_info_portal(app):
             p = dict(p, sig=p['sig'] + '|' + user_perms.sig(pm))
         if p.get('ok') and a.get('sig') and a.get('sig') == p.get('sig'):
             return jsonify({'ok': True, 'same': True, 'sig': p['sig']})
-        return jsonify(p)
+        return jsonify(ohlc_since(p, a.get('since')))
 
     @app.route('/api/info/paper')
     def api_info_paper():

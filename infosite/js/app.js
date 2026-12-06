@@ -2871,6 +2871,69 @@
     if (window.VSV_PRO) { try { window.VSV_PRO.onData(IW, c); } catch (err) { console.error("[VSV_PRO]", err); } }
   }
 
+  /* 02.12: СКЛЕЮВАННЯ СВІЧОК. Закриті свічки не змінюються, тож історію тягнемо
+     один раз, а далі просимо в сервера лише свічки від останньої закритої
+     (`since`) і доклеюємо їх. Історія зберігається в IndexedDB браузера —
+     повернення на монету миттєве, докачується лише хвіст. */
+  var HIST_MAX = 5000, HIST_KEYS = 40, HIST_AGE_MS = 7 * 86400000, HIST_PUT_MS = 60000, COIN_LIVE_MS = 30000;
+  /* ЧИСТА: час останньої ЗАКРИТОЇ свічки (остання — жива). */
+  function ohlcSince(o) { return o && o.length > 1 ? o[o.length - 2].time : 0; }
+  /* ЧИСТА: історія + хвіст сервера (хвіст починається свічкою t0). Немає t0 в історії → null. */
+  function ohlcMergeTail(base, tail, t0) {
+    if (!base || !base.length || !tail || !tail.length || tail[0].time !== t0) return null;
+    for (var i = base.length - 1; i >= 0; i--) {
+      if (base[i].time === t0) { var m = base.slice(0, i).concat(tail); return m.length > HIST_MAX ? m.slice(m.length - HIST_MAX) : m; }
+      if (base[i].time < t0) break;
+    }
+    return null;
+  }
+  var HIST = (function () {
+    var dbp = null, putAt = {}, IDX = "vsv_hist_idx";
+    function db() {
+      if (dbp) return dbp;
+      dbp = new Promise(function (res) {
+        try {
+          if (!window.indexedDB) return res(null);
+          var r = indexedDB.open("vsv_hist", 1);
+          r.onupgradeneeded = function () { try { r.result.createObjectStore("bars", { keyPath: "k" }); } catch (e) {} };
+          r.onsuccess = function () { res(r.result); };
+          r.onerror = function () { res(null); };
+        } catch (e) { res(null); }
+      });
+      return dbp;
+    }
+    function idx() { try { return JSON.parse(localStorage.getItem(IDX) || "{}") || {}; } catch (e) { return {}; } }
+    function get(k) {
+      return db().then(function (d) {
+        if (!d) return null;
+        return new Promise(function (res) {
+          try {
+            var q = d.transaction("bars").objectStore("bars").get(k);
+            q.onsuccess = function () { var v = q.result; res(v && v.bars && v.bars.length && Date.now() - v.t < HIST_AGE_MS ? v.bars : null); };
+            q.onerror = function () { res(null); };
+          } catch (e) { res(null); }
+        });
+      });
+    }
+    function put(k, o) {
+      var now = Date.now();
+      if (!o || o.length < 3 || (putAt[k] && now - putAt[k] < HIST_PUT_MS)) return;
+      putAt[k] = now;
+      var bars = o.slice(Math.max(0, o.length - 1 - HIST_MAX), o.length - 1);   // лише ЗАКРИТІ
+      db().then(function (d) {
+        if (!d) return;
+        try {
+          var st = d.transaction("bars", "readwrite").objectStore("bars"), ix = idx();
+          st.put({ k: k, bars: bars, t: now }); ix[k] = now;
+          var ks = Object.keys(ix).sort(function (a, b) { return ix[a] - ix[b]; });
+          while (ks.length > HIST_KEYS) { var old = ks.shift(); delete ix[old]; try { st.delete(old); } catch (e) {} }
+          try { localStorage.setItem(IDX, JSON.stringify(ix)); } catch (e) {}
+        } catch (e) {}
+      });
+    }
+    return { get: get, put: put };
+  })();
+
   var coinBusy = false, coinSeq = 0, coinPromise = null;
   // 01.12: SBR, ⚠ Сигнали і «Обсяг» — разові: на старті й при ЗМІНІ МОНЕТИ вимкнені.
   var EPHEMERAL_LAYERS = ["show_sbr", "show_anom"];
@@ -2900,11 +2963,31 @@
       sigCard(null); if (LQ && LQ.on && LQ.sym !== sym) liqOff();
       IW.liveBar = null;
     }
-    var want = iwKey();
+    var want = iwKey(), hk = sym + "|" + IW.tf;
     var q = "/api/info/coin?symbol=" + encodeURIComponent(sym) + "&tf=" + IW.tf + "&ob_tf=" + IW.ob_tf + "&vob_tf=" + IW.vob_tf + "&poc_days=" + IW.poc_days + "&poc_tf=" + IW.poc_tf + "&hl_tf=" + IW.hl_tf + "&sbr_tf=" + IW.sbr_tf + "&shl_tf=" + IW.shl_tf + (IW.show_anom ? "&anom=1" : "") + (VOL.on ? "&vol=1" : "") + (IW.sig && !force ? "&sig=" + encodeURIComponent(IW.sig) : "");
-    var request = api(q).then(function (c) {
+    /* база для склеювання: поточні свічки тієї самої монети й TF, інакше — IndexedDB */
+    var cur = IW.coin && IW.coin.symbol === sym && IW.coin.tf === IW.tf && IW.coin.ohlc && IW.coin.ohlc.length ? IW.coin.ohlc : null;
+    var baseP = cur ? Promise.resolve(cur) : HIST.get(hk).then(function (h) {
+      if (h && req === coinSeq && want === iwKey() && IW.series && force) {
+        try { IW.series.setData(h); IW.lastT = null; centerView(h.length); setNote(""); } catch (e) {}   // миттєвий показ з кешу
+      }
+      return h;
+    }, function () { return null; });
+    var request = baseP.then(function (base) {
+      // поточні свічки: остання — жива, шиємо по передостанній; кеш IndexedDB — лише закриті
+      var since = cur ? ohlcSince(cur) : (base && base.length ? base[base.length - 1].time : 0);
+      return api(q + (since ? "&since=" + since : "")).then(function (c) {
+        if (c && c.ohlc_tail != null) {
+          var m = ohlcMergeTail(base, c.ohlc, c.ohlc_tail);
+          if (!m) return api(q.replace(/&sig=[^&]*/, ""));                // розрив → повна історія
+          c.ohlc = m;
+        }
+        return c;
+      });
+    }).then(function (c) {
       if (req !== coinSeq || want !== iwKey() || c.same) return c;
-      IW.coin = c; IW.sig = c.sig || "";
+      IW.coin = c; IW.sig = c.sig || ""; IW.coinAt = Date.now();
+      if (c.ok && c.ohlc && c.ohlc.length) HIST.put(hk, c.ohlc);
       renderHead(); renderQuotes(); drawCoin(c, force);
       if (!c.ok || c.ob_wait || c.vob_wait || c.hl_wait || c.sbr_wait || c.vol_wait || (c.vsplit && c.vsplit.fill)) setTimeout(function () { if (req === coinSeq && want === iwKey()) loadCoin(false, true); }, 4000);
       return c;
@@ -3695,7 +3778,9 @@
     });
   }
 
-  function syncMarket() { return Promise.all([loadRows(), loadCoin(false), loadPaper()]); }
+  /* 02.12: поки свічка йде живим потоком біржі, графік (структура, OB/VOB…) опитуємо раз на 30с, а не щокроку. */
+  function coinDue() { return !(IW.live && IW.live.ok && IW.live.ok()) || !IW.coinAt || Date.now() - IW.coinAt >= COIN_LIVE_MS; }
+  function syncMarket() { return Promise.all([loadRows(), coinDue() ? loadCoin(false) : Promise.resolve(null), loadPaper()]); }
   function syncProfile() { return Promise.all([loadMine().catch(function () { return null; }), refreshAuth()]); }
   function syncAccount() { return Promise.all([refreshNotify(), refreshTrade()]); }
   function syncAll() {

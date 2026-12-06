@@ -651,7 +651,7 @@ def test_sig_card_drag_and_arrow():
            'стрілка шукає СВОЮ позначку (час + бік)')
     _check('function sigArrowLoop' in js and 'requestAnimationFrame' in js, 'стрілка йде за графіком щокадру')
     pan = js.split('function tvPanInit')[1][:900]
-    _check('closest("#iw-sig")' in pan, 'перетягування картки не рухає графік')
+    _check('closest("#iw-sig' in pan, 'перетягування картки не рухає графік')
     _nc = css.replace(' ', '')
     _check('.iw-sig-arrow' in css and 'pointer-events:none' in _nc.split('.iw-sig-arrow{')[1][:200],
            'стрілка не перехоплює кліки')

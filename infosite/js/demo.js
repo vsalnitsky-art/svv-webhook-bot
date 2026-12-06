@@ -27,6 +27,8 @@
     if(ai>20&&ref.length)out[ai].volume=ref[Math.floor(ref.length/2)]*4.5;
     return out;
   }
+  /* 02.12: як сервер (ohlc_since) — лише свічки від since, якщо вона є у вікні. */
+  function demoSince(c,since){var t0=Number(since)||0,o=c.ohlc||[];if(!t0)return c;for(var i=o.length-1;i>=0;i--){if(o[i].time===t0){var r=Object.assign({},c);r.ohlc=o.slice(i);r.ohlc_tail=t0;r.ohlc_n=o.length;return r}if(o[i].time<t0)break}return c}
   function coin(q){
     var sym=q.get("symbol")||"BTCUSDT",tf=q.get("tf")||"15m",o=candles(sym,tf),last=o[o.length-1].close,step={"15m":900,"30m":1800,"1h":3600,"4h":14400,"1d":86400}[tf]||900;
     var vseed=hash(sym+tf+"v");function vr(){vseed=(Math.imul(vseed,1664525)+1013904223)>>>0;return vseed/4294967296}
@@ -56,7 +58,7 @@
     if(path==="/api/me/drawings"){state.draw=state.draw||{};if(method==="POST"){if(state.wl.indexOf(body.symbol)<0)return{ok:false,error:"монети немає у вашому WATCHLIST — малюнок не збережено",draw:state.draw};if((body.items||[]).length)state.draw[body.symbol]=body.items;else delete state.draw[body.symbol]}return{ok:true,draw:state.draw}}
     if(path==="/api/info/rows")return{rows:Object.keys(market).map(function(s){return{symbol:s,price:market[s][0],chg24:market[s][1],mm:s==="BTCUSDT"?{dir:"SHORT",str:77}:null}})};
     if(path==="/api/info/universe")return{symbols:Object.keys(market).concat(["ADAUSDT","LINKUSDT","AVAXUSDT","TONUSDT"])};
-    if(path==="/api/info/coin")return coin(q);
+    if(path==="/api/info/coin")return demoSince(coin(q),q.get("since"));
     if(path==="/api/info/paper")return paper();
     if(path==="/api/info/paper/days"){var t=now();return{ok:true,items:[[t-7200,2.59,2.56],[t-12600,.42,.31]]}}
     if(path==="/api/info/recommended")return recommended();
