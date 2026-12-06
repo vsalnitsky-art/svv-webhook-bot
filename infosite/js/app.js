@@ -3241,7 +3241,7 @@
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td></tr>";
     }).join("");
   }
-  var PP_REASON = { manual: "✋ Закрито вручну", stop_loss: "🛡 Stop Loss", take_profit: "🎯 Take Profit", manual_sl: "🛡 Manual SL", manual_tp: "🎯 Manual TP-2", pilot_target: "🎯 Автопілот: ціль досягнута", breakeven: "🟰 Беззбиток", breakeven_close: "⚖️ Беззбиток", sbr_exit: "🔔 Протилежний сигнал SBR", sbr_trail_exit: "🔔⏳ Трейл після SBR", opposite_ob_exit: "🧱 Новий протилежний OB", mm_flat_exit: "🧮 VSV LiQ ⚖ рівновага", mm_against_exit: "🧮 VSV LiQ проти", reverse_signal: "🔄 Протилежний сигнал (реверс)", mirror_close: "🪞 Дзеркало: бот закрив угоду", reverse_smc: "🔄 Розворот структури", exh_exit: "🎯 Досягнення вершини", spring_fired_exit: "💥 Пружина вистрілила", ai_exit: "🤖 Вихід ШІ", ai_pro_exit: "🧠 Проф. вихід ШІ", forecast_1h_exit: "🔮 Прогноз 1H проти", forecast_4h_exit: "🔮 Прогноз 4H проти", forecast_1h_confluence: "🔮 Прогноз 1H + розворот", decision_exit: "🧠 Decision проти", signal_exit_and: "🔗 Усі вердикти проти", htf_flip: "📡 Розворот старшого TF", time_stop: "⏱ Вихід за часом", trailing_stop: "📈 Трейлінг-стоп", external_close: "🌐 Закрито на біржі", auto_gate_wait: "⏸ Пауза Auto-gate", bos_2_partial: "✂️ Часткове BOS-2", bos_3_partial: "✂️ Часткове BOS-3", bos_4_partial: "✂️ Часткове BOS-4", fuel_flipped: "⛽ VSV розвернувся", fuel_faded: "⛽ VSV згас" };
+  var PP_REASON = { manual: "✋ Закрито вручну", stop_loss: "🛡 Stop Loss", take_profit: "🎯 Take Profit", manual_sl: "🛡 Manual SL", manual_tp: "🎯 Manual TP-2", pilot_target: "🎯 Автопілот: ціль досягнута", breakeven: "🟰 Беззбиток", breakeven_close: "⚖️ Беззбиток", sbr_exit: "🔔 Протилежний сигнал SBR", sbr_trail_exit: "🔔⏳ Трейл після SBR", opposite_ob_exit: "🧱 Новий протилежний OB", mm_flat_exit: "🧮 VSV LiQ ⚖ рівновага", mm_against_exit: "🧮 VSV LiQ проти", reverse_signal: "🔄 Протилежний сигнал (реверс)", mirror_close: "🪞 Дзеркало: бот закрив угоду", reverse_smc: "🔄 Розворот структури", exh_exit: "🎯 Відкат від вершини", spring_fired_exit: "💥 Пружина вистрілила", ai_exit: "🤖 Вихід ШІ", ai_pro_exit: "🧠 Проф. вихід ШІ", forecast_1h_exit: "🔮 Прогноз 1H проти", forecast_4h_exit: "🔮 Прогноз 4H проти", forecast_1h_confluence: "🔮 Прогноз 1H + розворот", decision_exit: "🧠 Decision проти", signal_exit_and: "🔗 Усі вердикти проти", htf_flip: "📡 Розворот старшого TF", time_stop: "⏱ Вихід за часом", trailing_stop: "📈 Трейлінг-стоп", external_close: "🌐 Закрито на біржі", auto_gate_wait: "⏸ Пауза Auto-gate", bos_2_partial: "✂️ Часткове BOS-2", bos_3_partial: "✂️ Часткове BOS-3", bos_4_partial: "✂️ Часткове BOS-4", fuel_flipped: "⛽ VSV розвернувся", fuel_faded: "⛽ VSV згас" };
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
   function ppPeakShare(c) {
     if (!c || c.reason !== "exh_exit") return null;
@@ -3254,7 +3254,9 @@
   function ppReason(c) {
     var t = esc(PP_REASON[c.reason] || c.reason || "—"), v = ppPeakShare(c);
     if (v == null) return t;
-    return t + ' <b class="pp-share ' + (v >= 80 ? "hi" : v >= 50 ? "mid" : "lo") + '" title="Capture: зафіксовано ' + v + '% від MFE угоди">' + v + "%</b>";
+    var pk = Math.max(Number(c.peak_pnl_pct), Number(c.pnl_pct)), give = Math.max(0, pk - Number(c.pnl_pct));
+    return t + ' <b class="pp-share ' + (v >= 80 ? "hi" : v >= 50 ? "mid" : "lo") + '" title="Capture: зафіксовано ' + v + '% від MFE угоди">' + v + "%</b>"
+      + (give > 0 ? ' <span class="muted">−' + give.toFixed(2) + "%</span>" : "");
   }
   function ppRenderClosed(d) {
     var rows = d.closed || [], tb = $("#pp-closed tbody"); $("#pp-closed-n").textContent = rows.length;

@@ -5042,6 +5042,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <span>Напрямки: <span class="aip-chip" data-aip-side="allow_long" onclick="aipChip(this)">▲ LONG</span> <span class="aip-chip" data-aip-side="allow_short" onclick="aipChip(this)">▼ SHORT</span></span>
             <label title="Монета Пружини береться в роботу ШІ з цього заряду (0-100)">заряд ≥ <input type="number" id="aip-min-charge" min="0" max="100" step="5" style="width:52px" onchange="aipSave()"></label>
             <label title="Книга угод ШІ: авто — за правилом TRD · Trade Manager · Test Mode; або завжди 🧪 paper / 🏦 реальна">книга <select id="aip-book" onchange="aipSave()"><option value="auto">авто</option><option value="paper">🧪 paper</option><option value="real">🏦 реальна</option></select></label>
+            <label class="sm-checkbox" title="🏦 Реальні угоди ШІ з монет 🌀 Пружини WATCHLIST. Вимкнено — сигнали з цієї Пружини відкриваються лише в 🧪 paper (Test Mode), реальна угода не відкривається. Paper не обмежує."><input type="checkbox" id="aip-real-wl" onchange="aipSave()"> 🏦 реальні з 🌀 WATCHLIST</label>
+            <label class="sm-checkbox" title="🏦 Реальні угоди ШІ з монет 🔭 Пружини — скан біржі. Вимкнено — сигнали з цієї Пружини відкриваються лише в 🧪 paper (Test Mode), реальна угода не відкривається. Paper не обмежує."><input type="checkbox" id="aip-real-scan" onchange="aipSave()"> 🏦 реальні з 🔭 скану біржі</label>
             <label title="Скільки угод ШІ може бути відкрито одночасно">одночасно ≤ <input type="number" id="aip-max-open" min="1" max="50" step="1" style="width:46px" onchange="aipSave()"></label>
             <label title="Нових угод ШІ за 30 хв (кілька монет одночасно = одна подія ринку)">за 30 хв ≤ <input type="number" id="aip-max-30" min="1" max="20" step="1" style="width:46px" onchange="aipSave()"></label>
             <label title="Протилежний бік по тій самій монеті — не раніше ніж через N хв">фліп ≥ <input type="number" id="aip-flip" min="0" max="1440" step="10" style="width:56px" onchange="aipSave()"> хв</label>
@@ -7183,7 +7185,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false);
+        ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off');
         vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf);
@@ -7366,6 +7368,8 @@ async function aipSave() {
         sl_enabled: !!(g('aip-sl-on') || {}).checked, discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,
         exh_exit: !!(g('aip-exh-exit') || {}).checked,
+        real_from_wl: !!(g('aip-real-wl') || {}).checked,
+        real_from_scan: !!(g('aip-real-scan') || {}).checked,
         discharge_tf: (g('aip-dis-tf') || {}).value || '1h', discharge_bars_15m: n('aip-dis-bars15', 2),
         rdy_filter: (g('aip-rdy') || {}).value || 'off',
         sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 4), min_conf: n('aip-min-conf', 40), learning_enabled: !!(g('aip-learn') || {}).checked,
@@ -12913,7 +12917,7 @@ function reasonLabel(r) {
         'spring_fired_exit': '💥 Пружина вистрілила',
         'ai_exit': '🤖 Вихід ШІ',
         'ai_pro_exit': '🧠 Проф. вихід ШІ',
-        'exh_exit': '🎯 Досягнення вершини',
+        'exh_exit': '🎯 Відкат від вершини',
         'sbr_trail_exit': '🔔⏳ SBR трейл',
         'signal_exit_and': '🔗 AND (усі проти)',
         'pilot_target': '🎯 Автопілот (ціль)',
@@ -12955,7 +12959,10 @@ function peakShareHTML(c) {
     const v = peakShareOf(c);
     if (v == null) return '';
     const col = v >= 80 ? '#20b26c' : (v >= 50 ? '#f7a600' : '#ef454a');
-    return ` <b style="color:${col};font-family:monospace" title="Взято ${v}% від вершини (піку) угоди: результат ÷ пік">${v}%</b>`;
+    const pk = closedPeakPct(c), give = (pk != null && isFinite(Number(c.pnl_pct))) ? Math.max(0, pk - Number(c.pnl_pct)) : null;
+    const tip = `Результат ${Number(c.pnl_pct).toFixed(2)}% · пік угоди +${Number(pk).toFixed(2)}% → взято ${v}% піку, віддано на відкаті ${give != null ? give.toFixed(2) : '—'}%`;
+    return ` <b style="color:${col};font-family:monospace" title="${tip}">взято ${v}% піку</b>`
+        + (give != null && give > 0 ? ` <span style="color:#8b93a1;font-family:monospace" title="${tip}">· віддано ${give.toFixed(2)}%</span>` : '');
 }
 
 // 🏷 Бейдж закритої реальної угоди (картка як у застосунку біржі): монета ·
@@ -19848,7 +19855,7 @@ function springFireCellHTML(p) {
 function exhTrailBadgeHTML(p) {
     const t = p && p.exh_trail;
     if (!t || t.stop_px == null) return '';
-    const tip = '🎯 Досягнення вершини руху (Виснаження угоди ' + (t.pct != null ? t.pct : '—') + '%): '
+    const tip = '🎯 Вихід на відкаті від вершини (Виснаження угоди ' + (t.pct != null ? t.pct : '—') + '%): '
         + 'вершина ' + fmtPriceJS(t.best_px) + ' · стоп ' + fmtPriceJS(t.stop_px)
         + ' · не гірше ' + fmtPriceJS(t.floor_px) + ' — відкат до стопа закриє угоду (веде бот)';
     return `<b title="${tip}" style="margin-left:4px;color:#22d3ee;font-size:0.68rem">🎯 ${fmtPriceJS(t.stop_px)}</b>`;

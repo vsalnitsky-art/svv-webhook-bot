@@ -24,7 +24,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 # ── налаштування (ключі СКАНЕРА — там, де всі сигнали) ──
 # 🧠 Окремих тумблерів «професійного фільтра / OOS-моделі» більше НЕМАЄ
@@ -49,6 +49,10 @@ AI_DEFAULTS = {
     'allow_long': True,
     'allow_short': True,
     'book': 'auto',            # 'auto' (TRD · TM · Test Mode) | 'paper' | 'real'
+    # 🏦 РЕАЛЬНІ угоди ШІ — з якої Пружини дозволено (07.12). Вимкнено → угода з
+    # цієї Пружини йде лише в 🧪 paper (реальну не відкриваємо). Paper не чіпає.
+    'real_from_wl': True,      # 🌀 Пружина WATCHLIST
+    'real_from_scan': True,    # 🔭 Пружина — скан біржі
     'max_open': 50,             # одночасно відкритих угод ШІ
     'max_per_30m': 25,          # нових угод ШІ за 30 хв (кластер = одна подія ринку)
     'flip_cooldown_min': 180,  # протилежний бік по тій самій монеті — не раніше
@@ -170,6 +174,19 @@ BLOCK_LOG_GAP = 900            # однакова відмова ШІ в лог 
 HEARTBEAT_SEC = 900            # 🤖 «огляд» ШІ в 🧾 Лог — раз на 15 хв або на зміну точок входу
 
 
+def ai_book_for_src(s: Optional[Dict], src: Optional[str]) -> Tuple[str, str]:
+    """🏦 Книга угоди ШІ з урахуванням Пружини-джерела (07.12). ЧИСТА.
+    → (книга, причина). Джерелу заборонено реальні угоди → 'paper' (реальну не
+    відкриваємо); інакше книга з налаштувань. src: 'wl' | 'scan' | інше."""
+    s = s or {}
+    book = s.get('book') or 'auto'
+    key = {'wl': 'real_from_wl', 'scan': 'real_from_scan'}.get(str(src or '').lower())
+    if key and s.get(key) is False and book in ('auto', 'real'):
+        name = '🌀 Пружини WATCHLIST' if key == 'real_from_wl' else '🔭 Пружини — скан біржі'
+        return 'paper', f'реальні угоди з {name} вимкнено → 🧪 paper'
+    return book, ''
+
+
 def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     """🤖 Налаштування ШІ з валідацією. ЧИСТА. Невідоме / биті → дефолт."""
     s = dict(AI_DEFAULTS)
@@ -177,7 +194,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     for k in ('enabled', 'exit_enabled', 'allow_long', 'allow_short', 'learning_enabled',
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
-              'brain_all_scenarios'):
+              'brain_all_scenarios', 'real_from_wl', 'real_from_scan'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -3340,7 +3357,7 @@ class AiEngine:
                 if s.get('enabled') and ep is not None and ready:
                     self._try_signal(S, best, rec, vw, ep, now, professional=pro, brain=bc,
                                      feat=feat, sim=sim, anti_sim=anti_sim, eb=view[S]['etalon'],
-                                     rdy=rv, discharge=ds, kn=kn, scen_note=_snote)
+                                     rdy=rv, discharge=ds, kn=kn, scen_note=_snote, src=src)
                 if ep is not None:
                     why = episode_done(ep, now, charged)
                     if why:
@@ -3451,7 +3468,7 @@ class AiEngine:
 
     def _try_signal(self, S, sc_res, rec, vw, ep, now, professional=None, brain=None,
                     feat=None, sim=None, anti_sim=None, eb=None, rdy=None, discharge=None,
-                    kn=None, scen_note=''):
+                    kn=None, scen_note='', src=None):
         """🤖 ВЛАСНИЙ СЦЕНАРІЙ ШІ (22.11): ворота бота (кнопки напрямку, VSV,
         Пружини, OB/PD/…, черги) НЕ діють — ШІ відкриває СВОЮ угоду за своїми
         правилами (налаштування ШІ) і далі супроводжує лише її."""
@@ -3547,8 +3564,11 @@ class AiEngine:
                      ai_plan=plan or None, ai_confidence=brain.get('confidence'),
                      ai_sim=sim, professional_quality=pro_side.get('quality'))
         res = None
+        _book, _book_why = ai_book_for_src(s, src or (ep or {}).get('src'))
+        if _book_why:
+            self._ai_log(S, 'signal', f"🤖 ШІ {side}: {_book_why}", side=side)
         try:
-            res = tm.ai_open(S, side, plan=plan or None, book=s.get('book') or 'auto',
+            res = tm.ai_open(S, side, plan=plan or None, book=_book,
                              sl_fallback_pct=s.get('sl_fallback_pct'), place_sl=sl_on,
                              feat=feat, scenario=scen.get('key'),
                              scenario_name=scen.get('name'), context=pro_compact or {},

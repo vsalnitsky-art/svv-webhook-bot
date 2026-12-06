@@ -209,8 +209,8 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # 🌐 01.12: ті самі скрипти перекладу, що інфосайт і base.html бота — кабінет і
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
-    'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=275',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=288',
+    'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=289',
     'i18n.js?v=275'))
 
 

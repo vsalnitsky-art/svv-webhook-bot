@@ -209,6 +209,7 @@ window.VSV_I18N_DICTIONARIES = {
     "🪞 Дзеркало: бот закрив угоду": "🪞 Mirror: bot closed the trade",
     "🔄 Розворот структури": "🔄 Structure reversal",
     "🎯 Досягнення вершини": "🎯 Peak reached",
+    "🎯 Відкат від вершини": "🎯 Pullback from peak",
     "💥 Пружина вистрілила": "💥 Spring released",
     "🤖 Вихід ШІ": "🤖 AI exit",
     "🧠 Проф. вихід ШІ": "🧠 Professional AI exit",
