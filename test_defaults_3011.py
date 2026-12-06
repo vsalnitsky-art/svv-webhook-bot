@@ -60,7 +60,7 @@ def test_fuel_filter_and_vsv_blocks_defaults():
 def test_ai_sbr_spring_defaults():
     _has(_block('detection/ai_signals.py', 'AI_DEFAULTS = {'), [
         ('enabled', 'True'), ('min_charge', '35'), ('max_open', '50'), ('max_per_30m', '25'),
-        ('rdy_filter', "'banner'"), ('discharge_tf', "'v15'")])
+        ('rdy_filter', "'off'"), ('discharge_tf', "'v15'")])
     _has(_block('detection/sbr_signals.py', 'DEFAULT_SETTINGS = {'), [
         ('alarm_tfs', "['30m']"), ('alarm_tm', "'on'"), ('alarm_ai', "'on'")])
     s = _src('detection/spring_scan.py')
@@ -74,7 +74,7 @@ def test_ai_settings_still_valid():
     m = importlib.util.module_from_spec(sp)
     sp.loader.exec_module(m)
     n = m.ai_settings_norm({})
-    assert n['discharge_tf'] == 'v15' and n['rdy_filter'] == 'banner' and n['max_open'] == 50
+    assert n['discharge_tf'] == 'v15' and n['rdy_filter'] == 'off' and n['max_open'] == 50
 
 
 if __name__ == '__main__':

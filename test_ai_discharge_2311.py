@@ -46,8 +46,8 @@ def test_defaults():
     d = A.ai_settings_norm({})
     assert d['sl_enabled'] is False
     assert d['discharge_confirm'] is True and d['discharge_bars'] == 1
-    assert d['false_start_exit'] is True and d['rdy_filter'] == 'banner'  # дефолт 30.11
-    assert A.ai_settings_norm({'rdy_filter': 'zzz'})['rdy_filter'] == 'banner'
+    assert d['false_start_exit'] is True and d['rdy_filter'] == 'off'  # дефолт 07.12
+    assert A.ai_settings_norm({'rdy_filter': 'zzz'})['rdy_filter'] == 'off'
     assert A.ai_settings_norm({'discharge_bars': 9})['discharge_bars'] == 4
 
 

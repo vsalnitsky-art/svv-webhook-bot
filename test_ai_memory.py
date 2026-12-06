@@ -201,6 +201,23 @@ def test_panel_renders_memory():
         _check(k in html and k in A.AI_DEFAULTS, k)
 
 
+def test_scenario_edge_by_expectancy_not_breakeven_wr_0712():
+    """07.12: сценарій із WR 36% і додатним R (є «flat») мозок вмикає;
+    з тим самим WR, але від'ємним R — ні."""
+    def mk(key, side, res_r):
+        out = []
+        for i, (res, r) in enumerate(res_r):
+            out.append({'kind': 'entry', 'done': True, 'key': f'{key}{side}{i}', 'symbol': f'C{i}USDT',
+                        'side': side, 'scen': key, 'res': res, 'r': r, 't': 1000 + i * 3600, 'src': 'live'})
+        return out
+    good = [('win', 1.5)] * 36 + [('flat', 0.3)] * 40 + [('loss', -1.0)] * 24
+    bad = [('win', 1.5)] * 36 + [('loss', -1.0)] * 64
+    L = M.learn(mk('E3', 'LONG', good) + mk('E3', 'SHORT', bad))
+    _check(L['scen']['E3|LONG']['edge'] is True, L['scen']['E3|LONG'])
+    _check(L['scen']['E3|SHORT']['edge'] is False, L['scen']['E3|SHORT'])
+    _check(M.SCEN_MIN_WR <= 35, M.SCEN_MIN_WR)
+
+
 if __name__ == '__main__':
     fs = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     for f in fs:
