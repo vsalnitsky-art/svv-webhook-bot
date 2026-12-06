@@ -1,0 +1,599 @@
+"""🧠 СУПЕР МОЗОК ШІ — пам'ять випадків і навчання на ній (вимога 06.12).
+
+Дослівно: «розробив алгоритм для наповнення супер мозку ШІ бота, переносити
+саму корисну інформацію із досліджень і аналізів бота… Розвивай її як мінімум
+до об'єму в 300 мегабайт… ігнорується хороших сигналів… ранніми виходами…
+задіювати всі сценарії, а не лише ті що увімкнені».
+
+ЩО БУЛО НЕ ТАК (аналіз вкладень 06.12):
+• мозок учився з журналу-блобу на 3000 записів (налаштування БД) і з бази
+  еталонів на 240 угод; епізоди без сигналу автоочистка стирала через 7 днів —
+  разом з усіма відмовами «чому не відкрито» та їх наслідком. Тобто «пам'ять»
+  постійно губилась;
+• ворота входу ніхто не судив за результатом: за 8 год після відмови точки,
+  зарізані 🏆🧠 мозком еталонів, дали 55% ✅ (+2.15% у кінці) проти 40% у
+  точок, що стали угодою; повторні спроби — 60%; банер VSV-Готовність
+  ⚖/LONG проти SHORT-входу — 79%. Натомість «впевненість < N», «потенціал <»,
+  банер SHORT проти LONG — справді рятували (11 / 0 / 16%);
+• 🤖 вихід ШІ (127 угод): сер. +0.33%, віддавав 1.17% піку, 56 закрито в
+  мінус; 🎯 вихід на кульмінації — +2.49% і 95% у плюсі.
+
+РІШЕННЯ — окрема таблиця `sob_ai_memory` (кожен випадок окремим рядком, з
+ПОВНИМ контекстом) + ЧИСТЕ навчання над нею:
+1. ВХІД — кожна готова точка (обидва боки, E1–E4, і та, що стала угодою, і та,
+   що ні) з усім, що бачив бот: складові балу, етапи сценарію, Пружина, чек-
+   лист мозку, план, розряд, VSV-Готовність, напрямок і список аномалій,
+   графік 15m/1h/4h, причина відмови; результат — тіньовий (+1.5R раніше −1R),
+   шлях ціни після входу;
+2. ВИХІД — кожне закриття угоди ШІ і що ціна зробила ПІСЛЯ (зарано / вчасно);
+3. УГОДА — повний запис закритої угоди ШІ (вхід, план, події дослідження, уроки).
+Плюс разовий перенос історії з епізодів і досліджень (`backfill_cases`).
+
+Що мозок робить із пам'яттю (усе з порогами вибірки, усушкою до нуля і стелею):
+• ВОРОТА: кожна причина відмови отримує фактичний результат. Причина, яка
+  систематично відсікала КРАЩІ точки, ніж ті, що проходили, перестає
+  блокувати (override). Захисні межі (ліміти угод, вимкнені напрямки, головний
+  тумблер, мозок графіка, R < 1.3) — НІКОЛИ;
+• СЦЕНАРІЇ: сценарій входу, вимкнений у налаштуваннях, мозок вмикає сам, коли
+  пам'ять показує перевагу саме для цього боку (і вимкнути без переваги —
+  теж: увімкнене людиною лишається);
+• k-NN: найближчі ✅/❌ випадки пам'яті — друга думка проти «ні» мозку еталонів;
+• ВИХІД: причина виходу, що в пам'яті частіше була «зарано» (окремо для угоди
+  в плюсі і в мінусі), сама не закриває — чекаємо ще одного свідчення.
+⚠️ Розмір 300 МБ+ — це СТЕЛЯ ємності (MEM_MAX_MB), а не «набивка»: пам'ять
+росте лише реальними випадками з повним контекстом. Сміття не пишемо.
+"""
+import json
+import math
+from typing import Dict, Iterable, List, Optional, Tuple
+
+MEM_TARGET_MB = 300            # орієнтир обсягу «супер мозку»
+MEM_MAX_MB = 450               # стеля ємності: вище — прибираємо найменш показові
+HORIZON_SEC = 8 * 3600         # результат точки входу (як 🎓 тінь)
+EXIT_HORIZON_SEC = 4 * 3600
+WIN_R = 1.5
+DEF_RISK = 1.0
+SHRINK = 20                    # усушка середнього: × n / (n + SHRINK)
+GATE_MIN_N = 30                # стільки результатів — і ворота отримують вердикт
+GATE_EDGE_R = 0.05             # зарізані точки мусять давати ≥ +0.05R (усушено)
+SCEN_MIN_N = 30
+SCEN_EDGE_R = 0.10
+SCEN_MIN_WR = 40.0             # break-even при +1.5R / −1R = 40%
+EXIT_MIN_N = 20
+EXIT_EARLY_MAX = 0.5           # частка «зарано» ≥ → ця причина сама не закриває
+KNN_K = 30
+KNN_MIN_N = 60                 # стільки випадків того боку — і k-NN голосує
+KNN_POOL = 8000
+LEARN_LIMIT = 60000
+EXIT_ADJUSTABLE = ('close', 'reversal', 'giveback', 'target', 'time', 'ai_exit')
+
+# причини відмови → клас воріт. Порядок важливий (перший збіг).
+_CLASSES = (
+    ('master', ('ШІ вимкнено головним',)),
+    ('side_off', ('вимкнено в налаштуваннях ШІ',)),
+    ('limit', ('— ліміт', 'ліміт ')),
+    ('brain', ('🧠 мозок не пустив',)),
+    ('rr', ('🛑 стоп з',)),
+    ('etalon', ('🏆🧠',)),
+    ('retry', ('повтор відкриття', 'спроби відкриття')),
+    ('episode', ('вже була угода ШІ',)),
+    ('rdy_flat', ('без напрямку (⚖)', 'вкладці ⚖')),
+    ('rdy_against', ('VSV-Готовність LONG, а вхід', 'VSV-Готовність SHORT, а вхід',
+                     'вкладці LONG VSV', 'вкладці SHORT VSV')),
+    ('rdy_off', ('VSV-Готовність вимкнено', 'немає в таблиці VSV-Готовність')),
+    ('discharge', ('💥 розряд не підтверджено',)),
+    ('conf', ('🎯 впевненість',)),
+    ('flip', ('перевертання',)),
+    ('charge', ('монета не в роботі ШІ',)),
+)
+# ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
+OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
+               'discharge', 'conf', 'flip')
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge')
+CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
+            'limit': 'ліміт угод', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
+            'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
+            'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
+            'discharge': '💥 розряд не підтверджено', 'conf': '🎯 впевненість', 'flip': 'перевертання',
+            'charge': 'заряд', 'other': 'інше'}
+
+
+def block_class(reason) -> str:
+    """Текст відмови → клас воріт. '' — відмови немає. ЧИСТА."""
+    t = str(reason or '').strip()
+    if not t:
+        return ''
+    for cls, keys in _CLASSES:
+        if any(k in t for k in keys):
+            return cls
+    return 'other'
+
+
+def _f(v) -> Optional[float]:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and not math.isinf(x) else None
+
+
+def shrunk(mean: float, n: int, k: int = SHRINK) -> float:
+    return mean * n / (n + k) if n > 0 else 0.0
+
+
+def _stat(rs: List[Dict]) -> Dict:
+    n = len(rs)
+    if not n:
+        return {'n': 0, 'wr': None, 'exp_r': None, 'shr': 0.0}
+    w = sum(1 for r in rs if r.get('res') == 'win')
+    rr = [float(r.get('r') or 0) for r in rs]
+    m = sum(rr) / n
+    return {'n': n, 'win': w, 'loss': sum(1 for r in rs if r.get('res') == 'loss'),
+            'wr': round(100.0 * w / n, 1), 'exp_r': round(m, 3), 'shr': round(shrunk(m, n), 3)}
+
+
+# ── запис випадку ─────────────────────────────────────────────────────────
+def _slim(v, depth=0):
+    """JSON-безпечна копія без величезних/циклічних полів. ЧИСТА."""
+    if depth > 6:
+        return None
+    if isinstance(v, dict):
+        return {str(k): _slim(x, depth + 1) for k, x in list(v.items())[:80]}
+    if isinstance(v, (list, tuple)):
+        return [_slim(x, depth + 1) for x in list(v)[:120]]
+    if isinstance(v, float):
+        return v if v == v and not math.isinf(v) else None
+    if isinstance(v, (int, str, bool)) or v is None:
+        return v
+    return str(v)[:200]
+
+
+def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
+    """🎓 тіньовий запис точки входу → випадок пам'яті. ЧИСТА."""
+    if not isinstance(sl_rec, dict) or not sl_rec.get('k'):
+        return None
+    return {'key': 'e|' + str(sl_rec['k'])[:110], 'kind': 'entry', 'symbol': sl_rec.get('S'),
+            'side': sl_rec.get('side'), 'scen': sl_rec.get('scen') or '', 'verdict': '',
+            'src': sl_rec.get('src') or 'ai', 't': _f(sl_rec.get('t')),
+            'done': bool(sl_rec.get('done')), 'res': sl_rec.get('res'), 'r': _f(sl_rec.get('r')),
+            'mfe': _f(sl_rec.get('mfe')), 'mae': _f(sl_rec.get('mae')), 'conf': _f(sl_rec.get('conf')),
+            'block': (sl_rec.get('block') or '')[:160], 'block_cls': block_class(sl_rec.get('block')),
+            'feat': dict(sl_rec.get('feat') or {}),
+            'ctx': _slim(dict(ctx or {}, px=sl_rec.get('px'), risk=sl_rec.get('risk'),
+                              dis_tf=sl_rec.get('dis_tf'), dis_state=sl_rec.get('dis_state'),
+                              vob15=sl_rec.get('vob15'))),
+            'path': None}
+
+
+def case_from_exit(sl_rec: Dict, closed: Optional[Dict] = None) -> Optional[Dict]:
+    """🎓 тінь виходу (+ закрита угода) → випадок пам'яті. ЧИСТА."""
+    if not isinstance(sl_rec, dict) or not sl_rec.get('k'):
+        return None
+    c = closed or {}
+    ax = c.get('ai_exit') or {}
+    return {'key': 'x|' + str(sl_rec['k'])[:110], 'kind': 'exit', 'symbol': sl_rec.get('S'),
+            'side': sl_rec.get('side'), 'scen': c.get('ai_scenario') or '',
+            'verdict': (sl_rec.get('verdict') or '')[:24], 'src': 'ai', 't': _f(sl_rec.get('t')),
+            'done': bool(sl_rec.get('done')), 'res': sl_rec.get('res'), 'r': _f(ax.get('r')),
+            'mfe': _f(sl_rec.get('mfe')), 'mae': _f(sl_rec.get('mae')), 'conf': _f(c.get('ai_conf')),
+            'block': (sl_rec.get('reason') or '')[:160], 'block_cls': '',
+            'feat': dict(c.get('ai_feat') or {}),
+            'ctx': _slim({'pnl': sl_rec.get('pnl'), 'risk': sl_rec.get('risk'), 'px': sl_rec.get('px'),
+                          'exit': ax, 'plan': c.get('ai_plan'), 'peak': c.get('peak_pnl_pct')}),
+            'path': None}
+
+
+def case_from_trade(closed: Dict) -> Optional[Dict]:
+    """Закрита угода ШІ → випадок «угода» з ПОВНИМ записом. ЧИСТА."""
+    c = closed or {}
+    S, t = c.get('symbol'), _f(c.get('closed_at'))
+    if not S or t is None:
+        return None
+    plan = c.get('ai_plan') or {}
+    risk = _f(plan.get('risk_pct')) or DEF_RISK
+    pnl = _f(c.get('pnl_pct'))
+    r = round(pnl / risk, 3) if pnl is not None and risk > 0 else None
+    res = None if r is None else ('win' if r >= 1.0 else ('loss' if r <= -0.5 else 'flat'))
+    keep = {k: c.get(k) for k in ('symbol', 'side', 'entry_price', 'exit_price', 'pnl_pct', 'peak_pnl_pct',
+                                  'mae_pnl_pct', 'reason', 'opened_at', 'closed_at', 'opened_by',
+                                  'ai_plan', 'ai_entry', 'ai_exit', 'ai_discharge', 'ai_conf',
+                                  'research', 'research_summary', 'cab_tranches', 'rdy_open')}
+    return {'key': f"t|{S}|{int(t)}", 'kind': 'trade', 'symbol': S, 'side': c.get('side'),
+            'scen': c.get('ai_scenario') or '', 'verdict': ((c.get('ai_exit') or {}).get('verdict') or c.get('reason') or '')[:24],
+            'src': 'ai', 't': t, 'done': True, 'res': res, 'r': r,
+            'mfe': _f(c.get('peak_pnl_pct')), 'mae': _f(c.get('mae_pnl_pct')), 'conf': _f(c.get('ai_conf')),
+            'block': (c.get('reason') or '')[:160], 'block_cls': '', 'feat': dict(c.get('ai_feat') or {}),
+            'ctx': _slim(keep), 'path': None}
+
+
+def bars_path(bars: Iterable, t0: float, horizon: float = HORIZON_SEC) -> List[List[float]]:
+    """Шлях ціни після точки: [[t, o, h, l, c], …] у вікні. ЧИСТА."""
+    out = []
+    for b in bars or []:
+        if not isinstance(b, dict):
+            continue
+        t = _f(b.get('t', b.get('time')))
+        if t is None:
+            continue
+        if t > 1e11:
+            t /= 1000.0
+        if t + 3600 < t0 or t > t0 + horizon:
+            continue
+        vals = [_f(b.get(k1, b.get(k2))) for k1, k2 in (('o', 'open'), ('h', 'high'), ('l', 'low'), ('p', 'close'))]
+        if None in vals:
+            continue
+        out.append([int(t)] + [round(v, 10) for v in vals])
+    return out[-48:]
+
+
+def case_size(case: Dict) -> int:
+    try:
+        return len(json.dumps({k: case.get(k) for k in ('feat', 'ctx', 'path', 'block')},
+                              ensure_ascii=False, default=str).encode('utf-8'))
+    except Exception:
+        return 0
+
+
+# ── перенос історії (разово) ──────────────────────────────────────────────
+def _outcome(prices: List[Tuple[float, float]], t: float, side: str, risk: float = DEF_RISK,
+             horizon: float = HORIZON_SEC, up_r: float = WIN_R, dn_r: float = 1.0):
+    """Результат за ціновими точками (час ↑): (res, r, mfe, mae) | None. ЧИСТА."""
+    seg = [(tt, p) for tt, p in prices if t <= tt <= t + horizon]
+    if len(seg) < 3 or seg[0][0] - t > 3600:
+        return None
+    p0, sg = seg[0][1], (1.0 if str(side).upper() == 'LONG' else -1.0)
+    if not p0:
+        return None
+    mfe = mae = 0.0
+    last = 0.0
+    for _, p in seg[1:]:
+        mv = sg * (p - p0) / p0 * 100.0
+        mfe, mae, last = max(mfe, mv), min(mae, mv), mv
+        if mv <= -dn_r * risk:
+            return 'loss', -dn_r, round(mfe, 3), round(mae, 3)
+        if mv >= up_r * risk:
+            return 'win', up_r, round(mfe, 3), round(mae, 3)
+    return 'flat', round(max(-dn_r, min(up_r, last / risk)), 3), round(mfe, 3), round(mae, 3)
+
+
+def point_key(symbol, side, t) -> tuple:
+    """Одна точка ринку = (монета, бік, година). ЄДИНЕ правило проти дублів між
+    джерелами (журнал тіні · епізоди · посівний файл). ЧИСТА."""
+    tt = _f(t)
+    return (str(symbol or '').upper(), str(side or '').upper(), int(tt // 3600) if tt is not None else None)
+
+
+def backfill_cases(episodes: List[Dict], prices: Dict[str, List[Tuple[float, float]]],
+                   research: Optional[List[Dict]] = None, skip_points=None) -> List[Dict]:
+    """Історія епізодів «Пружини» і досліджень угод → випадки пам'яті. ЧИСТА.
+    Кожна відмова / сигнал епізоду (подія з часом і боком) отримує результат
+    за цінами аномалій (8 год, +1.5R раніше −1R, R = 1%); дублі (символ · бік ·
+    клас · година) — один раз. Закриті угоди ШІ з досліджень → «вихід»
+    (що ціна зробила за 4 год після закриття)."""
+    out: List[Dict] = []
+    seen = set()
+    skip_points = set(skip_points or ())
+    for ep in sorted(episodes or [], key=lambda e: (_f(e.get('started_at')) or 0, str(e.get('symbol')))):
+        S = ep.get('symbol')
+        evs = ep.get('events') or []
+        if isinstance(evs, str):
+            try:
+                evs = json.loads(evs)
+            except Exception:
+                evs = []
+        pr = prices.get(S) or []
+        for e in evs:
+            if not isinstance(e, dict):
+                continue
+            k = e.get('k')
+            if k not in ('ai_block', 'brain_veto', 'signal', 'signal_rejected'):
+                continue
+            side = str(e.get('side') or '').upper()
+            t = _f(e.get('t'))
+            if side not in ('LONG', 'SHORT') or t is None:
+                continue
+            if k == 'signal':
+                reason = ''
+            elif k == 'brain_veto':
+                reason = '🧠 мозок не пустив: ' + str(e.get('reason') or '')
+            else:
+                reason = str(e.get('reason') or 'інше')
+            cls = block_class(reason)
+            dk = (S, side, cls, int(t) // 3600)
+            if dk in seen or point_key(S, side, t) in skip_points:
+                continue
+            seen.add(dk)
+            o = _outcome(pr, t, side)
+            if not o:
+                continue
+            out.append({'key': f"b|{S}|{side}|{cls or 'sig'}|{int(t) // 3600}", 'kind': 'entry', 'symbol': S,
+                        'side': side, 'scen': ((ep.get('signal') or {}).get('scenario') or '') if k == 'signal' else '',
+                        'verdict': '', 'src': 'backfill', 't': t, 'done': True, 'res': o[0], 'r': o[1],
+                        'mfe': o[2], 'mae': o[3], 'conf': None, 'block': str(reason)[:160],
+                        'block_cls': cls, 'feat': dict((ep.get('signal') or {}).get('feat') or {}) if k == 'signal' else {},
+                        'ctx': _slim({'episode': {kk: ep.get(kk) for kk in (
+                            'id', 'src', 'started_at', 'ended_at', 'charge0', 'charge_max', 'lean0',
+                            'prob0', 'fire_side', 'discharge', 'move_pct', 'max_up_pct', 'max_dn_pct')},
+                            'event': e}), 'path': None})
+    for c in research or []:
+        if not str(c.get('opened_by') or '').startswith('ai'):
+            continue
+        S, side, t = c.get('symbol'), str(c.get('side') or '').upper(), _f(c.get('closed_at'))
+        if not S or side not in ('LONG', 'SHORT') or t is None:
+            continue
+        ctx = c.get('entry_ctx') or {}
+        risk = _f(((ctx.get('ai_plan') or ctx.get('plan') or {}) if isinstance(ctx, dict) else {}).get('risk_pct')) or DEF_RISK
+        o = _outcome(prices.get(S) or [], t, side, risk, EXIT_HORIZON_SEC, 1.0, 0.5)
+        res = None if not o else ('early' if o[0] == 'win' else 'right')
+        pnl = _f(c.get('pnl_pct'))
+        out.append({'key': f"bx|{S}|{int(t)}", 'kind': 'exit', 'symbol': S, 'side': side, 'scen': '',
+                    'verdict': (str(c.get('reason') or ''))[:24], 'src': 'backfill', 't': t,
+                    'done': res is not None, 'res': res,
+                    'r': round(pnl / risk, 3) if pnl is not None else None,
+                    'mfe': o[2] if o else None, 'mae': o[3] if o else None, 'conf': None,
+                    'block': str(c.get('reason') or '')[:160], 'block_cls': '', 'feat': {},
+                    'ctx': _slim({k: c.get(k) for k in ('pnl_pct', 'peak_pnl_pct', 'mae_pnl_pct', 'reason',
+                                                         'opened_at', 'closed_at', 'entry_ctx', 'summary',
+                                                         'events', 'anomalies')}), 'path': None})
+    return out
+
+
+def anom_case(a: Dict) -> Optional[Dict]:
+    """Аномалія обсягу з наслідком (o1/o4/o8) → випадок «аномалія» пам'яті. ЧИСТА.
+    Таблиця аномалій чиститься через 60 днів — пам'ять зберігає їх назавжди."""
+    if not isinstance(a, dict):
+        return None
+    S, t = a.get('symbol'), _f(a.get('ts'))
+    o4, o8 = _f(a.get('o4')), _f(a.get('o8'))
+    if not S or t is None or (o4 is None and o8 is None):
+        return None
+    hint = str(a.get('hint') or '')
+    sd = 'LONG' if hint == 'up' else ('SHORT' if hint == 'down' else '')
+    mv = o8 if o8 is not None else o4
+    sg = 1.0 if sd == 'LONG' else (-1.0 if sd == 'SHORT' else 0.0)
+    r = round(sg * mv, 3) if sg else None
+    res = None if r is None else ('win' if r > 0.05 else ('loss' if r < -0.05 else 'flat'))
+    ctx = a.get('ctx')
+    if isinstance(ctx, str):
+        try:
+            ctx = json.loads(ctx)
+        except Exception:
+            ctx = None
+    keep = {k: a.get(k) for k in ('tf', 'bar_t', 'kind', 'hint', 'bar_dir', 'rv', 'buy_share', 'vol', 'med',
+                                  'price', 'bar_chg', 'pre_chg', 'o1', 'o4', 'o8', 'hi', 'lo')}
+    keep['ctx'] = ctx
+    return {'key': f"a|{S}|{a.get('tf')}|{int(_f(a.get('bar_t')) or t)}|{a.get('kind')}", 'kind': 'anom',
+            'symbol': S, 'side': sd, 'scen': str(a.get('kind') or '')[:8], 'verdict': str(a.get('tf') or ''),
+            'src': 'anom', 't': t, 'done': True, 'res': res, 'r': r, 'mfe': _f(a.get('hi')),
+            'mae': _f(a.get('lo')), 'conf': None, 'block': '', 'block_cls': '', 'feat': {},
+            'ctx': _slim(keep), 'path': None}
+
+
+def unique_cases(cases: List[Dict]) -> List[Dict]:
+    """Один випадок на ключ (перший виграє) + одна точка входу на (монета · бік ·
+    година · клас): журнал тіні йде першим, тож перенесене з історії його не
+    дублює. ЧИСТА."""
+    out, keys, pts = [], set(), set()
+    for c in cases or []:
+        k = c.get('key')
+        if not k or k in keys:
+            continue
+        if c.get('kind') == 'entry':
+            pk = point_key(c.get('symbol'), c.get('side'), c.get('t')) + (c.get('block_cls') or '',)
+            if pk in pts:
+                continue
+            pts.add(pk)
+        keys.add(k)
+        out.append(c)
+    return out
+
+
+def load_seed(path: str) -> List[Dict]:
+    """Посівний файл пам'яті (tools/build_ai_memory_seed.py). Немає / битий → []."""
+    import gzip
+    import os
+    if not path or not os.path.exists(path):
+        return []
+    try:
+        with gzip.open(path, 'rt', encoding='utf-8') as f:
+            d = json.load(f)
+        return [c for c in (d.get('cases') or []) if isinstance(c, dict) and c.get('key')]
+    except Exception:
+        return []
+
+
+def dedup_entries(entries: List[Dict]) -> List[Dict]:
+    """Один голос на точку: (монета · бік · година · клас відмови). Живий запис
+    сильніший за перенесений з історії. ЧИСТА."""
+    best: Dict[tuple, Dict] = {}
+    for c in entries or []:
+        k = point_key(c.get('symbol'), c.get('side'), c.get('t')) + (c.get('block_cls') or '',)
+        old = best.get(k)
+        if old is None or (old.get('src') == 'backfill' and c.get('src') != 'backfill'):
+            best[k] = c
+    return list(best.values())
+
+
+# ── навчання ──────────────────────────────────────────────────────────────
+def learn(cases: List[Dict]) -> Dict:
+    """🧠 Усе, чого мозок навчився з пам'яті. ЧИСТА.
+    → {'base', 'gates' {cls: stat+verdict}, 'gates_side' {cls|SIDE}, 'scen'
+       {E2|LONG: stat+edge}, 'exits' {verdict|bucket: {n, early, share, hold}}, 'n'}."""
+    entries = dedup_entries([c for c in cases or [] if c.get('kind') == 'entry' and c.get('done') and c.get('res')])
+    base = _stat([c for c in entries if not c.get('block_cls')])
+    gates: Dict[str, Dict] = {}
+    gates_side: Dict[str, Dict] = {}
+    by: Dict[str, List[Dict]] = {}
+    for c in entries:
+        if c.get('block_cls'):
+            by.setdefault(c['block_cls'], []).append(c)
+    thr = max(GATE_EDGE_R, base['shr'] if base['n'] >= GATE_MIN_N else GATE_EDGE_R)
+
+    def _verdict(cls, st):
+        if cls in NEVER:
+            return 'protective'
+        if st['n'] < GATE_MIN_N:
+            return 'learning'
+        if cls in OVERRIDABLE and st['shr'] >= thr:
+            return 'override'
+        return 'keep'
+    for cls, rs in by.items():
+        st = _stat(rs)
+        st['verdict'] = _verdict(cls, st)
+        st['label'] = CLASS_UA.get(cls, cls)
+        gates[cls] = st
+        for sd in ('LONG', 'SHORT'):
+            s2 = _stat([c for c in rs if c.get('side') == sd])
+            if s2['n']:
+                s2['verdict'] = _verdict(cls, s2)
+                gates_side[f'{cls}|{sd}'] = s2
+    scen: Dict[str, Dict] = {}
+    for c in entries:
+        if c.get('scen') and c.get('src') != 'backfill':
+            scen.setdefault(f"{c['scen']}|{c.get('side')}", []).append(c)
+    scen = {k: _stat(v) for k, v in scen.items()}
+    for k, st in scen.items():
+        st['edge'] = bool(st['n'] >= SCEN_MIN_N and st['shr'] >= SCEN_EDGE_R and (st['wr'] or 0) >= SCEN_MIN_WR)
+    exits: Dict[str, Dict] = {}
+    for c in cases or []:
+        if c.get('kind') != 'exit' or not c.get('done') or c.get('res') not in ('early', 'right'):
+            continue
+        v = c.get('verdict') or '?'
+        r = _f(c.get('r'))
+        bk = 'pos' if (r is not None and r >= 0) else ('neg' if r is not None else 'any')
+        for key in (v, f'{v}|{bk}'):
+            st = exits.setdefault(key, {'n': 0, 'early': 0})
+            st['n'] += 1
+            st['early'] += 1 if c['res'] == 'early' else 0
+    for key, st in exits.items():
+        # частка «зарано», усушена до 0.4 (нейтраль) на малій вибірці
+        st['share'] = round((st['early'] + 0.4 * 10) / (st['n'] + 10), 3)
+        st['hold'] = bool(key.split('|')[0] in EXIT_ADJUSTABLE and st['n'] >= EXIT_MIN_N
+                          and st['share'] >= EXIT_EARLY_MAX)
+    kinds = {}
+    for c in cases or []:
+        kinds[c.get('kind') or '?'] = kinds.get(c.get('kind') or '?', 0) + 1
+    return {'base': base, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
+            'scen': scen, 'exits': exits, 'n': len(cases or []), 'kinds': kinds,
+            'done': len(entries)}
+
+
+def gate_override(learned: Optional[Dict], cls: str, side: str) -> Tuple[bool, str]:
+    """Чи знімає пам'ять ці ворота для цього боку. ЧИСТА.
+    Статистика саме боку (≥ GATE_MIN_N) сильніша за загальну класу."""
+    if not cls or cls not in OVERRIDABLE:
+        return False, ''
+    L = learned or {}
+    st = (L.get('gates_side') or {}).get(f'{cls}|{str(side).upper()}') or {}
+    if st.get('n', 0) < GATE_MIN_N:
+        st = (L.get('gates') or {}).get(cls) or {}
+    if st.get('verdict') != 'override':
+        return False, ''
+    b = L.get('base') or {}
+    return True, (f"🧠 пам'ять: ворота «{CLASS_UA.get(cls, cls)}» відсікали кращі точки — "
+                  f"{st.get('n')} випадків, ✅ {st.get('wr')}%, {st.get('exp_r')}R"
+                  + (f" (пройдені: ✅ {b.get('wr')}%, {b.get('exp_r')}R)" if b.get('n') else ''))
+
+
+def scen_edge(learned: Optional[Dict], key: str, side: str) -> Tuple[bool, str]:
+    """Сценарій, якого немає в налаштуваннях, але пам'ять бачить перевагу. ЧИСТА."""
+    st = ((learned or {}).get('scen') or {}).get(f'{key}|{str(side).upper()}') or {}
+    if not st.get('edge'):
+        return False, ''
+    return True, (f"🧠 пам'ять: сценарій {key} {str(side).upper()} — {st['n']} випадків, "
+                  f"✅ {st['wr']}%, {st['exp_r']}R")
+
+
+def exit_hold(learned: Optional[Dict], verdict: str, r=None) -> Tuple[bool, str]:
+    """Причина виходу, що в пам'яті частіше була «зарано», сама не закриває. ЧИСТА.
+    Захисні (не в EXIT_ADJUSTABLE) — ніколи не тримаємо."""
+    if verdict not in EXIT_ADJUSTABLE:
+        return False, ''
+    ex = (learned or {}).get('exits') or {}
+    rv = _f(r)
+    bk = 'pos' if (rv is not None and rv >= 0) else ('neg' if rv is not None else None)
+    for key in ([f'{verdict}|{bk}'] if bk else []) + [verdict, f'ai_exit|{bk}' if bk else 'ai_exit', 'ai_exit']:
+        st = ex.get(key) or {}
+        if st.get('n', 0) >= EXIT_MIN_N:
+            if st.get('hold'):
+                return True, (f"🧠 пам'ять: вихід «{verdict}» у {st['early']} з {st['n']} схожих випадків "
+                              f"був зарано — тримаємо до ще одного свідчення")
+            return False, ''
+    return False, ''
+
+
+def knn(feat: Dict, side: str, pool: List[Dict], k: int = KNN_K) -> Dict:
+    """k найближчих результатів пам'яті того самого боку. ЧИСТА.
+    → {n, p_win, exp_r, ok (голос є)}."""
+    sd = str(side).upper()
+    rows = [c for c in pool or [] if c.get('side') == sd and c.get('feat') and c.get('res')]
+    out = {'n': len(rows), 'p_win': None, 'exp_r': None, 'ok': False}
+    if len(rows) < KNN_MIN_N or not feat:
+        return out
+    ds = []
+    for c in rows[-KNN_POOL:]:
+        f2 = c['feat']
+        ks = [x for x in feat if x in f2 and _f(feat[x]) is not None and _f(f2[x]) is not None]
+        if len(ks) < 4:
+            continue
+        d = math.sqrt(sum((float(feat[x]) - float(f2[x])) ** 2 for x in ks) / len(ks))
+        ds.append((d, c))
+    if len(ds) < k:
+        return out
+    ds.sort(key=lambda x: x[0])
+    near = ds[:k]
+    ws = [max(0.02, 1.0 - min(1.0, d)) for d, _ in near]
+    W = sum(ws)
+    out['p_win'] = round(sum(w for w, (_, c) in zip(ws, near) if c['res'] == 'win') / W, 3)
+    out['exp_r'] = round(sum(w * float(c.get('r') or 0) for w, (_, c) in zip(ws, near)) / W, 3)
+    out['ok'] = True
+    out['near_d'] = round(near[0][0], 3)
+    return out
+
+
+def knn_good(kn: Optional[Dict]) -> bool:
+    """k-NN за вхід: ✅ ≥ 45% і очікувано > +0.1R. ЧИСТА."""
+    kn = kn or {}
+    return bool(kn.get('ok') and (kn.get('p_win') or 0) >= 0.45 and (kn.get('exp_r') or 0) > 0.1)
+
+
+def prune_plan(rows: List[Dict], total_bytes: int, max_bytes: int) -> List[int]:
+    """Стеля ємності: які id прибрати (найменш показові першими). ЧИСТА.
+    rows: [{id, t, done, res, kind, size}]. Порядок: незавершені старші за
+    добу (результату вже не буде) → «flat» найстаріші → решта найстаріші.
+    Угоди (kind trade) — останніми."""
+    if total_bytes <= max_bytes:
+        return []
+    need = total_bytes - int(max_bytes * 0.95)
+    def _rank(r):
+        if not r.get('done'):
+            g = 0
+        elif r.get('kind') == 'trade':
+            g = 3
+        elif r.get('res') == 'flat':
+            g = 1
+        else:
+            g = 2
+        return (g, float(r.get('t') or 0))
+    out, freed = [], 0
+    for r in sorted(rows or [], key=_rank):
+        if freed >= need:
+            break
+        out.append(r['id'])
+        freed += int(r.get('size') or 0)
+    return out
+
+
+def memory_view(learned: Optional[Dict], size_bytes: int, rows: int) -> Dict:
+    """Стан для панелі ШІ. ЧИСТА."""
+    L = learned or {}
+    mb = round(size_bytes / 1048576.0, 2)
+    gates = sorted(((k, v) for k, v in (L.get('gates') or {}).items()), key=lambda kv: -kv[1].get('n', 0))
+    return {'mb': mb, 'target_mb': MEM_TARGET_MB, 'max_mb': MEM_MAX_MB, 'rows': rows,
+            'fill_pct': round(min(100.0, 100.0 * mb / MEM_TARGET_MB), 1),
+            'base': L.get('base'), 'thr': L.get('thr'), 'kinds': L.get('kinds') or {},
+            'done': L.get('done'),
+            'gates': [dict(v, cls=k) for k, v in gates],
+            'scen': [dict(v, key=k) for k, v in sorted((L.get('scen') or {}).items())],
+            'exits': [dict(v, key=k) for k, v in sorted((L.get('exits') or {}).items()) if '|' not in k],
+            'at': L.get('at')}

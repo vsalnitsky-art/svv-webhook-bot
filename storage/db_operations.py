@@ -13,7 +13,8 @@ from storage.db_models import (
     Top100OBSnapshot, Top100OBHistory,
     VolumizedRadarMetadata, VolumizedRadarStat, VolumizedRadarSnapshot,
     LiquidationBucket, LiquidationOISnapshot, LiquidationEvent,
-    LiqHeatmapProfile, TradeArchive, VolAnomaly, TradeResearch, AiEpisode
+    LiqHeatmapProfile, TradeArchive, VolAnomaly, TradeResearch, AiEpisode,
+    AiMemoryCase
 )
 from config import DEFAULT_SETTINGS
 
@@ -1019,6 +1020,153 @@ class DBOperations:
                 print(f"[DB] delete_learning_ids {key}: {e}")
             finally:
                 session.close()
+        return out
+
+    # === 🧠 СУПЕР МОЗОК ШІ — пам'ять випадків (06.12) ===
+
+    _MEM_COLS = ('kind', 'symbol', 'side', 'scen', 'verdict', 'src', 't', 'done', 'res', 'r',
+                 'mfe', 'mae', 'conf', 'block_cls', 'block')
+
+    def ai_memory_write(self, cases: List[Dict]) -> int:
+        """Записати / оновити випадки пам'яті за `key` (одна транзакція на пачку).
+        Оновлення не затирає вже записаний контекст порожнім."""
+        if not cases:
+            return 0
+        session = get_session()
+        n = 0
+        try:
+            keys = [str(c.get('key'))[:128] for c in cases if c.get('key')]
+            have = {}
+            for i in range(0, len(keys), 500):
+                for row in session.query(AiMemoryCase).filter(AiMemoryCase.key.in_(keys[i:i + 500])):
+                    have[row.key] = row
+            for c in cases:
+                k = str(c.get('key') or '')[:128]
+                if not k:
+                    continue
+                row = have.get(k)
+                if row is None and c.get('update_only'):
+                    continue          # оновлення результату для випадку, якого немає — не створюємо обрубок
+                if row is None:
+                    row = AiMemoryCase(key=k)
+                    session.add(row)
+                    have[k] = row
+                for col in self._MEM_COLS:
+                    if col in c and (c[col] is not None or row.id is None):
+                        v = c[col]
+                        if col in ('kind', 'side', 'res'):
+                            v = (str(v)[:8] if v is not None else None)
+                        elif col == 'symbol':
+                            v = (str(v)[:24] if v else None)
+                        elif col in ('verdict',):
+                            v = str(v or '')[:24]
+                        elif col in ('scen',):
+                            v = str(v or '')[:8]
+                        elif col in ('src', 'block_cls'):
+                            v = str(v or '')[:16]
+                        elif col == 'block':
+                            v = str(v or '')[:160]
+                        setattr(row, col, v)
+                for col in ('feat', 'ctx', 'path'):
+                    v = c.get(col)
+                    if v:
+                        setattr(row, col, json.dumps(v, ensure_ascii=False, default=str))
+                row.size = sum(len((getattr(row, col) or '').encode('utf-8')) for col in ('feat', 'ctx', 'path'))
+                n += 1
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            print(f"[DB] ai_memory_write: {e}")
+            n = 0
+        finally:
+            session.close()
+        return n
+
+    def ai_memory_slim(self, limit: int = 60000) -> List[Dict]:
+        """Стислі випадки для навчання (без контексту): найновіші першими."""
+        session = get_session()
+        out = []
+        try:
+            q = (session.query(AiMemoryCase.kind, AiMemoryCase.symbol, AiMemoryCase.side,
+                               AiMemoryCase.scen, AiMemoryCase.verdict, AiMemoryCase.src,
+                               AiMemoryCase.t, AiMemoryCase.done, AiMemoryCase.res, AiMemoryCase.r,
+                               AiMemoryCase.conf, AiMemoryCase.block_cls, AiMemoryCase.feat)
+                 .order_by(AiMemoryCase.t.desc()).limit(int(limit)))
+            for r in q:
+                try:
+                    f = json.loads(r[12]) if r[12] else {}
+                except Exception:
+                    f = {}
+                out.append({'kind': r[0], 'symbol': r[1], 'side': r[2], 'scen': r[3] or '',
+                            'verdict': r[4] or '', 'src': r[5] or '', 't': r[6], 'done': bool(r[7]),
+                            'res': r[8], 'r': r[9], 'conf': r[10], 'block_cls': r[11] or '',
+                            'feat': f if isinstance(f, dict) else {}})
+        except Exception as e:
+            print(f"[DB] ai_memory_slim: {e}")
+        finally:
+            session.close()
+        out.reverse()          # хронологічно (k-NN бере найсвіжіші з хвоста)
+        return out
+
+    def ai_memory_size(self) -> Dict:
+        """Обсяг пам'яті: рядків і байтів (контекст + шлях + ознаки)."""
+        from sqlalchemy import func
+        session = get_session()
+        try:
+            n, b = session.query(func.count(AiMemoryCase.id), func.sum(AiMemoryCase.size)).one()
+            return {'rows': int(n or 0), 'bytes': int(b or 0)}
+        except Exception as e:
+            print(f"[DB] ai_memory_size: {e}")
+            return {'rows': 0, 'bytes': 0}
+        finally:
+            session.close()
+
+    def ai_memory_brief(self, limit: int = 400000) -> List[Dict]:
+        session = get_session()
+        try:
+            return [{'id': r[0], 't': r[1], 'done': bool(r[2]), 'res': r[3], 'kind': r[4], 'size': r[5] or 0}
+                    for r in session.query(AiMemoryCase.id, AiMemoryCase.t, AiMemoryCase.done,
+                                           AiMemoryCase.res, AiMemoryCase.kind, AiMemoryCase.size)
+                    .limit(int(limit))]
+        except Exception as e:
+            print(f"[DB] ai_memory_brief: {e}")
+            return []
+        finally:
+            session.close()
+
+    def ai_memory_delete(self, ids) -> int:
+        ids = list(ids or ())
+        n = 0
+        session = get_session()
+        try:
+            for i in range(0, len(ids), 500):
+                n += int(session.query(AiMemoryCase).filter(AiMemoryCase.id.in_(ids[i:i + 500]))
+                         .delete(synchronize_session=False) or 0)
+            session.commit()
+        except Exception as e:
+            session.rollback()
+            print(f"[DB] ai_memory_delete: {e}")
+        finally:
+            session.close()
+        return n
+
+    def vol_anomaly_prices(self, since: float = None, limit: int = 400000) -> Dict:
+        """Цінові точки аномалій за монетами: {SYM: [(ts, price), …]} (час ↑) —
+        шлях ціни для переносу історії в пам'ять ШІ (без контексту рядків)."""
+        session = get_session()
+        out: Dict = {}
+        try:
+            q = session.query(VolAnomaly.symbol, VolAnomaly.ts, VolAnomaly.price).filter(
+                VolAnomaly.price.isnot(None))
+            if since is not None:
+                q = q.filter(VolAnomaly.ts >= float(since))
+            for s, ts, p in q.order_by(VolAnomaly.ts).limit(int(limit)):
+                if s and ts and p:
+                    out.setdefault(s, []).append((float(ts), float(p)))
+        except Exception as e:
+            print(f"[DB] vol_anomaly_prices: {e}")
+        finally:
+            session.close()
         return out
 
     # === READINESS STRATEGY LOG (Готовність) ===

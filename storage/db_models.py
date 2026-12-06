@@ -608,6 +608,36 @@ class AiEpisode(Base):
         return d
 
 
+class AiMemoryCase(Base):
+    """🧠 Супер мозок ШІ (06.12): кожен випадок (точка входу / вихід / угода) з
+    ПОВНИМ контекстом і фактичним результатом. Пише лише `AiEngine`; автоочистка
+    за датою не чіпає — лише стеля ємності (`ai_memory.MEM_MAX_MB`)."""
+    __tablename__ = f'{TABLE_PREFIX}ai_memory'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    key = Column(String(128), unique=True, index=True)
+    kind = Column(String(8), index=True)      # entry | exit | trade
+    symbol = Column(String(24), index=True)
+    side = Column(String(8))
+    scen = Column(String(8))
+    verdict = Column(String(24))
+    src = Column(String(12))
+    t = Column(Float, index=True)
+    done = Column(Boolean, default=False, index=True)
+    res = Column(String(8))
+    r = Column(Float)
+    mfe = Column(Float)
+    mae = Column(Float)
+    conf = Column(Float)
+    block_cls = Column(String(16))
+    block = Column(String(160))
+    feat = Column(Text)                       # JSON
+    ctx = Column(Text)                        # JSON
+    path = Column(Text)                       # JSON
+    size = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class EventLog(Base):
     """Event log for dashboard"""
     __tablename__ = f'{TABLE_PREFIX}event_logs'

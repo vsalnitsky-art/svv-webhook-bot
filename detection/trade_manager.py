@@ -4913,8 +4913,13 @@ class TradeManager:
         if m['close']:
             try:
                 eng1 = ai_signals.get_ai_engine()
-                ok1, why1 = eng1.exit_trust(m['verdict']) if eng1 is not None and hasattr(
-                    eng1, 'exit_trust') else (True, '')
+                if eng1 is not None and hasattr(eng1, 'exit_trust'):
+                    try:                      # 🧠 пам'ять дивиться ще й R угоди
+                        ok1, why1 = eng1.exit_trust(m['verdict'], m.get('r'))
+                    except TypeError:
+                        ok1, why1 = eng1.exit_trust(m['verdict'])
+                else:
+                    ok1, why1 = True, ''
             except Exception:
                 ok1, why1 = True, ''
             if not ok1:

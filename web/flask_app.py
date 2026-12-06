@@ -47,6 +47,7 @@ _RESEARCH_TABLES_TIME = {
     'sob_vol_anomaly': ('ts', 'sec'),
     'sob_trade_research': ('closed_at', 'sec'),
     'sob_ai_episode': ('ended_at', 'sec'),
+    'sob_ai_memory': ('t', 'sec'),
 }
 
 # Людські назви таблиць для сторінки адміністрування (одне джерело).
@@ -57,7 +58,7 @@ _DB_TABLE_LABELS = {
     'sob_top100_ob_snapshots': 'Top-100 OB знімки', 'sob_top100_ob_history': 'Top-100 OB історія',
     'volumized_radar_snapshots': 'Vol Radar знімки', 'sob_order_blocks': 'Order Blocks (кеш)',
     'sob_vol_anomaly': '⚠ Аномалії обсягу', 'sob_trade_research': '🔬 Дослідження угод',
-    'sob_ai_episode': '🤖 Епізоди «Пружини» (ШІ)', 'sob_trade_archive': 'Архів угод',
+    'sob_ai_episode': '🤖 Епізоди «Пружини» (ШІ)', 'sob_ai_memory': '🧠 Супер мозок ШІ (пам\'ять)', 'sob_trade_archive': 'Архів угод',
     'sob_trades': 'Угоди', 'sob_bot_settings': 'Налаштування і стан', 'sob_users': 'Користувачі',
     'sob_smc_ob_state': 'Стан OB (SMC)', 'sob_symbol_blacklist': 'Чорний список',
     'sob_sleeper_candidates': 'Sleeper кандидати', 'sob_performance_stats': 'Статистика',

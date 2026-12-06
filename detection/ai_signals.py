@@ -20,6 +20,7 @@
 читання таблиці аномалій, сигнал через СПІЛЬНІ ворота `_signal_allowed`).
 """
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -79,6 +80,12 @@ AI_DEFAULTS = {
     # глобального тумблера `use_exh_exit`.
     'exh_exit': True,
     'learning_enabled': True,  # 🎓 champion/challenger на архівах
+    # 🧠 Супер мозок (06.12): пам'ять випадків знімає ворота, що за фактом
+    # відсікали кращі точки, і підказує вихід, коли схожі виходи були «зарано».
+    'brain_mode': True,
+    # 🧠 сценарії E1–E4, яких немає в «scenarios», мозок вмикає сам, коли
+    # пам'ять бачить перевагу саме для цього боку.
+    'brain_all_scenarios': True,
     'etalon_enabled': True,    # 🏆 база еталонів відмінних угод (самопоповнення)
     'etalon_min_r': 1.5,       # «відмінна» = результат ≥ N R від стопа плану
     'etalon_min_sim': 0.35,    # мозок еталонів: найближчий досвід не далі за цю схожість
@@ -103,6 +110,9 @@ DISCHARGE_TFS = ('1h', '15m', '5m', 'v15')
 DISCHARGE_TF_UA = {'1h': '1H закриття', '15m': '15m закриття', '5m': '5m CHoCH+BOS',
                    'v15': '📦 VOB 15m у бік розряду',
                    'auto': '🎓 авто (найкращий за тінню)'}
+MEM_BACKFILL_DB = 'ai_memory_backfill_v1'
+MEM_SEED_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'storage', 'ai_memory_seed.json.gz')   # 🧠 разовий перенос історії в пам'ять
 SL_DB = 'ai_selflearn_v1'      # 🎓 журнал самонавчання (окремо від стану рушія)
 SL_LEARN_SEC = 600             # перерахунок ваг — раз на 10 хв
 SL_FOLLOW_MAX = 40             # монет тіньових записів, яким тягнемо 1h-свічки поза кандидатами
@@ -163,7 +173,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     r = raw if isinstance(raw, dict) else {}
     for k in ('enabled', 'exit_enabled', 'allow_long', 'allow_short', 'learning_enabled',
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
-              'false_start_exit', 'exh_exit', 'self_learning'):
+              'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
+              'brain_all_scenarios'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -214,10 +225,44 @@ def ai_settings_migrate(scanner_s: Optional[Dict], tm_s: Optional[Dict]) -> Dict
     return ai_settings_norm(raw)
 
 
+def _mem():
+    """🧠 Супер мозок (пам'ять випадків) — сусідній модуль без пакета."""
+    return _sib('ai_memory')
+
+
+def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
+                           discharge=None, scen_key='', learned=None, knn_ok=False) -> tuple:
+    """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
+    Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
+    КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
+    ворота). Мозок еталонів знімається ще й коли k-NN пам'яті за вхід.
+    Захисні (ліміти, вимкнений бік, мозок графіка, R) — ніколи.
+    → (причина '' = відкриваємо, [(клас, пояснення знятих воріт)])."""
+    m = _mem()
+    skip, notes = set(), []
+    for _ in range(10):
+        why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
+                             discharge=discharge, scen_key=scen_key, skip=skip)
+        if not why:
+            return '', notes
+        cls = m.block_class(why)
+        if cls in skip:
+            return why, notes
+        ok, note = m.gate_override(learned, cls, side)
+        if not ok and cls == 'etalon' and knn_ok:
+            ok, note = True, "🧠 пам'ять: k-NN схожих випадків за вхід — перекриває «ні» мозку еталонів"
+        if not ok:
+            return why, notes
+        skip.add(cls)
+        notes.append((cls, note))
+    return why, notes
+
+
 def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict],
                    eb: Optional[Dict], open_n: int, opens: List[float],
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
-                   discharge: Optional[Dict] = None, scen_key: str = '') -> str:
+                   discharge: Optional[Dict] = None, scen_key: str = '',
+                   skip=()) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -226,30 +271,33 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
     if not brain.get('ok'):
         return '🧠 мозок не пустив: ' + (brain.get('reason') or 'чек-лист не пройдено')
     # 💥 E2 «Старт розряду»: лише ПІДТВЕРДЖЕНИЙ закритими свічками (23.11)
-    if scen_key == 'E2' and s.get('discharge_confirm', True):
+    skip = set(skip or ())
+    if scen_key == 'E2' and s.get('discharge_confirm', True) and 'discharge' not in skip:
         ds = discharge or {}
         if ds.get('state') != 'confirmed':
             return '💥 розряд не підтверджено: ' + (ds.get('note') or
                                                    DISCHARGE_STATE_UA.get(ds.get('state'), 'немає даних'))
     rb = rdy_block(sd, rdy, s.get('rdy_filter') or 'off')
-    if rb:
+    if rb and not (skip & {'rdy_flat', 'rdy_against', 'rdy_off'}
+                   and _mem().block_class(rb) in skip):
         return rb
     mc = float(s.get('min_conf') or 0)
     conf = brain.get('confidence')
-    if mc > 0 and conf is not None and float(conf) < mc:
+    if mc > 0 and conf is not None and float(conf) < mc and 'conf' not in skip:
         return f'🎯 впевненість {int(conf)} < {int(mc)}'
     sig = ep.get('signal') or {}
-    if sig.get('own'):
+    if sig.get('own') and 'episode' not in skip:
         return f"у цьому епізоді заряду вже була угода ШІ ({sig.get('side')})"
     tr = (ep.get('ai_tries') or {}).get(sd) or [0, 0]
-    if tr[0] >= SIGNAL_TRIES:
+    if tr[0] >= SIGNAL_TRIES and 'retry' not in skip:
         return f'{SIGNAL_TRIES} спроби відкриття в цьому епізоді не вдались'
-    if tr[1] and now - float(tr[1]) < SIGNAL_RETRY_SEC:
+    if tr[1] and now - float(tr[1]) < SIGNAL_RETRY_SEC and 'retry' not in skip:
         return f'повтор відкриття не раніше ніж через {int((SIGNAL_RETRY_SEC - (now - float(tr[1]))) // 60) + 1} хв'
     why = ai_limits_block(sd, s, open_n, opens, last, now)
-    if why:
+    if why and not ('flip' in skip and _mem().block_class(why) == 'flip'):
         return why
-    if s.get('etalon_enabled') and eb and eb.get('mature') and eb.get('verdict') != 'take':
+    if (s.get('etalon_enabled') and eb and eb.get('mature') and eb.get('verdict') != 'take'
+            and 'etalon' not in skip):
         return '🏆🧠 мозок еталонів: ' + (eb.get('reason') or 'ні')
     return ''
 
@@ -2598,6 +2646,15 @@ class AiEngine:
         self._sl_vanti: List[Dict] = []
         self._sl_at = 0.0
         self._sl_dirty = False
+        # 🧠 супер мозок — пам'ять випадків (06.12)
+        self._mem_q: List[Dict] = []
+        self._mem_learned: Dict = {}
+        self._mem_pool: List[Dict] = []
+        self._mem_at = 0.0
+        self._mem_prune_at = 0.0
+        self._mem_sz: Dict = {'rows': 0, 'bytes': 0}
+        self._mem_bf: Dict = {'state': 'idle'}
+        self._mem_ovr: Dict[str, int] = {}
         self._load()
         self._load_etalon()
         self._sl_load()
@@ -3207,10 +3264,11 @@ class AiEngine:
                 # лише E2 «💥 Старт розряду») → прогрес сценарію → бал
                 def _rk(x):
                     sc = x.get('scenario') or {}
-                    return (1 if (entry_decide(x) and scen_allowed(x, allowed)) else 0,
+                    return (1 if (entry_decide(x) and self._scen_ok(x, allowed, s)[0]) else 0,
                             (sc.get('done') or 0) / max(1, sc.get('total') or 1), x['score'])
                 best = el if _rk(el) >= _rk(es) else es
-                ready = entry_decide(best) and scen_allowed(best, allowed)
+                _sok, _snote = self._scen_ok(best, allowed, s)
+                ready = entry_decide(best) and _sok
                 # 🤖🧠 ЄДИНИЙ МОЗОК: напрямок → старт → санітарні перевірки графіка → план
                 pro = self._professional_snapshot(S, now)
                 bc = brain.entry_check(best['side'], best, pro, rec)
@@ -3229,8 +3287,16 @@ class AiEngine:
                            'etalon': self._eb(feat, best['side'], s)}
                 view[S]['rank'] = ai_rank(view[S], sim)
                 view[S]['confidence'] = bc.get('confidence')
+                kn = self._knn(feat, best['side']) if self._mem_on(s) else {}
+                view[S]['knn'] = kn or None
+                view[S]['scen_note'] = _snote or None
                 if view[S]['etalon'].get('mature') and view[S]['etalon'].get('verdict') != 'take':
-                    view[S]['ready'] = False          # 🏆🧠 головний мозок сказав «ні»
+                    # 🏆🧠 головний мозок сказав «ні» — 🧠 пам'ять може перекрити
+                    _ovr = self._mem_on(s) and (
+                        _mem().gate_override(self._mem_learned, 'etalon', best['side'])[0]
+                        or _mem().knn_good(kn))
+                    if not _ovr:
+                        view[S]['ready'] = False
                 _skey = (best.get('scenario') or {}).get('key') or ''
                 ds = None
                 if _skey == 'E2':
@@ -3244,10 +3310,9 @@ class AiEngine:
                     view[S]['block'] = ('ШІ вимкнено головним тумблером' if not s.get('enabled')
                                         else (f"заряд {rec.get('charge')} < {min_charge:g} — монета не в роботі ШІ"
                                               if ep is None else None)
-                                        or ai_entry_block(ep, best['side'], s, bc, view[S]['etalon'],
-                                                            _open_n, self._ai_opens,
-                                                            self._ai_last.get(S), now, rdy=rv,
-                                                            discharge=ds, scen_key=_skey))
+                                        or self._entry_block(ep, best['side'], s, bc, view[S]['etalon'],
+                                                             _open_n, self._ai_last.get(S), now, rdy=rv,
+                                                             discharge=ds, scen_key=_skey, kn=kn)[0])
                 if ep is not None:
                     for x in (el, es):
                         sc = x.get('scenario') or {}
@@ -3264,13 +3329,15 @@ class AiEngine:
                             self._sl_entry(S, x, rec, vw, now, bc if same else None,
                                            feat if same else entry_features(x['side'], x, rec, None),
                                            ds if same else None,
-                                           (view[S].get('block') or '') if same else '')
+                                           (view[S].get('block') or '') if same else '',
+                                           mctx=self._mem_ctx(S, x, rec, vw, bc if same else None,
+                                                              ds if same else None, al, pro))
                 except Exception as e:
                     self._stat['last_err'] = f'🎓 тінь {S}: {e}'[:200]
                 if s.get('enabled') and ep is not None and ready:
                     self._try_signal(S, best, rec, vw, ep, now, professional=pro, brain=bc,
                                      feat=feat, sim=sim, anti_sim=anti_sim, eb=view[S]['etalon'],
-                                     rdy=rv, discharge=ds)
+                                     rdy=rv, discharge=ds, kn=kn, scen_note=_snote)
                 if ep is not None:
                     why = episode_done(ep, now, charged)
                     if why:
@@ -3291,6 +3358,12 @@ class AiEngine:
             self._sl_learn(now)
         except Exception as e:
             self._stat['last_err'] = f'🎓 самонавчання: {e}'[:200]
+        try:                      # 🧠 супер мозок: запис пам'яті → навчання → перенос історії
+            self._mem_flush()
+            self._mem_learn(now)
+            self._mem_backfill_kick()
+        except Exception as e:
+            self._stat['last_err'] = f"🧠 пам'ять: {e}"[:200]
         try:
             self._anom_personal(subs, scored, lives, anoms, now)
         except Exception as e:
@@ -3374,7 +3447,8 @@ class AiEngine:
         return chosen[0], str(chosen[1] or 'OB')
 
     def _try_signal(self, S, sc_res, rec, vw, ep, now, professional=None, brain=None,
-                    feat=None, sim=None, anti_sim=None, eb=None, rdy=None, discharge=None):
+                    feat=None, sim=None, anti_sim=None, eb=None, rdy=None, discharge=None,
+                    kn=None, scen_note=''):
         """🤖 ВЛАСНИЙ СЦЕНАРІЙ ШІ (22.11): ворота бота (кнопки напрямку, VSV,
         Пружини, OB/PD/…, черги) НЕ діють — ШІ відкриває СВОЮ угоду за своїми
         правилами (налаштування ШІ) і далі супроводжує лише її."""
@@ -3408,9 +3482,12 @@ class AiEngine:
             discharge = self.discharge_for(S, side, now, _px(vw, rec))
         if rdy is None:
             rdy = self.rdy_view(S)
-        why = ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens,
-                             self._ai_last.get(S), now, rdy=rdy, discharge=discharge,
-                             scen_key=_skey)
+        if kn is None and feat is not None and self._mem_on(s):
+            kn = self._knn(feat, side)
+        why, mem_notes = self._entry_block(ep, side, s, brain, eb, open_n, self._ai_last.get(S), now,
+                                           rdy=rdy, discharge=discharge, scen_key=_skey, kn=kn)
+        if scen_note:
+            mem_notes = [('scenario', scen_note)] + list(mem_notes or [])
         if why:
             if not (ep.get('signal') or {}).get('own'):   # уже відкрита угода — не шумимо
                 self._ai_block_note(S, side, why, now)
@@ -3451,6 +3528,12 @@ class AiEngine:
             head += (f" · план: стоп {plan.get('stop')} (−{plan.get('risk_pct')}%, {plan.get('stop_label') or 'план'}) · ціль "
                      f"{plan.get('target')} (+{plan.get('reward_pct')}%) · R {plan.get('net_rr')}")
         head += f" · впевненість {brain.get('confidence')}"
+        if mem_notes:
+            head += ' · ' + ' · '.join(t_ for _, t_ in mem_notes[:4])
+            for c_, _t in mem_notes:
+                self._mem_ovr[c_] = self._mem_ovr.get(c_, 0) + 1
+        if kn and kn.get('ok'):
+            head += f" · 🧠 k-NN: ✅ {round((kn.get('p_win') or 0) * 100)}% · {kn.get('exp_r')}R"
         if eb:
             head += (f" · 🏆🧠 мозок еталонів: {eb.get('reason')}"
                      + (f" · ціль з досвіду {eb.get('tp_r')}R" if plan.get('target_src') == 'etalon' else ''))
@@ -3471,6 +3554,8 @@ class AiEngine:
                                     'etalon': {k: (eb or {}).get(k) for k in
                                                ('mature', 'verdict', 'p_good', 'exp_r', 'tp_r', 'reason')},
                                     'plan_final': plan or None,
+                                    'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
+                                               'knn': kn or None},
                                     'discharge': discharge, 'rdy': rdy})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}
@@ -3827,6 +3912,192 @@ class AiEngine:
         self._stat['episodes_closed'] += 1
         self._dirty = True
 
+    # ── 🧠 СУПЕР МОЗОК: пам'ять випадків (06.12) ──
+    def _mem_on(self, s: Optional[Dict] = None) -> bool:
+        return bool((s or self.ai_settings()).get('brain_mode', True))
+
+    def _mem_put(self, case: Optional[Dict]) -> None:
+        if case and case.get('key'):
+            self._mem_q.append(case)
+            if len(self._mem_q) > 4000:          # БД лягла — не тримаємо безмежно
+                self._mem_q = self._mem_q[-4000:]
+
+    def _mem_ctx(self, S, x, rec, vw, bc, ds, anoms, pro) -> Dict:
+        """Усе, що бачив бот у момент точки входу (для пам'яті)."""
+        def _sc(d):
+            return {k: v for k, v in (d or {}).items()
+                    if isinstance(v, (int, float, str, bool)) or v is None}
+        sc = x.get('scenario') or {}
+        out = {'score': x.get('score'), 'parts': x.get('parts'), 'veto': x.get('veto'),
+               'started': x.get('started'), 'flow_notes': (x.get('flow_notes') or [])[:8],
+               'scenario': {k: sc.get(k) for k in ('key', 'name', 'done', 'total', 'ready', 'stale',
+                                                   'broken', 'last_t', 'last_px', 'stages')},
+               'spring': _sc(rec), 'live': _sc(vw),
+               'brain': {k: (bc or {}).get(k) for k in ('ok', 'reason', 'checks', 'plan', 'confidence',
+                                                        'conf_raw', 'conf_learn', 'strict', 'context')},
+               'discharge': ds, 'adir': self.anomaly_dir(S) if hasattr(self, 'anomaly_dir') else None,
+               'anoms': [{k: a.get(k) for k in ('ts', 'tf', 'kind', 'hint', 'bar_dir', 'rv', 'buy_share',
+                                                'price', 'bar_chg', 'pre_chg', 'o1', 'o4', 'o8')}
+                         for a in (anoms or [])[:40]]}
+        try:
+            out['pro'] = self._pro_compact(pro) if pro else None
+        except Exception:
+            out['pro'] = None
+        return out
+
+    def _mem_flush(self) -> None:
+        if not self._mem_q or not self.db or not hasattr(self.db, 'ai_memory_write'):
+            return
+        q, self._mem_q = self._mem_q, []
+        for i in range(0, len(q), 300):
+            try:
+                if not self.db.ai_memory_write(q[i:i + 300]):
+                    self._mem_q = q[i:] + self._mem_q        # повтор наступного такту
+                    break
+            except Exception as e:
+                self._stat['last_err'] = f"🧠 пам'ять: {e}"[:200]
+                self._mem_q = q[i:] + self._mem_q
+                break
+
+    def _mem_learn(self, now: float, force: bool = False) -> Dict:
+        if not force and now - self._mem_at < SL_LEARN_SEC:
+            return self._mem_learned
+        self._mem_at = now
+        if not self.db or not hasattr(self.db, 'ai_memory_slim'):
+            return self._mem_learned
+        m = _mem()
+        try:
+            cases = self.db.ai_memory_slim(m.LEARN_LIMIT) or []
+            self._mem_learned = m.learn(cases)
+            self._mem_learned['at'] = int(now)
+            self._mem_pool = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
+                              and c.get('res') and c.get('feat')][-m.KNN_POOL * 2:]
+            self._mem_sz = self.db.ai_memory_size() if hasattr(self.db, 'ai_memory_size') else self._mem_sz
+        except Exception as e:
+            self._stat['last_err'] = f"🧠 навчання пам'яті: {e}"[:200]
+        if now - self._mem_prune_at >= 3600 and hasattr(self.db, 'ai_memory_brief'):
+            self._mem_prune_at = now
+            try:
+                sz = int((self._mem_sz or {}).get('bytes') or 0)
+                mx = int(m.MEM_MAX_MB * 1048576)
+                if sz > mx:
+                    ids = m.prune_plan(self.db.ai_memory_brief(), sz, mx)
+                    if ids:
+                        self.db.ai_memory_delete(ids)
+            except Exception as e:
+                self._stat['last_err'] = f"🧠 стеля пам'яті: {e}"[:200]
+        return self._mem_learned
+
+    def _mem_backfill_kick(self) -> None:
+        """Разовий перенос історії (епізоди + дослідження) у пам'ять — у фоні."""
+        if self._mem_bf.get('state') != 'idle' or not self.db:
+            return
+        if not all(hasattr(self.db, a) for a in ('vol_anomaly_prices', 'get_ai_episodes',
+                                                  'ai_memory_write', 'get_setting')):
+            self._mem_bf['state'] = 'n/a'
+            return
+        try:
+            if self.db.get_setting(MEM_BACKFILL_DB, None):
+                self._mem_bf['state'] = 'done'
+                return
+        except Exception:
+            return
+        self._mem_bf['state'] = 'running'
+        threading.Thread(target=self._mem_backfill_run, name='ai-memory-backfill', daemon=True).start()
+
+    def _mem_backfill_run(self) -> None:
+        """Наповнення пам'яті ВСІМ, що вже зібрано (без дублів — ключ випадку
+        однаковий для тієї самої події з будь-якого джерела, запис — «оновити
+        або вставити», а точку, вже записану журналом тіні, епізоди не дублюють):
+        журнал 🎓 тіні · посівний файл з експортів · епізоди · дослідження угод ·
+        аномалії обсягу з наслідком."""
+        m = _mem()
+        try:
+            cases, skip = [], set()
+            for r in list(self._sl_entries):            # 🎓 тінь: точки входу з результатом
+                if r.get('done') and r.get('res'):
+                    c = m.case_from_entry(r)
+                    if c:
+                        cases.append(c)
+                        skip.add(m.point_key(r.get('S'), r.get('side'), r.get('t')))
+            for r in list(self._sl_exits):
+                if r.get('done') and r.get('res'):
+                    c = m.case_from_exit(r)
+                    if c:
+                        cases.append(c)
+            seed = m.load_seed(MEM_SEED_PATH)
+            for c in seed:
+                if c.get('kind') == 'entry' and m.point_key(c.get('symbol'), c.get('side'), c.get('t')) in skip:
+                    continue
+                cases.append(c)
+            eps = self.db.get_ai_episodes(limit=50000) or []
+            res = []
+            if hasattr(self.db, 'get_research'):
+                try:
+                    res = self.db.get_research(limit=20000) or []
+                except TypeError:
+                    res = self.db.get_research() or []
+            prices = self.db.vol_anomaly_prices() or {}
+            cases += m.backfill_cases(eps, prices, res, skip_points=skip)
+            an = 0
+            if hasattr(self.db, 'get_vol_anomalies'):
+                for a in self.db.get_vol_anomalies(limit=200000) or []:
+                    c = m.anom_case(a)
+                    if c:
+                        cases.append(c)
+                        an += 1
+            cases = m.unique_cases(cases)
+            n = 0
+            for i in range(0, len(cases), 300):
+                n += int(self.db.ai_memory_write(cases[i:i + 300]) or 0)
+            info = {'at': int(time.time()), 'cases': n, 'seed': len(seed), 'episodes': len(eps),
+                    'research': len(res), 'anomalies': an, 'shadow': len(skip)}
+            self.db.set_setting(MEM_BACKFILL_DB, info)
+            self._mem_bf = dict(info, state='done')
+            self._ai_log('', 'ai_scan', f"🧠 Супер мозок: наповнено пам'ять наявними даними — {n} випадків "
+                                         f"(посівний файл {len(seed)}, журнал тіні {len(skip)}, епізодів {len(eps)}, "
+                                         f"досліджень угод {len(res)}, аномалій {an}; дублі відсіяно)")
+            self._mem_at = 0.0
+        except Exception as e:
+            self._mem_bf = {'state': 'error', 'error': str(e)[:200]}
+
+    def _scen_ok(self, x: Dict, allowed, s: Dict) -> tuple:
+        """Сценарій дозволено налаштуваннями — або пам'ять бачить перевагу. → (ok, пояснення)."""
+        if scen_allowed(x, allowed):
+            return True, ''
+        if not (self._mem_on(s) and s.get('brain_all_scenarios', True)):
+            return False, ''
+        key = (x.get('scenario') or {}).get('key')
+        if not key:
+            return False, ''
+        return _mem().scen_edge(self._mem_learned, key, x.get('side'))
+
+    def _knn(self, feat, side) -> Dict:
+        if not self._mem_pool or not feat:
+            return {}
+        try:
+            return _mem().knn(feat, side, self._mem_pool)
+        except Exception:
+            return {}
+
+    def _entry_block(self, ep, side, s, brain, eb, open_n, last, now, rdy=None, discharge=None,
+                     scen_key='', kn=None) -> tuple:
+        """Ворота входу ШІ: з пам'яттю (коли 🧠 увімкнено) або як раніше."""
+        if not self._mem_on(s):
+            return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
+                                  rdy=rdy, discharge=discharge, scen_key=scen_key), []
+        return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
+                                      rdy=rdy, discharge=discharge, scen_key=scen_key,
+                                      learned=self._mem_learned, knn_ok=_mem().knn_good(kn))
+
+    def memory_state(self) -> Dict:
+        m = _mem()
+        v = m.memory_view(self._mem_learned, int((self._mem_sz or {}).get('bytes') or 0),
+                          int((self._mem_sz or {}).get('rows') or 0))
+        v.update(enabled=self._mem_on(), all_scen=bool(self.ai_settings().get('brain_all_scenarios', True)),
+                 backfill=self._mem_bf, overrides=dict(self._mem_ovr), queue=len(self._mem_q))
+        return v
+
     # ── 🎓 самонавчання по всіх напрямках (24.11) ──
     def _sl(self):
         return _sib('ai_selflearn')
@@ -3859,7 +4130,7 @@ class AiEngine:
             return bc
         return dict(bc, confidence=c, conf_raw=bc.get('confidence'), conf_learn=fac)
 
-    def _sl_entry(self, S, x, rec, vw, now, bc, feat, ds, block) -> bool:
+    def _sl_entry(self, S, x, rec, vw, now, bc, feat, ds, block, mctx=None) -> bool:
         sc = x.get('scenario') or {}
         key = f"{S}|{x['side']}|{sc.get('key')}|{int(float(sc.get('last_t') or now))}"
         if any(r.get('k') == key for r in self._sl_entries[-400:]):
@@ -3871,6 +4142,10 @@ class AiEngine:
         if not r:
             return False
         r['k'] = key
+        try:                       # 🧠 супер мозок: випадок із ПОВНИМ контекстом
+            self._mem_put(_mem().case_from_entry(r, mctx))
+        except Exception:
+            pass
         self._sl_entries.append(r)
         self._sl_entries = self._sl().keep_tail(self._sl_entries, self._sl().ENTRY_MAX)
         self._sl_dirty = True
@@ -3901,8 +4176,17 @@ class AiEngine:
                         r.update(done=True, res=None, lost=True)      # даних не було — не рахуємо
                         self._sl_dirty = True
                     continue
+                was = bool(r.get('done'))
                 if fn(r, bars, now, px):
                     self._sl_dirty = True
+                    if r.get('done') and not was and r.get('res'):
+                        # 🧠 результат + шлях ціни після точки → у пам'ять
+                        pre = 'e|' if fn is sl.entry_update else 'x|'
+                        self._mem_put({'key': pre + str(r['k'])[:110], 'update_only': True,
+                                       'done': True, 'res': r.get('res'),
+                                       'r': r.get('r') if pre == 'e|' else None,
+                                       'mfe': r.get('mfe'), 'mae': r.get('mae'),
+                                       'path': _mem().bars_path(bars, float(r.get('t') or now))})
 
     def _sl_learn(self, now: float, force: bool = False) -> Dict:
         if not force and now - self._sl_at < SL_LEARN_SEC:
@@ -3934,14 +4218,28 @@ class AiEngine:
             return False
         if any(x.get('k') == r['k'] for x in self._sl_exits):
             return False
+        try:                       # 🧠 супер мозок: вихід + повний запис угоди
+            self._mem_put(_mem().case_from_exit(r, closed))
+            self._mem_put(_mem().case_from_trade(closed))
+            self._mem_flush()
+        except Exception:
+            pass
         self._sl_exits.append(r)
         self._sl_exits = self._sl().keep_tail(self._sl_exits, self._sl().EXIT_MAX)
         self._sl_dirty = True
         self._sl_persist()
         return True
 
-    def exit_trust(self, verdict: str) -> tuple:
-        """Чи може ця причина виходу закрити угоду САМА (досвід тіні)."""
+    def exit_trust(self, verdict: str, r=None) -> tuple:
+        """Чи може ця причина виходу закрити угоду САМА: 🧠 пам'ять (окремо для
+        угоди в плюсі і в мінусі) → досвід тіні. Захисні — завжди."""
+        if self._mem_on():
+            try:
+                hold, why = _mem().exit_hold(self._mem_learned, verdict, r)
+                if hold:
+                    return False, why
+            except Exception:
+                pass
         if not self._sl_on():
             return True, ''
         return self._sl().exit_allowed(verdict, self._sl_learned)
@@ -4120,6 +4418,7 @@ class AiEngine:
         return {'ok': True, 'settings': self.settings(), 'ai': self.ai_settings(),
                 'rdy_stats': rdy_stats, 'dis_shadow': self.dis_shadow_state(),
                 'selflearn': self.selflearn_state(),
+                'memory': self.memory_state(),
                 'ai_defaults': AI_DEFAULTS, 'scenario_keys': list(AI_SCENARIOS),
                 'etalon': self.etalon_state(), 'cleanup': dict(self._cleanup_stat),
                 'cleanup_rules': CLEANUP_RULES, 'cleanup_rules_ua': CLEANUP_RULES_UA,

@@ -1566,6 +1566,15 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .aip-kpi > div { flex:1 1 150px; border:1px solid #2b3444; border-radius:6px; padding:6px 8px; background:rgba(255,255,255,.02); }
 .aip-kpi b { display:block; font-size:0.62rem; text-transform:uppercase; color:#8b93a7; letter-spacing:.04em; }
 .aip-kpi span { font-family:monospace; font-size:0.86rem; color:#e2e8f0; }
+.aip-mem{margin-top:8px;padding:8px 10px;border:1px solid #2b2f36;border-radius:6px;font-size:11px;color:#8b93a7;background:#151820}
+.aip-mem-h{display:flex;align-items:center;gap:8px;color:#e2e8f0;font-size:12px}
+.aip-mem-mb{margin-left:auto;font-family:monospace;color:#c4b5fd}
+.aip-mem-bar{height:6px;border-radius:3px;background:#252a32;margin:6px 0;overflow:hidden}
+.aip-mem-bar i{display:block;height:100%;background:linear-gradient(90deg,#7c3aed,#22d3ee)}
+.aip-mem-t{width:100%;border-collapse:collapse;margin:6px 0;font-size:11px}
+.aip-mem-t th{text-align:left;font-size:9.5px;text-transform:uppercase;color:#6b7280;font-weight:600;padding:3px 6px;border-bottom:1px solid #2b2f36}
+.aip-mem-t td{padding:3px 6px;border-bottom:1px solid #1f232b;color:#cbd5e1}
+.aip-mem-t td.n{text-align:right;font-family:monospace}
 </style>
 
 <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
@@ -5059,6 +5068,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <div id="aip-rdy-stats" style="margin-top:8px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-dis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-sl-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
+        <div id="aip-mem" class="aip-mem"></div>
         <div class="aip-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2a2a">
             <label class="sm-checkbox" title="ШІ супроводжує й закриває СВОЇ угоди: аномалії + план угоди (стоп / ціль). Інші правила виходу бота угод ШІ не чіпають; Manual SL / TP працюють."><input type="checkbox" id="aip-exit" onchange="aipSave()"> вихід ШІ</label>
             <label title="Коли закривати">закривати: <select id="aip-exit-mode" onchange="aipSave()"><option value="confirmed">аномалії + підтвердження</option><option value="all">лише коли всі показники за вихід</option></select></label>
@@ -5071,6 +5081,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Мозок еталонів: серед схожих входів частка відмінних угод має бути не менша (0.3…0.95)">відмінних серед схожих ≥ <input type="number" id="aip-et-p" min="0.3" max="0.95" step="0.05" style="width:52px" onchange="aipSave()"></label>
             <label class="sm-checkbox" title="🎓 Раз на 15 хв модель мозку вчиться на нових закритих епізодах і угодах (champion / challenger)"><input type="checkbox" id="aip-learn" onchange="aipSave()"> 🎓 навчання</label>
             <label class="sm-checkbox" title="🎓 Самонавчання по всіх напрямках: КОЖНА готова точка входу (і ті, що не стали угодою, і ⚠ сигнали) ведеться 8 год — що раніше: +1.5R чи −1R; КОЖЕН вихід ШІ — 4 год: чи пішла ціна ще на 1R у бік угоди (вийшли зарано). З цього бот сам: (1) підвищує / знижує впевненість сценаріїв E1–E4 за реальним результатом (0.6…1.4, від 15 випадків); (2) дає мозку еталонів віртуальний досвід (вага ½ від угоди); (3) причина виходу, що частіше була «зарано», перестає закривати сама; (4) «авто» TF підтвердження розряду обирає найкращий. Захисні виходи не змінюються ніколи."><input type="checkbox" id="aip-self" onchange="aipSave()"> 🎓 самонавчання по всіх напрямках</label>
+            <label class="sm-checkbox" title="🧠 Супер мозок: пам'ять КОЖНОГО випадку (точка входу з повним контекстом і результатом, вихід і що ціна зробила після, закрита угода). Ворота, які за фактом відсікали КРАЩІ точки, ніж ті, що проходили (від 30 випадків), перестають блокувати; k-NN схожих випадків — друга думка проти «ні» мозку еталонів; причина виходу, що в схожих випадках частіше була «зарано», сама не закриває. Захисні межі (ліміти, вимкнений бік, мозок графіка, R) — ніколи."><input type="checkbox" id="aip-brain" onchange="aipSave()"> 🧠 супер мозок</label>
+            <label class="sm-checkbox" title="🧠 Сценарії E1–E4, яких немає серед обраних, мозок вмикає сам — лише для того боку, де пам'ять показує перевагу (від 30 випадків, ✅ ≥ 40%, очікувано ≥ +0.1R). Обрані вами сценарії лишаються завжди."><input type="checkbox" id="aip-brain-all" onchange="aipSave()"> 🧠 усі сценарії за досвідом</label>
             <label class="sm-checkbox" title="🧹 Раз на годину бот АНАЛІЗУЄ всі результати навчання і ПОЗНАЧАЄ на видалення найгірші (видно в картці «Очистка» і списком нижче), раз на 6 год — видаляє лише позначене. Результати (🏆 еталони, ❌ антибаза, дослідження угод ШІ, епізоди із сигналом) НЕ видаляються за датою: геть ідуть дублі кращих записів і найслабші, коли базу переповнено. Службові дані без результату (епізоди без сигналу, допоміжні аномалії, дослідження чужих угод) — за давністю."><input type="checkbox" id="aip-clean" onchange="aipSave()"> 🧹 автоочистка</label>
             <span style="margin-left:auto;display:flex;gap:6px">
                 <a class="vanom-btn" href="#" onclick="aipCleanup();return false" title="Запустити очистку таблиць навчання зараз">🧹 Очистити зараз</a>
@@ -7167,6 +7179,7 @@ function aipApply(d) {
         const vl = (id, v) => { const e = g(id); if (e && document.activeElement !== e && v != null) e.value = v; };
         ck('aip-enabled', a.enabled); ck('aip-exit', a.exit_enabled); ck('aip-etalon', a.etalon_enabled);
         ck('aip-learn', a.learning_enabled); ck('aip-clean', a.cleanup_enabled); ck('aip-self', a.self_learning !== false);
+        ck('aip-brain', a.brain_mode !== false); ck('aip-brain-all', a.brain_all_scenarios !== false);
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
@@ -7191,6 +7204,8 @@ function aipApply(d) {
     if (dsx) dsx.innerHTML = _aipDisStatsHTML(d.dis_shadow);
     const slx = g('aip-sl-stats');
     if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn);
+    const mmx = g('aip-mem');
+    if (mmx) mmx.innerHTML = _aipMemoryHTML(d.memory);
     const et = d.etalon || {}, cl = d.cleanup || {}, own = d.own_trades || [];
     const kp = g('aip-kpi');
     if (kp) {
@@ -7243,6 +7258,40 @@ function _aipSlSync() {
 // 🎓 Самонавчання по всіх напрямках (24.11): чого мозок навчився з тіні.
 const _AI_SCEN_NM = {E1: '🔁 E1', E2: '💥 E2', E3: '↗ E3', E4: '🪤 E4'};
 const _AI_EXV_NM = {close: 'аномалії + підтвердження', reversal: 'розворот', giveback: 'віддача піку', target: 'ціль плану', time: 'час'};
+// 🧠 Супер мозок — пам'ять випадків (06.12)
+const _AIM_VERD = {override: ['знято пам\'яттю', '#4ade80'], keep: ['рятують — лишаються', '#93c5fd'],
+    learning: ['збираємо дані', '#8b93a7'], protective: ['захисні — не знімаються', '#fbbf24']};
+function _aipMemoryHTML(M) {
+    if (!M) return '';
+    const pct = Math.max(0, Math.min(100, M.fill_pct || 0));
+    const kinds = M.kinds || {}, b = M.base || {}, ov = M.overrides || {}, bf = M.backfill || {};
+    const kn = {entry: 'точок входу', exit: 'виходів', trade: 'угод', anom: 'аномалій'};
+    const kTxt = Object.keys(kn).filter(k => kinds[k]).map(k => `${kn[k]} <b>${kinds[k]}</b>`).join(' · ');
+    const bfTxt = bf.state === 'running' ? ' · ⏳ наповнення наявними даними…'
+        : (bf.state === 'done' && bf.cases ? ` · наповнено наявними: ${bf.cases}` : '');
+    const ovTxt = Object.keys(ov).length ? ' · застосовано: ' + Object.entries(ov).map(([k, v]) => `${k} ×${v}`).join(', ') : '';
+    const r = v => v == null ? '—' : ((v > 0 ? '+' : '') + v + 'R');
+    const gates = (M.gates || []).map(x => {
+        const vv = _AIM_VERD[x.verdict] || [x.verdict, '#cbd5e1'];
+        return `<tr><td>${x.label || x.cls}</td><td class="n">${x.n}</td><td class="n">${x.wr == null ? '—' : x.wr + '%'}</td>`
+            + `<td class="n" style="color:${(x.exp_r || 0) > 0 ? '#4ade80' : '#f87171'}">${r(x.exp_r)}</td>`
+            + `<td style="color:${vv[1]}">${vv[0]}</td></tr>`;
+    }).join('');
+    const scen = (M.scen || []).filter(x => x.n).map(x => {
+        const [k, sd] = (x.key || '').split('|');
+        return `<span style="color:${x.edge ? '#4ade80' : '#8b93a7'}" title="${x.n} випадків · ✅ ${x.wr}% · ${x.exp_r}R">${_AI_SCEN_NM[k] || k} ${sd === 'LONG' ? '▲' : '▼'} ${x.wr}%${x.edge ? ' ✓' : ''}</span>`;
+    }).join(' · ');
+    const ex = (M.exits || []).filter(x => x.n).map(x =>
+        `<span style="color:${x.hold ? '#fbbf24' : '#8b93a7'}" title="${x.n} виходів, зарано ${x.early}">${_AI_EXV_NM[x.key] || x.key}: зарано ${Math.round((x.share || 0) * 100)}%${x.hold ? ' ⏳ тримаємо' : ''}</span>`).join(' · ');
+    return `<div class="aip-mem-h"><b>🧠 Супер мозок</b>${M.enabled ? '' : ' <span style="color:#f87171">(вимкнено — пам\'ять пишеться, рішень не змінює)</span>'}`
+        + `<span class="aip-mem-mb">${M.mb} МБ / ${M.target_mb} МБ · ${M.rows} випадків</span></div>`
+        + `<div class="aip-mem-bar" title="Обсяг росте лише реальними випадками з повним контекстом (стеля ємності ${M.max_mb} МБ). Нічого штучного не дописується."><i style="width:${pct}%"></i></div>`
+        + `<div>${kTxt || 'пам\'ять ще порожня'}${bfTxt}${ovTxt}</div>`
+        + `<div>точки, що проходили ворота: ${b.n || 0} · ✅ ${b.wr == null ? '—' : b.wr + '%'} · ${r(b.exp_r)} — ворота знімаються, лише коли зарізані точки були кращими (≥ ${r(M.thr)} усушено)</div>`
+        + (gates ? `<table class="aip-mem-t"><thead><tr><th>Ворота</th><th>випадків</th><th>✅</th><th>очікувано</th><th>рішення</th></tr></thead><tbody>${gates}</tbody></table>` : '')
+        + (scen ? `<div>сценарії (✓ — мозок вмикає сам): ${scen}</div>` : '')
+        + (ex ? `<div>виходи (пам'ять, 4 год після): ${ex}</div>` : '');
+}
 function _aipSelfLearnHTML(L) {
     if (!L) return '';
     const en = L.entries || {}, ex = L.exits || {};
@@ -7323,6 +7372,7 @@ async function aipSave() {
         etalon_enabled: !!(g('aip-etalon') || {}).checked, etalon_min_r: n('aip-et-r', 1.5),
         etalon_min_sim: n('aip-et-sim', 0.35), etalon_min_p: n('aip-et-p', 0.6), cleanup_enabled: !!(g('aip-clean') || {}).checked,
         self_learning: !!(g('aip-self') || {}).checked,
+        brain_mode: !!(g('aip-brain') || {}).checked, brain_all_scenarios: !!(g('aip-brain-all') || {}).checked,
     };
     if (scen.length) body.scenarios = scen;
     if (body.enabled && !(_aipLast && (_aipLast.ai || {}).enabled) && body.book !== 'paper'
