@@ -3852,7 +3852,19 @@
       var l = x2l(iw, px);
       return l == null ? null : l2t(iw, l);
     }
-    return { t2l: t2l, l2t: l2t, x: x, at: at, x2l: x2l, l2x: l2x };
+    /* 02.12: «підпис відображення» графіка — змінюється при БУДЬ-ЯКІЙ зміні шкал
+       (прокрутка, зум, колесо над шкалою цін, автомасштаб, лог-шкала, розмір).
+       Малюнки й позиції перевіряють його щокадру і перемальовуються в тому ж кадрі. */
+    function sig(iw) {
+      if (!iw || !iw.chart || !iw.series) return "";
+      var ts = iw.chart.timeScale(), r = null, h = 0, w = 0, el = document.getElementById("iw-box");
+      try { r = ts.getVisibleLogicalRange(); } catch (e) {}
+      if (el) { h = el.clientHeight; w = el.clientWidth; }
+      var p0 = iw.series.coordinateToPrice(0), p1 = iw.series.coordinateToPrice(h / 2), p2 = iw.series.coordinateToPrice(h || 100);
+      var n = iw.coin && iw.coin.ohlc ? iw.coin.ohlc.length : 0;
+      return [r ? r.from.toFixed(4) : "", r ? r.to.toFixed(4) : "", p0, p1, p2, w, h, n].join("|");
+    }
+    return { t2l: t2l, l2t: l2t, x: x, at: at, x2l: x2l, l2x: l2x, sig: sig };
   })();
   window.VSV_TIME = VSV_TIME;
 

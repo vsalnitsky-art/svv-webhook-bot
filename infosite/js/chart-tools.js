@@ -161,16 +161,31 @@
       if(lx!=null)out+='<text class="draw-cap" x="'+lx+'" y="'+Math.max(12,ly)+'"'+(d.type==="trend"||d.type==="arc"?' text-anchor="middle"':'')+'>'+esc(d.label)+'</text>';}
     return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'">'+out+'</g>';
   }
-  /* ◠ Геометрія дуги в пікселях: центр — середина хорди, піввісь a = ½ хорди,
-     b — знакова відстань третьої точки від хорди (по нормалі). */
+  /* ◠ Геометрія дуги в пікселях (02.12 — як у TradingView): квадратична крива
+     P1 → V → P2, де V = вершина (третя точка, по нормалі до хорди на відстані b),
+     контрольна точка C = 2V − M (M — середина хорди), тож крива проходить рівно
+     через вершину. Пласкіша за пів-еліпс і тягнеться разом із масштабом. */
   function arcGeom(d,x1,y1,x2,y2,xOf,sr){
     var dx=x2-x1,dy=y2-y1,L=Math.sqrt(dx*dx+dy*dy);if(!(L>=1))return null;
     var mx=(x1+x2)/2,my=(y1+y2)/2,ux=dx/L,uy=dy/L,nx=-uy,ny=ux,b=0;
     if(d.p3!=null&&(d.t3!=null||d.l3!=null)){var x3=xOf(d.t3,d.l3),y3=sr.priceToCoordinate(d.p3);if(x3!=null&&y3!=null)b=(x3-mx)*nx+(y3-my)*ny}
-    var ax=mx+nx*b,ay=my+ny*b,rot=Math.atan2(dy,dx)*180/Math.PI,path;
+    var ax=mx+nx*b,ay=my+ny*b,path;
     if(Math.abs(b)<0.5)path="M"+x1.toFixed(2)+" "+y1.toFixed(2)+" L"+x2.toFixed(2)+" "+y2.toFixed(2);
-    else path="M"+x1.toFixed(2)+" "+y1.toFixed(2)+" A"+(L/2).toFixed(2)+" "+Math.abs(b).toFixed(2)+" "+rot.toFixed(3)+" 0 "+(b<0?1:0)+" "+x2.toFixed(2)+" "+y2.toFixed(2);
+    else{var cx=2*ax-mx,cy=2*ay-my;path="M"+x1.toFixed(2)+" "+y1.toFixed(2)+" Q"+cx.toFixed(2)+" "+cy.toFixed(2)+" "+x2.toFixed(2)+" "+y2.toFixed(2)}
     return{path:path,ax:ax,ay:ay,b:b};
+  }
+  /* 02.12: щокадрова звірка відображення графіка — об’єкти йдуть за графіком при
+     колесі над шкалою цін, автомасштабі, вертикальному перетягуванні (бібліотека
+     про це подій не дає). Перемальовуємо лише коли щось змінилось. */
+  function watchMap(){
+    if(T.watching)return;T.watching=true;
+    (function tick(){
+      requestAnimationFrame(tick);
+      if(document.hidden)return;
+      var iw=currentIW();if(!iw||!iw.chart||!iw.series||!T.svg||!window.VSV_TIME||!window.VSV_TIME.sig)return;
+      if(!T.drawings.length&&!T.draft)return;
+      var s=window.VSV_TIME.sig(iw);if(s!==T.sig){T.sig=s;render()}
+    })();
   }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
@@ -344,6 +359,7 @@
       box.addEventListener("pointerleave",guideHide);
     }
     iw.chart.timeScale().subscribeVisibleLogicalRangeChange(render);iw.chart.subscribeCrosshairMove(render);
+    watchMap();
     if(window.ResizeObserver){var ro=new ResizeObserver(render);ro.observe(box)}
     T.selected=null;activate(T.tool);render();
   }

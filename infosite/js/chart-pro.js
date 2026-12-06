@@ -85,7 +85,7 @@
       stop: entryPrice * (1 + slPct),
       time: time,
       symbol: IW.sel || null,
-      width: 250,
+      time2: posTimeAt(IW, (window.VSV_TIME ? window.VSV_TIME.x(IW, time) : clickX) + 250),
       dom: {
         wrap: wrap,
         boxProfit: wrap.querySelector(".profit.pos-box"),
@@ -124,18 +124,21 @@
     });
 
     /* 02.12: ширина регулюється і праворуч, і ліворуч; не вужче за центральний підпис. */
+    /* 02.12: обидва краї — МОМЕНТИ ЧАСУ (як у TradingView): при зумі / прокрутці
+       позиція звужується і розширюється разом зі свічками. Мінімум ширини (центральний
+       підпис) тримається лише під час перетягування країв. */
     setupDragX(pos.dom.resizeHandle, function(dx) {
-      pos.width = Math.max(posMinWidth(pos), pos.width + dx);
+      var x0 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
+      if (x0 == null || x2 == null) return;
+      var nx = Math.max(x0 + posMinWidth(pos), x2 + dx);
+      var t = posTimeAt(IW, nx); if (t != null) pos.time2 = t;
     });
 
     setupDragX(pos.dom.resizeLeft, function(dx) {
-      var x0 = window.VSV_TIME ? window.VSV_TIME.x(IW, pos.time) : IW.chart.timeScale().timeToCoordinate(pos.time);
-      if (x0 == null) return;
-      var w = pos.width - dx, mw = posMinWidth(pos);
-      if (w < mw) { dx = pos.width - mw; w = mw; }
-      var t = window.VSV_TIME ? window.VSV_TIME.at(IW, x0 + dx) : IW.chart.timeScale().coordinateToTime(x0 + dx);
-      if (t == null) return;
-      pos.time = t; pos.width = w;
+      var x0 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
+      if (x0 == null || x2 == null) return;
+      var nx = Math.min(x2 - posMinWidth(pos), x0 + dx);
+      var t = posTimeAt(IW, nx); if (t != null) pos.time = t;
     });
 
     pos.dom.delBtn.addEventListener("pointerdown", function(e) {
@@ -154,6 +157,18 @@
     if (yEntry == null || y == null) return y;
     var up = (type === "long") === (kind === "target");   // лінія має бути ВИЩЕ входу
     return up ? Math.min(y, yEntry - POS_GAP_PX) : Math.max(y, yEntry + POS_GAP_PX);
+  }
+  function posX(IW, t) {
+    if (t == null) return null;
+    return window.VSV_TIME ? window.VSV_TIME.x(IW, t) : IW.chart.timeScale().timeToCoordinate(t);
+  }
+  function posTimeAt(IW, px) {
+    return window.VSV_TIME ? window.VSV_TIME.at(IW, px) : IW.chart.timeScale().coordinateToTime(px);
+  }
+  /* ЧИСТА (02.12): ширина позиції в px з двох моментів часу; старі записи без time2 — px-ширина. */
+  function posWidthPx(x1, x2, legacyW) {
+    if (x1 != null && x2 != null) return Math.max(2, x2 - x1);
+    return legacyW || 250;
   }
   function posMinWidth(pos) {
     var w = 0;
@@ -257,7 +272,10 @@
 
       pos.dom.wrap.style.left = x1 + "px";
       pos.dom.wrap.style.top = pTop + "px";
-      pos.dom.wrap.style.width = pos.width + "px";
+      if (pos.time2 == null && pos.width) { pos.time2 = posTimeAt(IW, x1 + pos.width); }
+      var w = posWidthPx(x1, posX(IW, pos.time2), pos.width);
+      pos.dom.wrap.style.width = w + "px";
+      pos.dom.wrap.classList.toggle("pos-narrow", w < posMinWidth(pos));
       pos.dom.wrap.style.height = pHeightTotal + "px";
 
       // Блок прибутку (відносно контейнера)
@@ -291,8 +309,6 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
-      var mw = posMinWidth(pos);
-      if (pos.width < mw) { pos.width = mw; pos.dom.wrap.style.width = mw + "px"; }
     });
   }
 
@@ -339,6 +355,20 @@
     IW.chart.subscribeCrosshairMove(function() {
       if (posList.length) renderPositions(IW);
     });
+
+    /* 02.12: щокадрова звірка шкал — позиції йдуть за графіком при колесі над
+       шкалою цін, автомасштабі, вертикальному перетягуванні (подій на це немає). */
+    if (!PRO.posWatch) {
+      PRO.posWatch = true;
+      (function tick() {
+        requestAnimationFrame(tick);
+        if (document.hidden || !posList.length) return;
+        var iw = window.VSV_HOOK && window.VSV_HOOK.IW;
+        if (!iw || !window.VSV_TIME || !window.VSV_TIME.sig) return;
+        var sgn = window.VSV_TIME.sig(iw);
+        if (sgn !== PRO.posSig) { PRO.posSig = sgn; renderPositions(iw); }
+      })();
+    }
 
     if (!IW.series.__proWrapped) {
       var origSetData = IW.series.setData.bind(IW.series);

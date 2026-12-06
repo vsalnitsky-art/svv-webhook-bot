@@ -38,7 +38,7 @@ def test_no_flicker_on_rerender_and_no_row_tip():
     assert '"pointermove", onMove' in seg and 'elementFromPoint' in seg and 'isConnected' in seg
     app = _rd('infosite/js/app.js')
     assert 'Подвійний клік — відкрити на графіку на весь екран' not in app    # підказку рядка прибрано
-    assert 'chart-pro.js?v=218' in _rd('infosite/index.html')
+    assert 'chart-pro.js?v=219' in _rd('infosite/index.html')
 
 
 if __name__ == '__main__':
