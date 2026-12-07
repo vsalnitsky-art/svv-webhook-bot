@@ -77,6 +77,7 @@ _CLASSES = (
     ('limit', ('— ліміт', 'ліміт ')),
     ('brain', ('🧠 мозок не пустив',)),
     ('rr', ('🛑 стоп з',)),
+    ('banner', ('🧭 банер SMC Forecast', '🧭 SMC Forecast')),
     ('etalon', ('🏆🧠',)),
     ('retry', ('повтор відкриття', 'спроби відкриття')),
     ('episode', ('вже була угода ШІ',)),
@@ -92,9 +93,9 @@ _CLASSES = (
 # ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
 OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
                'discharge', 'conf', 'flip')
-NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge')
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'banner')
 CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
-            'limit': 'ліміт угод', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
+            'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
             'discharge': '💥 розряд не підтверджено', 'conf': '🎯 впевненість', 'flip': 'перевертання',

@@ -53,6 +53,9 @@ AI_DEFAULTS = {
     # цієї Пружини йде лише в 🧪 paper (реальну не відкриваємо). Paper не чіпає.
     'real_from_wl': True,      # 🌀 Пружина WATCHLIST
     'real_from_scan': True,    # 🔭 Пружина — скан біржі
+    # 🧭 ворота за банерами (вимога 07.12, деф. УВІМК): SMC Forecast LONG / SHORT →
+    # вхід лише в його бік; SMC ⚖ / немає → бік банера VSV-Готовність; 'off' — вимк.
+    'banner_filter': 'smc_rdy',
     'max_open': 50,             # одночасно відкритих угод ШІ
     'max_per_30m': 25,          # нових угод ШІ за 30 хв (кластер = одна подія ринку)
     'flip_cooldown_min': 180,  # протилежний бік по тій самій монеті — не раніше
@@ -207,6 +210,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['discharge_tf'] = 'v15'
     elif r.get('discharge_tf') in DISCHARGE_TFS + ('auto',):
         s['discharge_tf'] = r['discharge_tf']
+    if r.get('banner_filter') in ('smc_rdy', 'off'):
+        s['banner_filter'] = r['banner_filter']
     if r.get('rdy_filter') in AI_RDY_FILTERS:
         s['rdy_filter'] = r['rdy_filter']
     sc = r.get('scenarios')
@@ -251,7 +256,8 @@ def _mem():
 
 
 def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
-                           discharge=None, scen_key='', learned=None, knn_ok=False) -> tuple:
+                           discharge=None, scen_key='', learned=None, knn_ok=False,
+                           banner=None) -> tuple:
     """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
     Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
     КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
@@ -262,7 +268,7 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
     skip, notes = set(), []
     for _ in range(10):
         why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
-                             discharge=discharge, scen_key=scen_key, skip=skip)
+                             discharge=discharge, scen_key=scen_key, skip=skip, banner=banner)
         if not why:
             return '', notes
         cls = m.block_class(why)
@@ -282,7 +288,7 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
                    eb: Optional[Dict], open_n: int, opens: List[float],
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
                    discharge: Optional[Dict] = None, scen_key: str = '',
-                   skip=()) -> str:
+                   skip=(), banner: Optional[Dict] = None) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -297,6 +303,9 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
         if ds.get('state') != 'confirmed':
             return '💥 розряд не підтверджено: ' + (ds.get('note') or
                                                    DISCHARGE_STATE_UA.get(ds.get('state'), 'немає даних'))
+    bb = banner_block(sd, banner)
+    if bb:
+        return bb
     rb = rdy_block(sd, rdy, s.get('rdy_filter') or 'off')
     if rb and not (skip & {'rdy_flat', 'rdy_against', 'rdy_off'}
                    and _mem().block_class(rb) in skip):
@@ -380,6 +389,45 @@ def ai_stop_for(side: str, price, plan: Optional[Dict], ob_stop=None, ob_label: 
                  'net_rr': round((reward - cost) / (dist + cost), 2) if dist > 0 else 0.0,
                  'stop_src': src, 'stop_label': label + (f' · {clamp}' if clamp else '')})
     return plan
+
+
+def banner_block(side: str, banner: Optional[Dict]) -> str:
+    """🧭 Ворота ШІ за банерами (вимога 07.12). '' → можна. ЧИСТА.
+    Дослівно: «якщо "SMC Forecast" в LONG, то угоди [SHORT] точно не варті
+    таких відкриттів (і навпаки), а якщо в рівновазі або не визначений —
+    звертати увагу на банер "🧩 VSV-Готовність" і орієнтуватись на нього».
+    • SMC Forecast (спільний напрямок обох Пружин) LONG / SHORT → вхід лише в
+      його бік;
+    • SMC Forecast ⚖ / немає даних → вирішує банер VSV-Готовність (LONG /
+      SHORT → лише в його бік);
+    • обидва без напрямку → не блокуємо (орієнтира немає — вирішують решта
+      воріт ШІ). Захисні ворота: пам'ять їх не знімає."""
+    b = banner or {}
+    if (b.get('mode') or 'off') == 'off':
+        return ''
+    sd = str(side).upper()
+    smc = b.get('smc')
+    if smc in ('LONG', 'SHORT'):
+        return '' if smc == sd else f'🧭 банер SMC Forecast {smc}, а вхід {sd}'
+    rdy = b.get('rdy')
+    if rdy in ('LONG', 'SHORT') and rdy != sd:
+        why = '⚖ рівновага' if smc == 'FLAT' else 'без напрямку'
+        return f'🧭 SMC Forecast {why} → банер VSV-Готовність {rdy}, а вхід {sd}'
+    return ''
+
+
+def _sl_banner_align(side, banner) -> str:
+    try:
+        return _sib('ai_selflearn').banner_align(side, banner)
+    except Exception:
+        return ''
+
+
+def conflict_sides(el: Optional[Dict], es: Optional[Dict]) -> str:
+    """⚖ Готові ОБИДВА напрямки — конфлікт, входу немає (07.12). ЧИСТА."""
+    if el and es and entry_decide(el) and entry_decide(es):
+        return '⚖ конфлікт: готові обидва напрямки (LONG і SHORT) — входу немає'
+    return ''
 
 
 def rdy_block(side: str, view: Optional[Dict], mode: str) -> str:
@@ -501,6 +549,9 @@ def _discharge_walk(seq, side: str, live_price, need: int, box_now, tf: str) -> 
             cur['false_t'] = t
         else:
             cur['held'] += 1
+            if cur['held'] == int(need):
+                # 💥 момент ПІДТВЕРДЖЕННЯ = закриття свічки, що добрала утримання (07.12)
+                cur['conf_t'] = t + {'15m': 900, '5m': 300, '4h': 14400}.get(tf, 3600)
     try:
         lp = float(live_price) if live_price is not None else None
     except (TypeError, ValueError):
@@ -515,7 +566,7 @@ def _discharge_walk(seq, side: str, live_price, need: int, box_now, tf: str) -> 
                 return out
         out['note'] = 'закритого пробою коробки немає'
         return out
-    out.update({k: cur.get(k) for k in ('state', 'edge', 'box_hi', 'box_lo', 't', 'held')})
+    out.update({k: cur.get(k) for k in ('state', 'edge', 'box_hi', 'box_lo', 't', 'held', 'conf_t')})
     if cur['state'] == 'false':
         out['note'] = f'свічка {tf} закрилась назад у коробці — хибний старт'
         out['false_t'] = cur.get('false_t')
@@ -2007,8 +2058,12 @@ def _scen():
 
 def entry_score(side: str, rec: Optional[Dict], vw: Optional[Dict], anoms: List[Dict],
                 now: float, mult: Optional[Dict] = None, levels=None,
-                choch: Optional[Dict] = None, charged: Optional[bool] = None) -> Dict:
+                choch: Optional[Dict] = None, charged: Optional[bool] = None,
+                dis: Optional[Dict] = None, charged_since: Optional[float] = None) -> Dict:
     """Бал «розряд почався в бік `side`» 0…100.
+    `dis` — {'LONG': discharge_state, 'SHORT': …} за ЗАКРИТИМИ 1h-свічками
+    (сценарій E2 бере імпульс / підтвердження звідти); `charged_since` —
+    відколи монета заряджена (епізод), для етапу «стиснення ДО імпульсу».
     • натяг — частка натягу Пружини в цей бік (prob_long);
     • пробій — ціна живого бару біля / за межею коробки в цей бік;
     • імпульс — діапазон і обсяг живого бару відносно порогів вистрілу
@@ -2071,7 +2126,8 @@ def entry_score(side: str, rec: Optional[Dict], vw: Optional[Dict], anoms: List[
                         look=sm.SCEN_LOOK_SEC, tol_pct=_tol_of(vw))
     ctx = {'price': _f(vw.get('price')), 'beyond': vw.get('beyond'), 'fired': fs,
            'charged': bool(charged), 'bar_t': _f(vw.get('t')),
-           'box_hi': _f(vw.get('box_hi')), 'box_lo': _f(vw.get('box_lo'))}
+           'box_hi': _f(vw.get('box_hi')), 'box_lo': _f(vw.get('box_lo')),
+           'dis': dis if isinstance(dis, dict) else None, 'charged_since': _f(charged_since)}
     scens = sm.match_entry(rs['items'], sd, ctx, choch, now)
     top = sm.best(scens)
     ready = bool(top and top.get('ready') and not veto)
@@ -2818,6 +2874,15 @@ class AiEngine:
             rows.pop()
         return rows
 
+    def dis_1h(self, symbol: str, now: Optional[float] = None, live_price=None) -> Dict:
+        """💥 Розряд 1h для ОБОХ боків (07.12) — імпульс / підтвердження сценарію E2.
+        Лише кеш рушія, без мережі; немає свічок → {} (E2 за старою логікою)."""
+        h = self.closed_bars(symbol, '1h', now)
+        if len(h) < DISCHARGE_BOX + 2:
+            return {}
+        need = int(self.ai_settings().get('discharge_bars') or 1)
+        return {sd: discharge_state(h, sd, live_price, need=need) for sd in ('LONG', 'SHORT')}
+
     def closed_1h(self, symbol: str, now: Optional[float] = None) -> List[Dict]:
         return self.closed_bars(symbol, '1h', now)
 
@@ -3305,13 +3370,15 @@ class AiEngine:
                 charged = rec.get('state') == 'charged' or float(rec.get('charge') or 0) >= min_charge
                 al = anoms.get(S) or []
                 lv, ch = scanner_context(self._scn(), S)
-                el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged)
-                es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged)
-                scored[S] = (el, es, rec, vw)
                 ep = self._eps.get(S)
                 if ep is None and charged:
                     ep = self._eps[S] = episode_new(S, now, rec, vw, src)
                     _ev(ep, now, 'charged', charge=rec.get('charge'), lean=rec.get('lean'))
+                _d1 = self.dis_1h(S, now, _px(vw, rec))
+                _cs = (ep or {}).get('started_at')
+                el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
+                es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
+                scored[S] = (el, es, rec, vw)
                 if ep is not None:
                     episode_step(ep, now, rec, vw, el, es, charged)
                     self._dirty = True
@@ -3323,7 +3390,9 @@ class AiEngine:
                             (sc.get('done') or 0) / max(1, sc.get('total') or 1), x['score'])
                 best = el if _rk(el) >= _rk(es) else es
                 _sok, _snote = self._scen_ok(best, allowed, s)
-                ready = entry_decide(best) and _sok
+                # ⚖ 07.12: готові ОБИДВА напрямки — це конфлікт, а не вибір навмання
+                conflict = conflict_sides(el, es)
+                ready = entry_decide(best) and _sok and not conflict
                 # 🤖🧠 ЄДИНИЙ МОЗОК: напрямок → старт → санітарні перевірки графіка → план
                 pro = self._professional_snapshot(S, now)
                 bc = brain.entry_check(best['side'], best, pro, rec)
@@ -3345,11 +3414,13 @@ class AiEngine:
                 kn = self._knn(feat, best['side']) if self._mem_on(s) else {}
                 view[S]['knn'] = kn or None
                 view[S]['scen_note'] = _snote or None
+                view[S]['conflict'] = conflict or None
                 if view[S]['etalon'].get('mature') and view[S]['etalon'].get('verdict') != 'take':
                     # 🏆🧠 головний мозок сказав «ні» — 🧠 пам'ять може перекрити
                     _ovr = self._mem_on(s) and (
                         _mem().gate_override(self._mem_learned, 'etalon', best['side'])[0]
                         or _mem().knn_good(kn))
+                    view[S]['etalon_ovr'] = bool(_ovr)      # 07.12: показ «🧠 перекрито пам'яттю»
                     if not _ovr:
                         view[S]['ready'] = False
                 _skey = (best.get('scenario') or {}).get('key') or ''
@@ -3358,8 +3429,11 @@ class AiEngine:
                     _both = self.discharge_both(S, best['side'], now, _px(vw, rec))
                     ds = dis_pick(_both, self.dis_tf(s))
                     self._dis_shadow_tick(S, best['side'], _both, _px(vw, rec), now)
-                rv = self.rdy_view(S) if (s.get('rdy_filter') or 'off') != 'off' else None
+                rv = (self.rdy_view(S) if ((s.get('rdy_filter') or 'off') != 'off'
+                                           or (s.get('banner_filter') or 'off') != 'off') else None)
+                bn = self.banner_state(s, rv)
                 view[S]['discharge'] = ds
+                view[S]['banner'] = bn
                 if ready and bc.get('ok'):
                     # ЧОМУ готова точка не стане угодою (показ: таблиця · огляд · тумблер)
                     view[S]['block'] = ('ШІ вимкнено головним тумблером' if not s.get('enabled')
@@ -3367,7 +3441,10 @@ class AiEngine:
                                               if ep is None else None)
                                         or self._entry_block(ep, best['side'], s, bc, view[S]['etalon'],
                                                              _open_n, self._ai_last.get(S), now, rdy=rv,
-                                                             discharge=ds, scen_key=_skey, kn=kn)[0])
+                                                             discharge=ds, scen_key=_skey, kn=kn,
+                                                             banner=bn)[0])
+                if conflict:
+                    view[S]['block'] = conflict
                 if ep is not None:
                     for x in (el, es):
                         sc = x.get('scenario') or {}
@@ -3386,13 +3463,21 @@ class AiEngine:
                                            ds if same else None,
                                            (view[S].get('block') or '') if same else '',
                                            mctx=self._mem_ctx(S, x, rec, vw, bc if same else None,
-                                                              ds if same else None, al, pro))
+                                                              ds if same else None, al, pro,
+                                                              banner=bn, conflict=bool(conflict)),
+                                           banner=bn, conflict=bool(conflict))
                 except Exception as e:
                     self._stat['last_err'] = f'🎓 тінь {S}: {e}'[:200]
                 if s.get('enabled') and ep is not None and ready:
                     self._try_signal(S, best, rec, vw, ep, now, professional=pro, brain=bc,
                                      feat=feat, sim=sim, anti_sim=anti_sim, eb=view[S]['etalon'],
-                                     rdy=rv, discharge=ds, kn=kn, scen_note=_snote, src=src)
+                                     rdy=rv, discharge=ds, kn=kn, scen_note=_snote, src=src,
+                                     banner=bn)
+                if ep is None:
+                    # 07.12: монета без заряду і без епізоду — не в роботі ШІ; у таблицю
+                    # не йде (рядок скану з застарілим «заряджена» показувався з живим
+                    # зарядом 19 — два джерела одного числа). Тінь 🎓 її вже записала.
+                    view.pop(S, None)
                 if ep is not None:
                     why = episode_done(ep, now, charged)
                     if why:
@@ -3503,7 +3588,7 @@ class AiEngine:
 
     def _try_signal(self, S, sc_res, rec, vw, ep, now, professional=None, brain=None,
                     feat=None, sim=None, anti_sim=None, eb=None, rdy=None, discharge=None,
-                    kn=None, scen_note='', src=None):
+                    kn=None, scen_note='', src=None, banner=None):
         """🤖 ВЛАСНИЙ СЦЕНАРІЙ ШІ (22.11): ворота бота (кнопки напрямку, VSV,
         Пружини, OB/PD/…, черги) НЕ діють — ШІ відкриває СВОЮ угоду за своїми
         правилами (налаштування ШІ) і далі супроводжує лише її."""
@@ -3539,8 +3624,11 @@ class AiEngine:
             rdy = self.rdy_view(S)
         if kn is None and feat is not None and self._mem_on(s):
             kn = self._knn(feat, side)
+        if banner is None:
+            banner = self.banner_state(s, rdy)
         why, mem_notes = self._entry_block(ep, side, s, brain, eb, open_n, self._ai_last.get(S), now,
-                                           rdy=rdy, discharge=discharge, scen_key=_skey, kn=kn)
+                                           rdy=rdy, discharge=discharge, scen_key=_skey, kn=kn,
+                                           banner=banner)
         if scen_note:
             mem_notes = [('scenario', scen_note)] + list(mem_notes or [])
         if why:
@@ -3614,7 +3702,7 @@ class AiEngine:
                                     'plan_final': plan or None,
                                     'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
                                                'knn': kn or None},
-                                    'discharge': discharge, 'rdy': rdy})
+                                    'discharge': discharge, 'rdy': rdy, 'banner': banner})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}
             self._stat['last_err'] = f'ai_open {S}: {e}'[:200]
@@ -3870,8 +3958,10 @@ class AiEngine:
                     continue
                 lv, ch = scanner_context(self._scn(), S)
                 charged = rec.get('state') == 'charged'
-                el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged)
-                es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged)
+                _d1 = self.dis_1h(S, now, _px(vw, rec))
+                _cs = (self._eps.get(S) or {}).get('started_at')
+                el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
+                es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
             adir = self.anomaly_dir(S)
             side, r = anom_pick(el, es, adir)
             if not side:
@@ -3980,7 +4070,7 @@ class AiEngine:
             if len(self._mem_q) > 4000:          # БД лягла — не тримаємо безмежно
                 self._mem_q = self._mem_q[-4000:]
 
-    def _mem_ctx(self, S, x, rec, vw, bc, ds, anoms, pro) -> Dict:
+    def _mem_ctx(self, S, x, rec, vw, bc, ds, anoms, pro, banner=None, conflict=False) -> Dict:
         """Усе, що бачив бот у момент точки входу (для пам'яті)."""
         def _sc(d):
             return {k: v for k, v in (d or {}).items()
@@ -3994,6 +4084,10 @@ class AiEngine:
                'brain': {k: (bc or {}).get(k) for k in ('ok', 'reason', 'checks', 'plan', 'confidence',
                                                         'conf_raw', 'conf_learn', 'strict', 'context')},
                'discharge': ds, 'adir': self.anomaly_dir(S) if hasattr(self, 'anomaly_dir') else None,
+               # 🧭 07.12: банери в момент точки (аналітика воріт за банерами)
+               'banner': dict(banner) if isinstance(banner, dict) else None,
+               'banner_align': _sl_banner_align(x.get('side'), banner),
+               'conflict': bool(conflict),
                'anoms': [{k: a.get(k) for k in ('ts', 'tf', 'kind', 'hint', 'bar_dir', 'rv', 'buy_share',
                                                 'price', 'bar_chg', 'pre_chg', 'o1', 'o4', 'o8')}
                          for a in (anoms or [])[:40]]}
@@ -4139,14 +4233,44 @@ class AiEngine:
             return {}
 
     def _entry_block(self, ep, side, s, brain, eb, open_n, last, now, rdy=None, discharge=None,
-                     scen_key='', kn=None) -> tuple:
+                     scen_key='', kn=None, banner=None) -> tuple:
         """Ворота входу ШІ: з пам'яттю (коли 🧠 увімкнено) або як раніше."""
         if not self._mem_on(s):
             return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
-                                  rdy=rdy, discharge=discharge, scen_key=scen_key), []
+                                  rdy=rdy, discharge=discharge, scen_key=scen_key,
+                                  banner=banner), []
         return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                       rdy=rdy, discharge=discharge, scen_key=scen_key,
-                                      learned=self._mem_learned, knn_ok=_mem().knn_good(kn))
+                                      learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
+                                      banner=banner)
+
+    def banner_state(self, s: Optional[Dict] = None, rdy: Optional[Dict] = None) -> Dict:
+        """🧭 Напрямок банерів для воріт ШІ (07.12): спільний «VSV Forecast»
+        (SMC Forecast, обидві Пружини) + «🧩 VSV-Готовність». Лише читання."""
+        s = s or self.ai_settings()
+        if (s.get('banner_filter') or 'off') == 'off':
+            return {'mode': 'off'}
+        smc = None
+        try:
+            import sys
+            m = sys.modules.get('detection.spring_banner') or _sib('spring_banner')
+            smc = m.lean_for('all') if m else None
+        except Exception:
+            smc = None
+        if rdy is None:
+            rdy = self.rdy_view_any()
+        rv = rdy or {}
+        return {'mode': s.get('banner_filter'), 'smc': smc,
+                'rdy': rv.get('dir') if rv.get('on') else None, 'rdy_on': bool(rv.get('on'))}
+
+    def rdy_view_any(self) -> Optional[Dict]:
+        """Банер VSV-Готовність без прив'язки до монети."""
+        try:
+            from detection.fuel_filter import get_fuel_filter
+            ff = get_fuel_filter()
+            return ff.mm_gate_view('BTCUSDT', book='rdy') if ff else None
+        except Exception:
+            return None
 
     def memory_state(self) -> Dict:
         m = _mem()
@@ -4188,7 +4312,8 @@ class AiEngine:
             return bc
         return dict(bc, confidence=c, conf_raw=bc.get('confidence'), conf_learn=fac)
 
-    def _sl_entry(self, S, x, rec, vw, now, bc, feat, ds, block, mctx=None) -> bool:
+    def _sl_entry(self, S, x, rec, vw, now, bc, feat, ds, block, mctx=None, banner=None,
+                  conflict=False) -> bool:
         sc = x.get('scenario') or {}
         key = f"{S}|{x['side']}|{sc.get('key')}|{int(float(sc.get('last_t') or now))}"
         if any(r.get('k') == key for r in self._sl_entries[-400:]):
@@ -4196,7 +4321,7 @@ class AiEngine:
         risk = ((bc or {}).get('plan') or {}).get('risk_pct')
         r = self._sl().entry_new(S, x['side'], sc.get('key') or '', now, _px(vw, rec), risk, feat,
                                  (bc or {}).get('conf_raw', (bc or {}).get('confidence')),
-                                 dis=ds, block=block)
+                                 dis=ds, block=block, banner=banner, conflict=conflict)
         if not r:
             return False
         r['k'] = key

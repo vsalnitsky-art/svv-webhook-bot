@@ -61,6 +61,11 @@ def _engine(direction=1, **settings):
     engine.discharge_both = lambda S, side, now=None, live_price=None: {
         '1h': {'state': 'confirmed', 'edge': 100.0, 'tf': '1h'}, '15m': {'state': 'confirmed', 'edge': 100.0, 'tf': '15m'},
         'vob15': {'ok': True, 'side': side}}
+    # 07.12: імпульс E2 = закритий 1h-пробій коробки (а не жива свічка)
+    _sd = 'LONG' if direction > 0 else 'SHORT'
+    engine.dis_1h = lambda S, now=None, live_price=None: {
+        _sd: {'state': 'confirmed', 't': L.NOW - 7200, 'conf_t': L.NOW - 600, 'edge': 100.0, 'note': ''},
+        ('SHORT' if _sd == 'LONG' else 'LONG'): {'state': 'none'}}
     engine.rdy_view = lambda S: None
     engine._ai_s = L.A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'scenarios': ['E1', 'E2', 'E3', 'E4']})
     engine._ai_s_at = 1e15

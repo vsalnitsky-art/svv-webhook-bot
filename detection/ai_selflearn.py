@@ -95,9 +95,32 @@ def risk_of(plan_risk_pct) -> float:
     return max(RISK_MIN, min(RISK_MAX, r))
 
 
+def banner_align(side: str, banner: Optional[Dict]) -> str:
+    """🧭 Положення точки входу відносно банерів (07.12, аналітика). ЧИСТА.
+    smc_with / smc_against — SMC Forecast має напрямок · rdy_with / rdy_against —
+    SMC без напрямку, вирішує VSV-Готовність · none — орієнтира немає ·
+    '' — банери не зчитувались (ворота вимкнені / старий запис)."""
+    b = banner or {}
+    if not b or (b.get('mode') or 'off') == 'off':
+        return ''
+    sd = str(side).upper()
+    smc, rdy = b.get('smc'), b.get('rdy')
+    if smc in ('LONG', 'SHORT'):
+        return 'smc_with' if smc == sd else 'smc_against'
+    if rdy in ('LONG', 'SHORT'):
+        return 'rdy_with' if rdy == sd else 'rdy_against'
+    return 'none'
+
+
+BANNER_UA = {'smc_with': '✅ за SMC Forecast', 'smc_against': '⛔ проти SMC Forecast',
+             'rdy_with': '✅ SMC ⚖ → за Готовністю', 'rdy_against': '⛔ SMC ⚖ → проти Готовності',
+             'none': '⚖ обидва без напрямку'}
+
+
 def entry_new(S, side, scen, t, px, risk_pct=None, feat=None, conf=None,
-              src='ai', dis=None, block='') -> Optional[Dict]:
-    """Тіньовий запис готової точки входу. ЧИСТА."""
+              src='ai', dis=None, block='', banner=None, conflict=False) -> Optional[Dict]:
+    """Тіньовий запис готової точки входу. ЧИСТА. `banner` / `conflict` — для
+    аналітики воріт за банерами і конфлікту напрямків (07.12)."""
     p = _f(px)
     if not p or p <= 0 or str(side).upper() not in ('LONG', 'SHORT'):
         return None
@@ -107,7 +130,10 @@ def entry_new(S, side, scen, t, px, risk_pct=None, feat=None, conf=None,
             'scen': scen or '', 'src': src, 't': int(t), 'px': p, 'risk': round(risk_of(risk_pct), 3),
             'feat': dict(feat or {}), 'conf': _f(conf), 'dis_tf': d.get('tf'),
             'dis_state': d.get('state'), 'vob15': v1.get('ok') if v1 else None,
-            'block': (block or '')[:120], 'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
+            'block': (block or '')[:120], 'bn': banner_align(side, banner),
+            'bn_smc': (banner or {}).get('smc'), 'bn_rdy': (banner or {}).get('rdy'),
+            'conflict': bool(conflict),
+            'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
 
 
 def _walk(rec, bars, start, horizon, up_lim, dn_lim, price=None, now=None):
@@ -343,6 +369,23 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         if rs:
             v1[key] = {'n': len(rs), 'wr': round(100.0 * sum(1 for r in rs if r['res'] == 'win') / len(rs), 1),
                        'exp_r': round(sum(float(r.get('r') or 0) for r in rs) / len(rs), 3)}
+    def _grp(rs):
+        return {'n': len(rs), 'win': sum(1 for r in rs if r['res'] == 'win'),
+                'loss': sum(1 for r in rs if r['res'] == 'loss'),
+                'wr': round(100.0 * sum(1 for r in rs if r['res'] == 'win') / len(rs), 1),
+                'exp_r': round(sum(float(r.get('r') or 0) for r in rs) / len(rs), 3)}
+    # 🧭 07.12: точки входу за положенням відносно банерів (усі, і заблоковані
+    # воротами теж — так видно, чи ворота рятують, чи ріжуть хороші входи)
+    bn = {}
+    for a in BANNER_UA:
+        rs = [r for r in done if r.get('bn') == a]
+        if rs:
+            bn[a] = _grp(rs)
+    cf = {}
+    for key, cond in (('yes', True), ('no', False)):
+        rs = [r for r in done if bool(r.get('conflict')) is cond and 'conflict' in r]
+        if rs:
+            cf[key] = _grp(rs)
     ex: Dict[str, Dict] = {}
     xd = [r for r in exits or [] if r.get('done') and r.get('res')]
     for v in sorted({r.get('verdict') or '?' for r in xd}):
@@ -371,6 +414,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf,
             'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},

@@ -5069,6 +5069,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="🪤 Угода ШІ, відкрита на «Старті розряду»: якщо закрита після входу 1h-свічка повернулась у коробку за межу пробою — розряду не було, вихід одразу (захисний, діє в обох режимах і попри заряд)."><input type="checkbox" id="aip-fs-exit" onchange="aipSave()"> 🪤 вихід на хибному старті</label>
             <label class="sm-checkbox" title="🎯 Вихід на кульмінації (Виснаження) для угод ШІ: «Виснаження» угоди ≥ порогу або сплеск у бік угоди, поки угода в плюсі → бот веде стоп від вершини на N·ATR(1h) і закриває на відкаті. Той самий алгоритм і пороги, що «🎯 Вихід на кульмінації» в Exit Rules Trade Manager (поріг Виснаження, ×ATR, мін. прибуток), але вмикається тут — незалежно від тумблера в Exit Rules."><input type="checkbox" id="aip-exh-exit" onchange="aipSave()"> 🎯 вихід на кульмінації</label>
             <label title="🧩 Відкривати угоду ШІ лише в бік блоку «VSV-Готовність»: за банером (підтверджений напрямок банера), за вкладкою монети в таблиці блоку, або обидва. Блок вимкнено / банер ⚖ / монети немає в таблиці → вхід не беремо.">🧩 VSV-Готовність <select id="aip-rdy" onchange="aipSave()"><option value="off">не враховувати</option><option value="banner">за банером</option><option value="coin">за вкладкою монети</option><option value="both">банер + вкладка</option></select></label>
+            <label title="🧭 Ворота за банерами (07.12): «VSV Forecast» (SMC Forecast, обидві Пружини) у LONG → угоди SHORT не відкриваємо, у SHORT → не відкриваємо LONG. Коли SMC Forecast у рівновазі ⚖ або не визначений — орієнтир банер «🧩 VSV-Готовність» (LONG / SHORT → лише в його бік). Обидва без напрямку → ворота не блокують. Пам'ять мозку ці ворота не знімає. Усі точки (і відсічені) пишуться в тінь — статистика «за / проти банера» в блоці самонавчання.">🧭 банери <select id="aip-banner" onchange="aipSave()"><option value="smc_rdy">SMC Forecast → Готовність</option><option value="off">не враховувати</option></select></label>
         </div>
         <div id="aip-rdy-stats" style="margin-top:8px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-dis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
@@ -7071,6 +7072,8 @@ function _aiDecision(c) {
     const b = c.best === 'LONG' ? c.long : c.short;
     const sc = b && b.scenario;
     const arrow = c.best === 'LONG' ? '▲' : '▼', col = c.best === 'LONG' ? '#4ade80' : '#f87171';
+    // ⚖ 07.12: готові ОБИДВА напрямки — конфлікт, входу немає
+    if (c.conflict) return `<span style="color:#fbbf24" title="${String(c.conflict).replace(/"/g, '&quot;')}">⚖ конфлікт ▲/▼<div class="ai-sub">готові обидва напрямки — входу немає</div></span>`;
     if (sc && sc.ready && !b.veto && c.block) return `<span style="color:#fbbf24" title="${String(c.block).replace(/"/g, '&quot;')}">⛔ ${arrow} точка є, не відкрито<div class="ai-sub ai-ell">${String(c.block).replace(/</g, '&lt;')}</div></span>`;
     if (sc && sc.ready && !b.veto) return `<b style="color:${col}">✅ ${arrow} точка входу</b>${c.confidence != null ? `<div class="ai-sub">🎯 сила сигналу ${c.confidence}${_aiHistP(c)}</div>` : _aiHistP(c, true)}`;
     if (sc && sc.broken) return `<span style="color:#6b7280" title="${String(sc.broken).replace(/"/g, '&quot;')}">✗ злам</span>`;
@@ -7097,7 +7100,7 @@ function _aiDisLine(c) {
     return `<div class="ai-sub" style="color:${col}" title="${tip.replace(/"/g, '&quot;')}">${t} <b>${nm(ds.tf || '1h')}</b>${pend}${altTxt}</div>`;
 }
 // 🏆🧠 Вердикт ГОЛОВНОГО МОЗКУ (база еталонів) для монети.
-function _aiEtalonCell(e) {
+function _aiEtalonCell(e, ovr) {
     if (!e) return '';
     const tip = ('🏆🧠 Мозок еталонів: ' + (e.reason || '') + (e.p_good != null ? '\nСеред схожих входів відмінних ' + Math.round(e.p_good * 100) + '%' : '')
         + (e.exp_r != null ? ' · очікувано ' + e.exp_r + 'R' : '') + (e.tp_r != null ? '\nЦіль з досвіду ' + e.tp_r + 'R' : '')
@@ -7106,7 +7109,18 @@ function _aiEtalonCell(e) {
     // монет; він є в KPI панелі «🏆🧠 мозок вчиться N/10 · M/5»).
     if (!e.mature) return '';
     const ok = e.verdict === 'take';
-    return `<div title="${tip}" style="font-size:10px;color:${ok ? '#4ade80' : '#f87171'};font-weight:700">${AI_BRAND_IMG} ${ok ? 'бере' : 'ні'}${e.p_good != null ? ' ' + Math.round(e.p_good * 100) + '%' : ''}</div>`;
+    // 07.12: «ні» з тим самим % — показуємо ПРИЧИНУ (мало схожих / очікуваний R ≤ 0
+    // / ймовірність нижча за поріг) і чи перекрила рішення пам'ять мозку
+    const why = ok ? '' : _aiEtalonWhy(e);
+    const ov = (!ok && ovr) ? ` <span style="color:#c4b5fd" title="🧠 Пам'ять мозку (k-NN схожих випадків / статистика воріт) перекрила «ні» мозку еталонів — точка входу лишається">🧠 перекрито пам'яттю</span>` : '';
+    return `<div title="${tip}" style="font-size:10px;color:${ok ? '#4ade80' : '#f87171'};font-weight:700">${AI_BRAND_IMG} ${ok ? 'бере' : 'ні'}${e.p_good != null ? ' ' + Math.round(e.p_good * 100) + '%' : ''}${why ? ` <span style="font-weight:400;color:#94a3b8">· ${why}</span>` : ''}${ov}</div>`;
+}
+function _aiEtalonWhy(e) {
+    const r = String(e.reason || '');
+    if (/немає схожого/.test(r)) return 'мало схожих випадків';
+    if (/частіше були невдалими/.test(r)) return 'схожі частіше невдалі';
+    if (/очікуваний результат/.test(r) || (e.exp_r != null && e.exp_r <= 0)) return 'очікувано ' + e.exp_r + 'R';
+    return r ? r.slice(0, 40) : '';
 }
 function _aiRulesHTML(cat) {
     if (!cat) return '—';
@@ -7201,7 +7215,7 @@ function aipApply(d) {
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
-        vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off');
+        vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
         vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf);
         vl('aip-et-sim', a.etalon_min_sim); vl('aip-et-p', a.etalon_min_p);
         document.querySelectorAll('[data-aip-side]').forEach(c => c.classList.toggle('on', a[c.dataset.aipSide] !== false));
@@ -7336,7 +7350,14 @@ function _aipSelfLearnHTML(L) {
         `<span style="color:${v.ok ? '#cbd5e1' : '#f87171'}" title="${v.n} виходів: зарано ${v.early}, вчасно ${v.right}, запізно ${v.late || 0}${_aiLateWhy(v.late_why)}">${_AI_EXV_NM[k] || k}: вчасно ${Math.round((v.trust || 0) * 100)}%${v.late ? ` <span style="color:#fbbf24">⏰ запізно ${v.late}</span>` : ''}${v.ok ? '' : ' ⛔ сама не закриває'}</span>`).join(' · ');
     const v1 = L.vob15 || {};
     const v1t = (v1.ok || v1.no) ? `<div>📦 E2 з VOB 15m у бік: ${v1.ok ? v1.ok.wr + '% · ' + v1.ok.exp_r + 'R (' + v1.ok.n + ')' : '—'} · без: ${v1.no ? v1.no.wr + '% · ' + v1.no.exp_r + 'R (' + v1.no.n + ')' : '—'}</div>` : '';
+    const bn = L.banner || {}, bnu = L.banner_ua || {};
+    const gl = v => `${v.wr}% · <b style="color:${v.exp_r > 0 ? '#4ade80' : (v.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${v.exp_r}R</b> (${v.n})`;
+    const bnt = Object.keys(bnu).filter(k => bn[k]).map(k => `${bnu[k]}: ${gl(bn[k])}`).join(' · ');
+    const cf = L.conflict || {};
+    const cft = (cf.yes || cf.no) ? `<div title="Точки, де готові були ОБИДВА напрямки (конфлікт — ШІ не входить), проти решти. Видно, чи правильно пропускати конфлікти.">⚖ конфлікт напрямків: ${cf.yes ? gl(cf.yes) : '—'} · без конфлікту: ${cf.no ? gl(cf.no) : '—'}</div>` : '';
     return `<div>${head}</div>`
+        + (bnt ? `<div title="Усі готові точки входу (і відсічені воротами) за положенням відносно банерів у момент точки: тінь 8 год, ✅ = +1.5R раніше −1R. Так видно, чи ворота за банерами рятують від поганих входів, чи ріжуть хороші.">🧭 банери: ${bnt}</div>` : '<div style="color:#6b7280">🧭 банери: даних ще немає — кожна готова точка пишеться в тінь разом зі станом банерів</div>')
+        + cft
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
         + (exv ? `<div>виходи (тінь 4 год): ${exv}</div>` : '')
@@ -7411,6 +7432,7 @@ async function aipSave() {
         real_from_scan: !!(g('aip-real-scan') || {}).checked,
         discharge_tf: (g('aip-dis-tf') || {}).value || '1h', discharge_bars_15m: n('aip-dis-bars15', 2),
         rdy_filter: (g('aip-rdy') || {}).value || 'off',
+        banner_filter: (g('aip-banner') || {}).value || 'smc_rdy',
         sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 4), min_conf: n('aip-min-conf', 40), learning_enabled: !!(g('aip-learn') || {}).checked,
         etalon_enabled: !!(g('aip-etalon') || {}).checked, etalon_min_r: n('aip-et-r', 1.5),
         etalon_min_sim: n('aip-et-sim', 0.35), etalon_min_p: n('aip-et-p', 0.6), cleanup_enabled: !!(g('aip-clean') || {}).checked,
@@ -7489,7 +7511,7 @@ async function aiLoad() {
             return `<tr><td><div class="ai-2l"><div class="ai-ell">${typeof tvSym === 'function' ? tvSym(c.symbol) : c.symbol}</div>`
                 + `<div class="ai-sub">${c.src === 'scan' ? '🔭 скан' : '🌀 WATCHLIST'} · заряд <b style="color:#e2e8f0">${c.charge != null ? Math.round(c.charge) : '—'}</b></div></div></td>`
                 + `<td>${_aiScenCell(c.long, c.best === 'LONG')}</td><td>${_aiScenCell(c.short, c.best === 'SHORT')}</td>`
-                + `<td><div class="ai-2l">${_aiDecision(c)}${_aiDisLine(c)}${proHTML}${_aiEtalonCell(c.etalon)}</div></td>`
+                + `<td><div class="ai-2l">${_aiDecision(c)}${_aiDisLine(c)}${proHTML}${_aiEtalonCell(c.etalon, c.etalon_ovr)}</div></td>`
                 + `<td>${_aiSignalCell(c.signal)}</td>`
                 + `<td style="font-family:monospace">${_aiAge(c.episode_age)}</td></tr>`;
         }).join('');

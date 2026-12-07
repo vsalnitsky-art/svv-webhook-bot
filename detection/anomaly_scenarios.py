@@ -198,7 +198,26 @@ def _price_holds(d, price, lvl, tol=HOLD_TOL_PCT) -> Optional[bool]:
     return px >= lv * (1 - tol / 100) if d == 'up' else px <= lv * (1 + tol / 100)
 
 
+def _sequential(stages):
+    """🐞 07.12: етапи — СТРОГО по черзі. Етап зараховується, лише коли всі
+    попередні пройдено і (для подій) він стався не раніше за попередній; інакше
+    — ⏳ (KORUUSDT: «стиснення» не виконано, а 3/4 рахувалось)."""
+    ok, prev_t = True, None
+    for x in stages:
+        if not ok or not x['done']:
+            ok = False
+            x['done'] = False
+            continue
+        if not x.get('state') and x['t'] is not None:
+            if prev_t is not None and x['t'] < prev_t:
+                ok = False
+                x['done'] = False
+                continue
+            prev_t = x['t']
+
+
 def _finish(key, names, side, stages, now, broken='', fresh_bars=None):
+    _sequential(stages)
     n = sum(1 for s in stages if s['done'])
     complete = n == len(stages) and not broken
     # 🐞 18.11: свіжість — за ПОДІЯМИ, а не за станом. Етап-стан («🌀 пружина
@@ -212,6 +231,9 @@ def _finish(key, names, side, stages, now, broken='', fresh_bars=None):
             ready = True
         else:
             span = fresh_bars * stages[-1].get('bar', 3600)
+            # 💥 E2: точка свіжа від моменту ПІДТВЕРДЖЕННЯ розряду (07.12) —
+            # останній етап несе власне вікно (`fresh_sec`)
+            span = stages[-1].get('fresh_sec') or span
             ready = last_t is not None and now - last_t <= span
             stale = not ready
     return {'key': key, 'name': names[key], 'side': side, 'stages': stages,
@@ -274,6 +296,59 @@ def _e1(items, d, ctx, choch, now):
 
 
 def _e2(items, d, ctx, choch, now):
+    """💥 Пробій після стиснення (07.12, переписано).
+    • стиснення — монета була ЗАРЯДЖЕНА ДО імпульсу (момент із епізоду
+      `charged_since`), а не «заряд зараз»: після вистрілу заряд падає, і
+      старий етап знімався саме тоді, коли пробій справжній;
+    • імпульс — РЕАЛЬНЕ закриття 1h-свічки за межею 24-год коробки в бік d
+      (`ctx['dis'][side]` = `ai_signals.discharge_state`), а не будь-який
+      сплеск усередині коробки (тому обидва боки не можуть бути готові разом);
+    • follow-through — пробій УТРИМАНО закритими свічками (момент
+      підтвердження `conf_t`); вікно свіжості відраховується саме від нього;
+    • пробій прийнято — абсорбції проти немає і хибного старту немає.
+    Без `ctx['dis']` (старі виклики) — колишня логіка `_e2_legacy`."""
+    side = 'LONG' if d == 'up' else 'SHORT'
+    dis = (ctx.get('dis') or {}).get(side) if isinstance(ctx.get('dis'), dict) else None
+    if dis is None:
+        return _e2_legacy(items, d, ctx, choch, now)
+    st_ = dis.get('state')
+    brk = _f(dis.get('t'))
+    imp_t = (brk + 3600) if (brk is not None and st_ in ('pending', 'confirmed', 'false')) else None
+    cs = _f(ctx.get('charged_since'))
+    if cs is not None and (imp_t is None or cs <= imp_t):
+        ch_t = cs                    # епізод заряду почався ДО імпульсу
+    elif ctx.get('charged'):         # заряджена й зараз → стиснення було і до пробою
+        ch_t = (imp_t - 1) if imp_t is not None else now
+    else:
+        ch_t = None
+    s1 = _st('charged', '🌀 стиснення волатильності (squeeze) до імпульсу', t=ch_t,
+             why='пружина заряджена до пробою' if ch_t is not None else 'заряду до пробою не було')
+    s1['state'] = True
+    edge = _f(dis.get('edge'))
+    s2 = _st('impulse', 'імпульс: закриття 1h-свічки за межею коробки', t=imp_t,
+             why=(f'закриття за межею {edge:g}' if (imp_t and edge) else (dis.get('note') or '')))
+    conf_t = _f(dis.get('conf_t')) if st_ == 'confirmed' else None
+    s3 = _st('follow', 'follow-through: пробій утримано закритими свічками', t=conf_t,
+             why=dis.get('note') or '')
+    broken, clean = '', None
+    if st_ == 'false':
+        broken = 'хибний старт: свічка закрилась назад у коробці'
+    elif imp_t is not None:
+        ab = _after(items, imp_t - 3600 - 1, lambda x: x.get('dir') == _od(d)
+                    and x.get('kind') == 'absorb' and x.get('conf') is not False)
+        if ab:
+            broken = 'пробій поглинають: ' + (ab.get('why') or '🧽 проти')
+        elif conf_t is not None:
+            clean = conf_t
+    s4 = _st('clean', 'пробій прийнято — абсорбції проти немає', t=clean)
+    st = [s1, s2, s3, s4]
+    for s in st:
+        s['bar'] = 3600
+    s4['fresh_sec'] = ENTRY_FRESH_BARS * 3600
+    return st, broken
+
+
+def _e2_legacy(items, d, ctx, choch, now):
     side = 'LONG' if d == 'up' else 'SHORT'
     s1 = _st('charged', '🌀 стиснення волатильності (squeeze)', t=now if ctx.get('charged') else None)
     s1['state'] = True              # стан, а не подія — у свіжість не входить
