@@ -26,7 +26,7 @@ def test_css_and_versions():
     css = _rd('infosite/css/style.css')
     assert '.tv-tip--multi{flex-direction:column' in css and '.tv-tip--text{max-width:340px' in css
     idx = _rd('infosite/index.html')
-    assert 'style.css?v=290' in idx
+    assert 'style.css?v=291' in idx
     ui = _rd('infosite/js/i18n-ui.js')
     assert '"Початок → кінець → вигин"' in ui and '"Подвійний клік по об’єкту — підпис"' in ui
 

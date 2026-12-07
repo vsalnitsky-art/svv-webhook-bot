@@ -1,7 +1,7 @@
 /* TradingView-style indicators and fully editable chart drawings for VSV. */
 (function(){
   "use strict";
-  var T={tool:"cursor",drawings:[],overlay:[],draft:null,svg:null,hint:null,selected:null,edit:null,ind:{ema20:false,ema50:false,ema200:false,volume:false,volanom:false},series:{}};
+  var T={tool:"cursor",drawings:[],overlay:[],chips:[],draft:null,svg:null,hint:null,selected:null,edit:null,ind:{ema20:false,ema50:false,ema200:false,volume:false,volanom:false},series:{}};
   var STORE="vsv_chart_drawings";
   function clone(v){return JSON.parse(JSON.stringify(v))}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -103,6 +103,7 @@
     if(d.type==="text"){
       var tx0=xAt(iw,d.t1,d.l1),ty0=sr.priceToCoordinate(d.p1);
       if(tx0==null||ty0==null||!d.text)return"";
+      if(d.ov&&d.chip){chipAdd(tx0,ty0,d.text,d.color,d.dir,false);return""}
       var tw0=Math.max(24,Math.round(String(d.text).length*7.2)+10);
       return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><rect class="draw-rect-hit" x="'+(tx0-4)+'" y="'+(ty0-15)+'" width="'+tw0+'" height="21"/><text class="draw-text" x="'+tx0+'" y="'+ty0+'">'+esc(d.text)+'</text>'+handle(tx0-4,ty0-5,0)+'</g>';
     }
@@ -115,11 +116,11 @@
       if(x1==null||x2==null||y2==null)return"";
       out='<line class="draw-hit" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/><line class="draw-line" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>'+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="hline"){
-      out='<line class="draw-hit" x1="0" y1="'+y1+'" x2="'+T.svg.clientWidth+'" y2="'+y1+'"/><line class="draw-line" x1="0" y1="'+y1+'" x2="'+T.svg.clientWidth+'" y2="'+y1+'"/><text class="draw-label" x="8" y="'+(y1-7)+'">'+priceFmt(d.p1)+'</text>'+handle(T.svg.clientWidth/2,y1,0);
+      out='<line class="draw-hit" x1="0" y1="'+y1+'" x2="'+T.svg.clientWidth+'" y2="'+y1+'"/><line class="draw-line" x1="0" y1="'+y1+'" x2="'+T.svg.clientWidth+'" y2="'+y1+'"/>'+(d.ov?'':'<text class="draw-label" x="8" y="'+(y1-7)+'">'+priceFmt(d.p1)+'</text>')+handle(T.svg.clientWidth/2,y1,0);
     }else if(d.type==="rect"){
       if(x1==null||x2==null||y2==null)return"";
       var x=Math.min(x1,x2),y=Math.min(y1,y2),w=Math.abs(x2-x1),h=Math.abs(y2-y1);
-      out='<rect class="draw-rect-hit" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/><rect class="draw-rect" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/><text class="draw-label" x="'+(x+6)+'" y="'+(y+14)+'">'+priceFmt(Math.max(d.p1,d.p2))+'</text>'+handle(x1,y1,0)+handle(x2,y2,1);
+      out='<rect class="draw-rect-hit" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/><rect class="draw-rect" x="'+x+'" y="'+y+'" width="'+Math.max(1,w)+'" height="'+Math.max(1,h)+'"/>'+(d.ov?'':'<text class="draw-label" x="'+(x+6)+'" y="'+(y+14)+'">'+priceFmt(Math.max(d.p1,d.p2))+'</text>')+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="arc"){
       /* ◠ 02.12: Дуга як у TradingView — пів-еліпс на хорді P1→P2, вигин задає
          третя точка (відстань від хорди); заливка між дугою і хордою. */
@@ -154,7 +155,13 @@
         '<text class="meas-txt '+mcls+'" x="'+lblX+'" y="'+(lblY+4)+'" text-anchor="middle">'+esc(lbl)+'</text>'+
         handle(x1,y1,0)+handle(x2,y2,1);
     }
-    if(d.label&&out){var lx=null,ly=null;
+    if(d.label&&out&&d.ov){
+      /* 07.12: підписи тимчасової дорожньої карти — чипами без накладань.
+         Горизонталь підписуємо ЛІВОРУЧ (праворуч стоїть профіль ліквідності). */
+      if(d.type==="hline"){var hx=d.t1?xAt(iw,d.t1,d.l1):null;chipAdd(hx!=null&&hx>8?hx:8,y1,d.label,d.color,d.dir||"above",true)}
+      else if(d.type==="rect"&&x1!=null&&y2!=null){chipAdd(Math.min(x1,x2),Math.min(y1,y2),d.label,d.color,"above",true)}
+      else if(x1!=null&&x2!=null&&y2!=null){chipAdd((x1+x2)/2,(y1+y2)/2,d.label,d.color,"above",false)}
+    }else if(d.label&&out){var lx=null,ly=null;
       if(d.type==="hline"){lx=Math.max(8,T.svg.clientWidth-12-String(d.label).length*6.8);ly=y1-7}
       else if(d.type==="arc"&&x1!=null&&x2!=null&&y2!=null){var ag2=arcGeom(d,x1,y1,x2,y2,xOf,sr);if(ag2){lx=ag2.ax;ly=ag2.ay+(ag2.b<0?-8:18)}}
       else if(x1!=null&&x2!=null&&y2!=null){lx=Math.min(x1,x2);ly=Math.min(y1,y2)-(d.type==="trend"?8:22);if(d.type==="trend"){lx=(x1+x2)/2;ly=(y1+y2)/2-8}}
@@ -187,10 +194,50 @@
       var s=window.VSV_TIME.sig(iw);if(s!==T.sig){T.sig=s;render()}
     })();
   }
+  /* 🏷 07.12: розкладка підписів дорожньої карти без накладань.
+     Чип ставиться над / під своєю точкою (dir), не заходить на інші чипи,
+     підписи позиції Long/Short і праву смугу (профіль ліквідності / шкала);
+     не влазить у бажаному боці — пробуємо далі від точки, потім інший бік.
+     Зсунутий чип з'єднується з точкою тонкою лінією. ЧИСТА chipLayout. */
+  function chipAdd(x,y,text,color,dir,left){T.chips.push({x:x,y:y,text:String(text),color:color||"#cbd5e1",dir:dir==="below"?"below":"above",left:!!left})}
+  function chipW(t){return Math.round(String(t).length*6.3)+14}
+  function overlaps(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+  function chipLayout(chips,W,H,obst){
+    var H0=18,GAP=8,STEP=21,placed=(obst||[]).slice(),out=[];
+    chips.slice().sort(function(a,b){return a.x-b.x}).forEach(function(c){
+      var w=chipW(c.text),x=c.left?c.x+4:c.x-w/2;x=Math.max(4,Math.min(x,W-w-4));
+      var sgn=c.dir==="below"?1:-1,base=c.dir==="below"?c.y+GAP:c.y-GAP-H0,best=null,tries=[];
+      for(var k=0;k<6;k++)tries.push(base+sgn*k*STEP);
+      var ob=c.dir==="below"?c.y-GAP-H0:c.y+GAP;for(var k2=0;k2<4;k2++)tries.push(ob-sgn*k2*STEP);
+      for(var i=0;i<tries.length&&!best;i++){var y=tries[i];if(y<2||y+H0>H-2)continue;var b={x:x,y:y,w:w,h:H0};
+        if(!placed.some(function(p){return overlaps(b,p)}))best=b}
+      if(!best)return;placed.push(best);out.push({c:c,b:best});
+    });
+    return out;
+  }
+  function chipObstacles(){
+    var r=T.svg.getBoundingClientRect(),obs=[];
+    (T.svg.parentNode?T.svg.parentNode.querySelectorAll(".pos-label,.pos-box"):[]).forEach(function(el){
+      var q=el.getBoundingClientRect();if(!q.width||!q.height)return;
+      if(el.classList.contains("pos-box")){obs.push({x:q.left-r.left,y:q.top-r.top-1,w:q.width,h:2});obs.push({x:q.left-r.left,y:q.bottom-r.top-1,w:q.width,h:2});return}
+      obs.push({x:q.left-r.left-3,y:q.top-r.top-3,w:q.width+6,h:q.height+6})});
+    var lw=window.VSV_LIQ_W?Number(window.VSV_LIQ_W()):0;if(lw>0)obs.push({x:T.svg.clientWidth-lw,y:0,w:lw,h:T.svg.clientHeight});
+    return obs;
+  }
+  function chipsHTML(){
+    if(!T.chips.length)return"";
+    var res=chipLayout(T.chips,T.svg.clientWidth,T.svg.clientHeight,chipObstacles());
+    return '<g class="ov-chips">'+res.map(function(o){var c=o.c,b=o.b,col=/^#[0-9a-fA-F]{6}$/.test(c.color)?c.color:"#cbd5e1";
+      var ty=c.dir==="below"?b.y:b.y+b.h,lx=Math.max(b.x,Math.min(c.x,b.x+b.w));
+      var lead=Math.abs(ty-c.y)>10?'<line class="ov-lead" x1="'+c.x+'" y1="'+c.y+'" x2="'+lx+'" y2="'+ty+'" stroke="'+col+'"/>':"";
+      return lead+'<circle class="ov-dot" cx="'+c.x+'" cy="'+c.y+'" r="2.5" fill="'+col+'"/><rect class="ov-chip" x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="4" stroke="'+col+'"/><text class="ov-chip-t" x="'+(b.x+7)+'" y="'+(b.y+12.5)+'" fill="'+col+'">'+esc(c.text)+'</text>'}).join("")+'</g>';
+  }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
+    T.chips=[];
     var html=T.overlay.map(function(d){return drawingHTML(d,iw,false)}).join("")+T.drawings.map(function(d){return drawingHTML(d,iw,false)}).join("");
     if(T.draft)html+=drawingHTML(T.draft,iw,true);
+    html+=chipsHTML();
     T.svg.innerHTML=html;T.svg.setAttribute("viewBox","0 0 "+T.svg.clientWidth+" "+T.svg.clientHeight);
     var del=document.getElementById("tv-delete-draw");if(del)del.disabled=!T.selected;
     paintColors();
@@ -417,7 +464,7 @@
      але НЕ зберігаються (ні localStorage, ні сервер) і не редагуються. */
   function setOverlay(sym,items){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.sig=null;watchMap();render()}
   function clearOverlay(){if(!T.overlay.length)return;T.overlay=[];render()}
-  window.VSV_TOOLS={volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,addMeasure:function(m){
+  window.VSV_TOOLS={chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};

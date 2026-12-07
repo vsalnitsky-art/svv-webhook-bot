@@ -505,7 +505,11 @@ def signal_text(S: str, d: Dict, src: str) -> str:
 DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
-            'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150}
+            'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
+            'paper': True, 'paper_min_score': 50}
+# 🧪 Тестові (paper) угоди для аналізу (вимога 07.12): мітка угоди — код сигналу
+# 🔱 `qm` + двигун `QMT` («🧪 QM»), щоб у таблицях було видно, звідки угода.
+PAPER_OPENED_BY = 'qm → QMT'
 TF_SEC = {'15m': 900, '30m': 1800, '1h': 3600, '4h': 14400}
 MAIN_TFS = ('1h', '4h')
 LTF_OF = {'1h': ('15m',), '4h': ('15m', '1h')}
@@ -533,7 +537,11 @@ def settings_norm(raw: Optional[Dict]) -> Dict:
         s['max_coins'] = max(10, min(400, int(s['max_coins'])))
     except (TypeError, ValueError):
         s['max_coins'] = DEFAULTS['max_coins']
-    for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate'):
+    try:
+        s['paper_min_score'] = max(0, min(100, int(float(s['paper_min_score']))))
+    except (TypeError, ValueError):
+        s['paper_min_score'] = DEFAULTS['paper_min_score']
+    for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate', 'paper'):
         s[k] = bool(s[k])
     return s
 
@@ -548,12 +556,13 @@ def history_of(d: Dict) -> List[Dict]:
 
 
 class QmEngine:
-    def __init__(self, db=None, md=None, get_universe=None, notify=None, trade=None, log=None):
+    def __init__(self, db=None, md=None, get_universe=None, notify=None, trade=None, log=None, paper=None):
         self.db = db
         self._md = md
         self._get_universe = get_universe
         self._notify = notify
         self._trade = trade
+        self._paper = paper
         self._log = log
         self._lock = threading.Lock()
         self._settings = dict(DEFAULTS)
@@ -786,6 +795,7 @@ class QmEngine:
                       side, {'qm': {k: d.get(k) for k in ('score', 'grade', 'parts', 'entry', 'sl', 'tgt', 'tp1')},
                              'src': src})
         if not strong:
+            self._paper_try(S, side, d, rec)
             return
         if s.get('tg'):
             try:
@@ -797,6 +807,7 @@ class QmEngine:
             except Exception as e:
                 self._stat['last_err'] = f'TG: {e}'[:200]
         if not s.get('trade'):
+            self._paper_try(S, side, d, rec)
             return
         if s.get('learn_gate'):
             ok, why = learn_gate({'_recs': self.shadow_rows()}, src, side)
@@ -804,10 +815,49 @@ class QmEngine:
                 self._log_act(S, 'rejected', f'🔱 Quasimodo: {why}', side)
                 if rec:
                     rec['acted'] = 'learn_gate'
+                self._paper_try(S, side, d, rec)
                 return
         acted = self._trade(S, side, d) if self._trade else self._trade_default(S, side, d)
         if rec:
             rec['acted'] = acted
+        if acted in ('rejected', 'no_tm', 'error'):
+            self._paper_try(S, side, d, rec)
+
+    def _paper_try(self, S, side, d, rec):
+        """🧪 Тестова (paper) угода по QM-сетапу — для аналізу (вимога 07.12).
+        Відкривається, коли реальної угоди QM не відкрито (торгівля вимкнена /
+        learn-gate / відмова TM), а Score ≥ `paper_min_score` (деф. 50 = клас C):
+        аналізуються й слабші сетапи. Книга — ЗАВЖДИ paper (`book='paper'`),
+        потрібен Test Mode; стоп — голова патерну, ціль — 2R. Мітка
+        `qm → QMT` = «🔱 Quasimodo → 🧪 QM». Learn-gate тут НЕ діє:
+        тест і є спосіб назбирати статистику."""
+        s = self._settings
+        if not s.get('paper') or (d.get('score') or 0) < s.get('paper_min_score', 50):
+            return 'skip'
+        try:
+            r = self._paper(S, side, d) if self._paper else self._paper_default(S, side, d)
+        except Exception as e:
+            self._stat['last_err'] = f'paper {S}: {e}'[:200]
+            r = 'error'
+        self._stat['paper_' + r] = self._stat.get('paper_' + r, 0) + 1
+        if rec is not None:
+            rec['paper'] = r
+        return r
+
+    def _paper_default(self, S, side, d) -> str:
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if tm is None:
+            return 'no_tm'
+        r = tm.manual_open(S, side, bypass_gates=True, by_hand=True, book='paper',
+                           opened_by=PAPER_OPENED_BY, manual_sl=d.get('sl'),
+                           manual_tp=d.get('tgt')) or {}
+        if not r.get('ok'):
+            self._log_act(S, 'rejected', f"🧪 QM: paper-угоду не відкрито — {r.get('reason') or '?'}", side)
+            return 'rejected'
+        self._log_act(S, 'opened', f"🧪 QM: paper-угода {side} · Score {d.get('score')} ({d.get('grade')}) "
+                                    f"· SL {d.get('sl')} · ціль 2R {d.get('tgt')}", side)
+        return 'opened'
 
     def _trade_default(self, S, side, d) -> str:
         """🔱 САМОСТІЙНИЙ сетап (вимога 07.12): угода відкривається НАПРЯМУ, без

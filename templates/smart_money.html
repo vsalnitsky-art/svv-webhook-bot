@@ -5179,6 +5179,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Сигнал у тему «🔔 Сигнали» Telegram"><input type="checkbox" id="qm-tg" onchange="qmSave()"> 📨 Telegram</label>
             <label title="Самостійний сетап: угода відкривається напряму, без банерів, Пружин, підтверджень розряду, VSV-воріт і черг. Діють лише технічні умови Trade Manager (книга, ліміт позицій) і головні кнопки напрямку. Стоп — за головою патерну. Позначка угоди 🔱 Quasimodo."><input type="checkbox" id="qm-trade" onchange="qmSave()"> 🏦 угоди</label>
             <label title="Не відкривати угоди за групою (джерело + бік), яка в тіні має від'ємне очікування (≥15 сигналів)"><input type="checkbox" id="qm-learn" onchange="qmSave()"> 🎓 фільтр тіні</label>
+            <label title="🧪 Тестові (paper) угоди для аналізу: коли реальної угоди QM не відкрито, сетап зі Score ≥ порогу відкривається в paper-книзі (потрібен Test Mode). Стоп — голова патерну, ціль — 2R. Позначка угоди: 🔱 Quasimodo → 🧪 QM."><input type="checkbox" id="qm-paper" onchange="qmSave()"> 🧪 тест (paper)</label>
+            <span title="Мінімальний Score для тестової paper-угоди (50 = клас C)">тест ≥ <input type="number" id="qm-paper-min" min="0" max="100" step="5" onchange="qmSave()"></span>
             <span style="margin-left:auto"><a class="vanom-btn" href="/api/quasimodo/export?fmt=csv" title="Тіньовий журнал сигналів (CSV)">⬇ Тінь CSV</a></span>
         </div>
         <div id="qm-st" class="qm-st">—</div>
@@ -7107,7 +7109,8 @@ function qmRender() {
     const sx = d.stat || {}, ee = document.getElementById('qm-st');
     if (ee) ee.innerHTML = 'монет ' + (sx.coins || 0) + ' · сигналів ' + (sx.signals || 0) + ' · у тіні ' + (st.open || 0) + ' відкритих' +
         (sx.last_at ? ' · прохід ' + _pcHM(_srvToPc(sx.last_at)) + ' (' + (sx.pass_s || 0) + 'с)' : ' · ще не було проходу') +
-        ' · наступний ' + _pcHM(_srvToPc(d.next_main)) + (sx.last_err ? ' · <span class="neg" title="' + sx.last_err + '">⚠ помилка</span>' : '');
+        ' · наступний ' + _pcHM(_srvToPc(d.next_main)) +
+        ((sx.paper_opened || sx.paper_rejected) ? ' · 🧪 тест: відкрито ' + (sx.paper_opened || 0) + (sx.paper_rejected ? ', відмов ' + sx.paper_rejected : '') : '') + (sx.last_err ? ' · <span class="neg" title="' + sx.last_err + '">⚠ помилка</span>' : '');
 }
 async function qmLoad() {
     try {
@@ -7119,7 +7122,7 @@ async function qmLoad() {
         const set = (id, v) => { const e = document.getElementById(id); if (!e || document.activeElement === e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
         set('qm-enabled', s.enabled); set('qm-tf', s.tf); set('qm-ltf', s.ltf); set('qm-src-wl', s.src_wl);
         set('qm-src-sprw', s.src_sprw); set('qm-src-scan', s.src_scan); set('qm-min', s.min_score);
-        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate);
+        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score);
         qmRender();
     } catch (e) { console.error('qm', e); }
 }
@@ -7128,7 +7131,8 @@ async function qmSave() {
     const body = {enabled: v('qm-enabled').checked, tf: v('qm-tf').value, ltf: v('qm-ltf').value,
         src_wl: v('qm-src-wl').checked, src_sprw: v('qm-src-sprw').checked, src_scan: v('qm-src-scan').checked,
         min_score: parseInt(v('qm-min').value || '65', 10), tg: v('qm-tg').checked, trade: v('qm-trade').checked,
-        learn_gate: v('qm-learn').checked};
+        learn_gate: v('qm-learn').checked, paper: v('qm-paper').checked,
+        paper_min_score: parseInt(v('qm-paper-min').value || '50', 10)};
     if (body.trade && !(_qmData && _qmData.settings && _qmData.settings.trade)
         && !confirm('🔱 Сигнали Quasimodo відкриватимуть угоди НАПРЯМУ (самостійний сетап, без фільтрів бота, стоп за головою патерну). Увімкнути?')) {
         v('qm-trade').checked = false; return;
@@ -20485,7 +20489,7 @@ const SIGNAL_BADGES_JS = {
 const ENGINE_BADGES_JS = {
     'Q1': '🎯 Черга-1', 'Q2': '🎯 Черга-2', 'Q3': '🎯 Готовність', 'Q4': '🎯 Черга-4',
     'Q3-VOB(funding)': '💰 VOB+Шари', 'POC-сетап': '🎯 POC-сетап',
-    'MMM': '🧮 VSV-монітор', 'MMN': '🧮 VSV-Trend', 'MMC': '⚡ VSV-CTR', 'MMF': '🔮 VSV-Local', 'MMP': '🧭 VSV-Pull', 'MMD': '🧠 VSV-Decision', 'MMR': '🧩 VSV-Готовність', 'MMS': '🔔 VSV-SBR', 'XSPR': '🔭 Пружина-скан', 'SPR': '🌀 Пружина', 'MIR': '🪞 Дзеркало бота',
+    'MMM': '🧮 VSV-монітор', 'MMN': '🧮 VSV-Trend', 'MMC': '⚡ VSV-CTR', 'MMF': '🔮 VSV-Local', 'MMP': '🧭 VSV-Pull', 'MMD': '🧠 VSV-Decision', 'MMR': '🧩 VSV-Готовність', 'MMS': '🔔 VSV-SBR', 'XSPR': '🔭 Пружина-скан', 'SPR': '🌀 Пружина', 'MIR': '🪞 Дзеркало бота', 'QMT': '🧪 QM',
     'EXH': '🔥 Виснаженість', 'FF': '🔥 FF', 'direct': '⚡ Прямий',
 };
 const SIGNAL_ICON_JS = {

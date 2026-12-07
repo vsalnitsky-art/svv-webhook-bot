@@ -197,7 +197,7 @@
   }
 
   var SIGNAL_BADGES_JS = { "choch": "🟦 CHoCH", "choch_bos": "🟦 CHoCH+BOS", "vob_alert": "🟪 Volumized OB", "vob": "💰 Volumized OB", "mm_vob": "🧮 VOB з VSV-монітора", "liq_vob": "💧 VOB + Сканер ліквідності", "ob_alert": "🆕 Новий OB", "ai": "🤖 Сигнал ШІ", "anom": "⚠ Аномалії обсягу", "qm": "🔱 Quasimodo", "poc": "🎯 POC-сетап", "opp": "🔄 Реверс", "external": "🔌 Зовнішня", "manual": "✋ Ручний", "manual_ui": "✋ Ручний", "manual_ui_overflow": "✋ Ручний" };
-  var ENGINE_BADGES_JS = { "Q1": "🎯 Черга-1", "Q2": "🎯 Черга-2", "Q3": "🎯 Готовність", "Q4": "🎯 Черга-4", "Q3-VOB(funding)": "💰 VOB+Шари", "POC-сетап": "🎯 POC-сетап", "MMM": "🧮 VSV-монітор", "MMN": "🧮 VSV-Trend", "MMC": "⚡ VSV-CTR", "MMF": "🔮 VSV-Local", "MMP": "🧭 VSV-Pull", "MMD": "🧠 VSV-Decision", "MMR": "🧩 VSV-Готовність", "MMS": "🔔 VSV-SBR", "XSPR": "🔭 Пружина-скан", "SPR": "🌀 Пружина", "MIR": "🪞 Дзеркало бота", "EXH": "🔥 Виснаженість", "FF": "🔥 FF", "direct": "⚡ Прямий" };
+  var ENGINE_BADGES_JS = { "Q1": "🎯 Черга-1", "Q2": "🎯 Черга-2", "Q3": "🎯 Готовність", "Q4": "🎯 Черга-4", "Q3-VOB(funding)": "💰 VOB+Шари", "POC-сетап": "🎯 POC-сетап", "MMM": "🧮 VSV-монітор", "MMN": "🧮 VSV-Trend", "MMC": "⚡ VSV-CTR", "MMF": "🔮 VSV-Local", "MMP": "🧭 VSV-Pull", "MMD": "🧠 VSV-Decision", "MMR": "🧩 VSV-Готовність", "MMS": "🔔 VSV-SBR", "XSPR": "🔭 Пружина-скан", "SPR": "🌀 Пружина", "MIR": "🪞 Дзеркало бота", "QMT": "🧪 QM", "EXH": "🔥 Виснаженість", "FF": "🔥 FF", "direct": "⚡ Прямий" };
   var SIGNAL_ICON_JS = { "choch": "🟦", "choch_bos": "🟦", "vob_alert": "🟪", "vob": "💰", "mm_vob": "🧮", "liq_vob": "💧", "ob_alert": "🆕", "ai": "🤖", "anom": "⚠", "qm": "🔱", "poc": "🎯", "opp": "🔄", "external": "🔌", "manual": "✋", "manual_ui": "✋", "manual_ui_overflow": "✋", "Q3-VOB(funding)": "💰", "POC-сетап": "🎯", "EXH": "🔥", "FF": "🔥", "MMM": "🧮", "MMN": "🧮", "MMC": "⚡", "MMF": "🔮", "MMP": "🧭", "MMD": "🧠", "MMR": "🧩", "MMS": "🔔", "XSPR": "🔭", "SPR": "🌀" };
   var ENGINE_ICON_OVERRIDE_JS = { "MMM": "🧮", "MMN": "🧮", "MMC": "⚡", "MMF": "🔮", "MMP": "🧭", "MMD": "🧠", "MMR": "🧩", "MMS": "🔔", "XSPR": "🔭", "SPR": "🌀" };
   
@@ -1597,6 +1597,7 @@
         var FONT = "-apple-system,Segoe UI,Roboto,sans-serif";
         var font = function (w, px) { return w + " " + Math.round(px * vr) + "px " + FONT; };
         var LW = self._liq ? liqWidth(W, hr) : 0, XR = W - LW;
+        window._vsvLiqCss = LW / (hr || 1);
         var liqTaken = LW ? _liqDraw(ctx, self._liq, sr, XR, W, H, hr, vr, font, dark, self._lv) : [];
         var sLbl = [];
         (self._hl || []).forEach(function (p) {
@@ -3869,14 +3870,17 @@
     seg(hd, ms, "", col);
     var last = ms || hd || l1 || h1, tEnd = (times.signal || times.retest || (last && last.t) || 0) + (tfSec || 3600) * 6;
     if (r.zone && r.zone.length === 2 && h1) items.push({ type: "rect", t1: h1.t, p1: r.zone[0], t2: tEnd, p2: r.zone[1], color: "#e040fb", label: "QML зона" });
-    var txt = function (t, pr, s, c) { if (t != null && pr != null) items.push({ type: "text", t1: t, p1: pr, text: s, color: c }); };
-    if (h1) txt(h1.t, h1.p, "H1 · " + locHM(h1.t), "#f5b83d");
-    if (l1) txt(l1.t, l1.p, "L1 · " + locHM(l1.t), "#f5b83d");
-    if (hd) txt(hd.t, hd.p, "💧 sweep · голова · " + locHM(hd.t), "#2962ff");
-    if (ms) txt(ms.t, ms.p, "⚡ MSS · злам L1 · " + locHM(ms.t), col);
-    if (times.retest && r.qml) txt(times.retest, r.qml, "🎯 ретест · " + locHM(times.retest), "#e040fb");
-    if (times.signal && p.entry) txt(times.signal, p.entry, "🔱 сигнал · " + locHM(times.signal), col);
-    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 — екстремум імпульсу" });
+    /* 07.12: підписи — «чипи» з напрямком від точки (над максимумом / під
+       мінімумом); розкладку без накладань робить VSV_TOOLS (chart-tools).
+       Сигнал окремим текстом не ставимо — його показує позиція Long/Short. */
+    var up = sd ? "below" : "above", dn = sd ? "above" : "below";
+    var txt = function (t, pr, s, c, dir) { if (t != null && pr != null) items.push({ type: "text", chip: 1, dir: dir, t1: t, p1: pr, text: s, color: c }); };
+    if (h1) txt(h1.t, h1.p, "H1 · " + locHM(h1.t), "#f5b83d", up);
+    if (l1) txt(l1.t, l1.p, "L1 · " + locHM(l1.t), "#f5b83d", dn);
+    if (hd) txt(hd.t, hd.p, "💧 sweep · голова · " + locHM(hd.t), "#2962ff", up);
+    if (ms) txt(ms.t, ms.p, "⚡ MSS · злам L1 · " + locHM(ms.t), col, dn);
+    if (times.retest && r.qml) txt(times.retest, r.qml, "🎯 ретест · " + locHM(times.retest), "#e040fb", up);
+    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 — екстремум імпульсу", dir: dn });
     var pos = null;
     if (p.entry && p.sl && p.tgt) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
@@ -3919,6 +3923,12 @@
   });
   document.addEventListener("vsv:language", function () { if (QM.rows.length) qmRender(); });
   window.VSV_QM = { roadmap: qmRoadmap };
+  /* 🏷 07.12: права смуга, куди підписи карти не заходять — профіль
+     ліквідності (коли увімкнений) + шкала цін. */
+  window.VSV_LIQ_W = function () {
+    var ps = 0; try { ps = IW.chart.priceScale("right").width() || 0; } catch (e) {}
+    return ((typeof LQ !== "undefined" && LQ.on) ? (window._vsvLiqCss || 0) : 0) + ps;
+  };
 
   var DENY_TXT = {
     blocked: "⛔ Ваш акаунт заблоковано адміністратором — доступ до кабінету закрито.",
