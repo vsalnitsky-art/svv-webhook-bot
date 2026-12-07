@@ -1119,6 +1119,7 @@
     if (typeof d.tg_linked === "boolean") IW.tg_linked = d.tg_linked;
     if (d.perms) applyPerms(d.perms);
     recSetupTgPaint(d);
+    if (typeof d.qm_tg === "boolean") { IW.qm_tg = d.qm_tg; qmTgPaint(); }
     renderList(); renderTfBar();
     if (changed) { IW.sig = ""; IW.coin = null; loadCoin(true); }
   }
@@ -3827,10 +3828,23 @@
     var tb = $("#qm-body"); if (!tb) return;
     var m = QM.meta || {};
     tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
-      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише MSS, ретест і свіжий сигнал") + "</td></tr>";
+      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, у які ще можна входити з поточної ціни") + "</td></tr>";
     var note = $("#qm-note");
     if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
   }
+  // 🔔 07.12: QM «готовий до входу» → особисто в Telegram (prefs['info'].qm_tg)
+  function qmTgPaint() {
+    var b = $("#qm-tg-btn"); if (!b) return;
+    var on = !!IW.qm_tg;
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.textContent = (on ? "🔔" : "🔕") + " Telegram";
+    b.title = recT(on ? "Сповіщення в Telegram увімкнено: QM готовий до входу" : "Сповіщення в Telegram: QM готовий до входу") +
+      (on && IW.tg_linked === false ? "\n⚠ " + recT("Telegram не прив’язано") : "");
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("#qm-tg-btn") : null; if (!b) return;
+    IW.qm_tg = !IW.qm_tg; qmTgPaint(); saveMine({ qm_tg: IW.qm_tg });
+  });
   function loadQm() {
     var card = $("#qm-card"); if (!card || QM.busy || !pOk("sec_signals")) return Promise.resolve(null);
     if (SIG_SHOW.qm === false) { card.style.display = ""; return Promise.resolve(null); }

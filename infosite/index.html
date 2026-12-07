@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=289">
+  <link rel="stylesheet" href="css/style.css?v=290">
 </head>
 <body class="perm-no-sec_paper">
   <svg class="svg-sprite" aria-hidden="true">
@@ -254,6 +254,7 @@
         <span class="rec-badge qm-badge">🔱 QUASIMODO</span>
         <button type="button" class="rec-info-btn" id="qm-info-btn" aria-expanded="false" aria-controls="qm-info" title="Як читати сетап Quasimodo">ⓘ Як читати?</button>
         <div class="pp-period" id="qm-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="LONG">🟢 LONG (0)</button><button type="button" data-d="SHORT">🔴 SHORT (0)</button></div>
+        <button type="button" class="qm-tg-btn" id="qm-tg-btn" aria-pressed="false" title="Сповіщення в Telegram: QM готовий до входу">🔕 Telegram</button>
         <span class="pp-note muted" id="qm-note"></span>
       </div>
       <div class="rec-info" id="qm-info" hidden>
@@ -263,7 +264,8 @@
           <li><b>Вхід</b> — для сигналу це ціна підтвердження; для MSS / ретесту — <b>плановий</b> вхід по QML (лімітна заявка в зоні).</li>
           <li><b>SL</b> — за головою (екстремум sweep) + 0.1·ATR: якщо ціна повернулась за голову, сетап зламано.</li>
           <li><b>TP1</b> — екстремум імпульсу MSS (перша фіксація), <b>2R</b> — основна ціль.</li>
-          <li><b>Зараз</b> — чи сетап ще придатний з ПОТОЧНОЇ ціни: ✅ можна (ціна біля входу) · ⏳ запізно (ціна вже пішла, R:R з поточної ціни &lt; 1). Сигнали, що пройшли TP1 або SL, зі списку прибираються.</li>
+          <li><b>Зараз</b> — чи сетап ще придатний з ПОТОЧНОЇ ціни: ✅ можна входити (ціна біля входу, R:R з поточної ціни ≥ 1). Сетапи, де ціна вже пішла від входу (запізно), пройшла TP1 або SL, у списку не показуються — вони повертаються, лише коли ціна знову підійде до зони QML.</li>
+          <li><b>🔔 Telegram</b> — особисте повідомлення від бота, щойно монета зʼявилась у цьому списку: 🎯 ціна біля зони QML і окремо 🔱 сигнал входу.</li>
           <li><b>Подвійний клік</b> по рядку — графік на весь екран з дорожньою картою: H1 → L1 → голова → MSS, зона QML і позиція з виставленими SL / TP.</li>
         </ul>
         <p class="muted">Це інформаційний сетап, а не торгова рекомендація: патерн — імовірнісний, хибні ретести і повторні зняття ліквідності трапляються.</p>
@@ -314,10 +316,10 @@
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=293"></script>
+  <script src="js/i18n-ui.js?v=294"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=296"></script>
-  <script src="js/chart-pro.js?v=220"></script>
+  <script src="js/app.js?v=297"></script>
+  <script src="js/chart-pro.js?v=221"></script>
   <script src="js/chart-tools.js?v=271"></script>
   <script src="js/ui.js?v=202"></script>
 </body>

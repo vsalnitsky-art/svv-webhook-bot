@@ -529,21 +529,114 @@
     });
   }
 
+  /* 📸 07.12: знімок = УСЕ, що на графіку (свічки, примітиви, малюнки, позиції,
+     підписи, легенда). Блок #iw-box клонується з обчисленими стилями, полотна
+     стають картинками, далі SVG foreignObject → canvas. Не вийшло → знімок бібліотеки. */
+  var SHOT_SKIP = ".pos-del,.pos-resize,.tv-guides,.draw-hit,.draw-handle,button,.tv-tip";
+  function shotClone(node) {
+    if (node.nodeType === 3) return node.cloneNode(false);
+    if (node.nodeType !== 1) return null;
+    if (node.matches && node.matches(SHOT_SKIP)) return null;
+    var cs = window.getComputedStyle(node);
+    if (cs.display === "none" || cs.visibility === "hidden") return null;
+    var tag = node.tagName.toLowerCase(), out;
+    if (tag === "canvas") {
+      out = document.createElement("img");
+      try { out.src = node.toDataURL("image/png"); } catch (e) { return null; }
+    } else if (tag === "img") {
+      out = document.createElement("img");
+      try {
+        var c = document.createElement("canvas"); c.width = node.naturalWidth || node.width; c.height = node.naturalHeight || node.height;
+        c.getContext("2d").drawImage(node, 0, 0); out.src = c.toDataURL("image/png");
+      } catch (e) { return null; }
+    } else if (tag === "use") {
+      var ref = (node.getAttribute("href") || node.getAttribute("xlink:href") || "").replace(/^#/, "");
+      var sym = ref && document.getElementById(ref);
+      if (!sym) return null;
+      out = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      Array.prototype.forEach.call(sym.childNodes, function (ch) { out.appendChild(ch.cloneNode(true)); });
+      return out;
+    } else {
+      out = node.cloneNode(false);
+      Array.prototype.forEach.call(node.childNodes, function (ch) { var k = shotClone(ch); if (k) out.appendChild(k); });
+    }
+    for (var i = 0; i < cs.length; i++) {
+      var n = cs[i];
+      try { out.style.setProperty(n, cs.getPropertyValue(n), cs.getPropertyPriority(n)); } catch (e) {}
+    }
+    out.removeAttribute && out.removeAttribute("id");
+    return out;
+  }
+  function shotHeader(IW, w) {
+    var h = 34, c = document.createElement("canvas"), dpr = window.devicePixelRatio || 1;
+    c.width = w * dpr; c.height = h * dpr;
+    var g = c.getContext("2d"); g.scale(dpr, dpr);
+    var bg = getComputedStyle(document.body).backgroundColor || "#0b0e14";
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    var sym = (IW.view || IW.sel || "").toUpperCase(), tf = String(IW.tf || "").toUpperCase();
+    var bars = (IW.coin && IW.coin.ohlc) || [], b = bars[bars.length - 1];
+    var cl0 = b ? Number(b.close) : 0, px = b ? (cl0 >= 100 ? cl0.toFixed(2) : cl0 >= 1 ? cl0.toFixed(4) : cl0.toPrecision(5)) : "";
+    g.font = "600 15px Inter, Arial, sans-serif"; g.fillStyle = "#e6e9ef"; g.textBaseline = "middle";
+    var x = 12; g.fillText(sym, x, h / 2); x += g.measureText(sym).width + 10;
+    g.font = "500 13px Inter, Arial, sans-serif"; g.fillStyle = "#8b93a1";
+    if (tf) { g.fillText(tf, x, h / 2); x += g.measureText(tf).width + 12; }
+    if (b) {
+      var up = b.close >= b.open; g.fillStyle = up ? "#00c853" : "#ff3d3d";
+      g.font = "600 13px 'JetBrains Mono', monospace"; g.fillText(px, x, h / 2);
+    }
+    var d = new Date(), z = function (v) { return (v < 10 ? "0" : "") + v; };
+    var ts = z(d.getDate()) + "." + z(d.getMonth() + 1) + "." + d.getFullYear() + " " + z(d.getHours()) + ":" + z(d.getMinutes());
+    g.font = "500 12px Inter, Arial, sans-serif"; g.fillStyle = "#8b93a1";
+    var tw = g.measureText("VSV · " + ts).width; g.fillText("VSV · " + ts, w - tw - 12, h / 2);
+    return { canvas: c, h: h };
+  }
+  function shotSave(canvas, IW) {
+    canvas.toBlob(function (blob) {
+      if (!blob) return;
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = "vsv-" + (IW.view || IW.sel || "chart") + "-" + Date.now() + ".png";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    });
+  }
+  function shotFallback(IW) {
+    try { shotSave(IW.chart.takeScreenshot(), IW); } catch (e) { console.error("screenshot:", e); }
+  }
+  function shotCompose(IW, cb) {
+    var box = document.getElementById("iw-box");
+    if (!box) return cb(null);
+    var r = box.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
+    var cl = shotClone(box); if (!cl) return cb(null);
+    cl.style.position = "relative"; cl.style.left = "0"; cl.style.top = "0"; cl.style.margin = "0";
+    cl.style.width = w + "px"; cl.style.height = h + "px";
+    var bg = getComputedStyle(document.body).backgroundColor || "#0b0e14";
+    var xml = new XMLSerializer().serializeToString(cl);
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"><foreignObject x="0" y="0" width="' + w + '" height="' + h + '">' + xml + "</foreignObject></svg>";
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var dpr = window.devicePixelRatio || 1, hd = shotHeader(IW, w);
+        var c = document.createElement("canvas"); c.width = w * dpr; c.height = (h + hd.h) * dpr;
+        var g = c.getContext("2d");
+        g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(hd.canvas, 0, 0);
+        g.drawImage(img, 0, hd.h * dpr, w * dpr, h * dpr);
+        c.toDataURL("image/png");          // перевірка: полотно не «забруднене»
+        cb(c);
+      } catch (e) { console.error("screenshot compose:", e); cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  }
   function screenshot() {
     var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
     if (!IW || !IW.chart) return;
     try {
-      var canvas = IW.chart.takeScreenshot();
-      canvas.toBlob(function (blob) {
-        if (!blob) return;
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url; a.download = "vsv-" + (IW.sel || "chart") + "-" + Date.now() + ".png";
-        a.click();
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-      });
-    } catch (e) { console.error("screenshot:", e); }
+      shotCompose(IW, function (c) { if (c) shotSave(c, IW); else shotFallback(IW); });
+    } catch (e) { console.error("screenshot:", e); shotFallback(IW); }
   }
+  window.VSV_SHOT = { compose: shotCompose };
 
   function setMeasureUI(on) {
     var box = document.getElementById("iw-box");

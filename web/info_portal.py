@@ -1561,6 +1561,8 @@ def user_info(prefs, uni, dfl=None):
             'anom_fmt': anom_fmt_norm(info.get('anom_fmt')),
             # 🛰 особисто: поява «СЕТАП» у VSV SIGNALS → Telegram — ПО МОНЕТАХ (02.12)
             'vsv_setup': vsv_setup_norm(info.get('vsv_setup')),
+            # 🔱 особисто: QM «готовий до входу» → Telegram (вимога 07.12, деф. вимк.)
+            'qm_tg': bool(info.get('qm_tg', False)),
             # 👁 які блоки сигналів показувати на інфосайті (вимога 07.12)
             'sig_show': sig_show_norm(info.get('sig_show'))}
 
@@ -1635,7 +1637,7 @@ def apply_change(cur, body, uni):
         out['sbr_tf'] = sbr_tf_norm(body.get('sbr_tf'))
     if 'shl_tf' in body:
         out['shl_tf'] = norm_tf(body.get('shl_tf'), HL_TFS, cur.get('shl_tf') or '1h')
-    for k in ('show_imb', 'show_sbr', 'show_shl', 'show_anom'):
+    for k in ('show_imb', 'show_sbr', 'show_shl', 'show_anom', 'qm_tg'):
         if k in body:
             out[k] = bool(body.get(k))
     if 'poc_days' in body or 'poc_tf' in body:
@@ -3404,6 +3406,10 @@ def _vsv_tg_loop():
             vsv_tg_tick()
         except Exception as e:
             print(f"[VSV-TG] {type(e).__name__}: {e}")
+        try:
+            qm_tg_tick()
+        except Exception as e:
+            print(f"[QM-TG] {type(e).__name__}: {e}")
         time.sleep(VSV_TG_TICK_SEC)
 
 
@@ -3425,7 +3431,7 @@ QM_SIG_FRESH = 4 * 3600         # сигнал показуємо ще 4 год 
 QM_TTL = 5.0
 QM_SHOW = 30
 _qm_cache = {'at': 0.0, 'data': None}
-_QM_KEYS = ('symbol', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
+_QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history')
 QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
 QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
@@ -3473,7 +3479,9 @@ def qm_actuality(side, plan, price):
     tp1 = plan.get('tp1')
     if to_sl <= 0:
         return {'state': 'stop', 'r_now': r_now, 'rr_now': None, 'why': 'ціна за SL — сетап зламано'}
-    if tp1 and (price - float(tp1)) * sg >= 0 and not plan.get('planned'):
+    if to_tgt <= 0:
+        return {'state': 'tgt', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже за ціллю 2R — рух відпрацьовано'}
+    if tp1 and (price - float(tp1)) * sg >= 0:
         return {'state': 'tp1', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже пройшла TP1 — рух відпрацьовано'}
     if r_now > QM_LATE_R or (rr_now is not None and rr_now < QM_MIN_RR_NOW):
         return {'state': 'late', 'r_now': r_now, 'rr_now': rr_now,
@@ -3502,8 +3510,8 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
         plan = qm_plan(r)
         px = prices.get(r.get('symbol'))
         act = qm_actuality(r.get('side'), plan, px)
-        if act['state'] in ('stop', 'tp1'):
-            continue          # відпрацьовано / зламано — це вже не «біля входу»
+        if act['state'] != 'ok':
+            continue          # 07.12: запізно / пройшов TP1 / за SL / без ціни — на сайті не показуємо
         d['plan'], d['act'], d['price'] = plan, act, px
         out.append(d)
     out.sort(key=lambda x: (-QM_NEAR_STAGES.index(x['stage']), -(x.get('score') or 0)))
@@ -3533,6 +3541,140 @@ def qm_payload(now=None):
         data['error'] = str(e)[:160]
     c['at'], c['data'] = now, data
     return data
+
+
+# ─── 🔱 QM «ГОТОВИЙ ДО ВХОДУ» → ОСОБИСТО В TELEGRAM (вимога 07.12) ───────────
+# Перемикач у картці 🔱 QUASIMODO інфосайту (`prefs['info']['qm_tg']`). Подія =
+# патерн зʼявився у списку сайту (ТОЙ САМИЙ `qm_near_rows`: лише «можна входити»).
+# Одне повідомлення на патерн і фазу: 🎯 ціна біля зони QML (MSS / ретест) і
+# 🔱 сигнал входу. Перший прохід — тиха база.
+QM_TG_KEY = 'qm_tg_v1'
+QM_TG_KEEP = 3 * 86400
+_qm_tg = {'st': None}
+_qsubs = {'at': 0.0, 'data': []}
+
+
+def qm_tg_subs(force=False):
+    now = time.time()
+    with _subs_lock:
+        if not force and now - _qsubs['at'] < SUBS_TTL:
+            return _qsubs['data']
+    try:
+        from web.auth import info_qm_tg_subscribers
+        data = info_qm_tg_subscribers()
+    except Exception:
+        data = []
+    with _subs_lock:
+        _qsubs['at'], _qsubs['data'] = now, data
+    return data
+
+
+def qm_tg_subs_invalidate():
+    with _subs_lock:
+        _qsubs['at'] = 0.0
+
+
+def qm_tg_phase(stage):
+    return 'signal' if stage == 'signal' else 'zone'
+
+
+def qm_tg_new(rows, st, now, keep=QM_TG_KEEP):
+    """ЧИСТА: рядки сайту (лише «можна входити») → ([нові рядки], новий стан).
+    Ключ = монета|патерн|фаза; перший прохід — тиха база; старі ключі (> keep) геть."""
+    st = dict(st or {})
+    sent = {k: v for k, v in (st.get('sent') or {}).items()
+            if isinstance(v, (int, float)) and now - v < keep}
+    first = not st.get('init')
+    new = []
+    for r in rows or []:
+        k = f"{r.get('symbol')}|{r.get('key') or r.get('side')}|{qm_tg_phase(r.get('stage'))}"
+        if k in sent:
+            continue
+        sent[k] = now
+        if not first:
+            new.append(r)
+    return new, {'init': True, 'sent': sent}
+
+
+def qm_tg_text(r):
+    """ЧИСТА: коротке особисте повідомлення «готовий до входу»."""
+    r = r or {}
+    S = _html_escape(str(r.get('symbol') or '').upper())
+    L = r.get('side') == 'LONG'
+    p = r.get('plan') if isinstance(r.get('plan'), dict) else {}
+    a = r.get('act') if isinstance(r.get('act'), dict) else {}
+    sig = r.get('stage') == 'signal'
+    head = ('🔱 <b>QUASIMODO · СИГНАЛ ВХОДУ</b>' if sig
+            else '🔱 <b>QUASIMODO · ціна біля зони QML</b>')
+    lines = [head,
+             f"{'🟢' if L else '🔴'} <b>{'LONG' if L else 'SHORT'}</b> · <b>#{S}</b> · 💵 <code>{_vsv_px(r.get('price'))}</code>"]
+    lv = []
+    if p.get('entry'):
+        lv.append(f"{'вхід' if sig else 'план'} <code>{_vsv_px(p['entry'])}</code>")
+    if p.get('sl'):
+        lv.append(f"🛑 SL <code>{_vsv_px(p['sl'])}</code>")
+    if p.get('tgt'):
+        lv.append(f"🎯 2R <code>{_vsv_px(p['tgt'])}</code>")
+    if lv:
+        lines.append(' · '.join(lv))
+    meta = [f"Score {float(r.get('score') or 0):.0f} {_html_escape(str(r.get('grade') or ''))}".strip()]
+    if a.get('rr_now') is not None:
+        meta.append(f"R:R зараз {float(a['rr_now']):.1f}")
+    if not sig:
+        meta.append('чекаємо підтвердження')
+    lines.append(' · '.join(meta))
+    return '\n'.join(lines)
+
+
+def qm_tg_tick(now=None, send=None, rows=None):
+    """Один прохід: нові QM «біля входу» → особисто підписникам. → [SYM…]."""
+    now = time.time() if now is None else now
+    if rows is None:
+        if now - _vsv_tg['boot'] < VSV_TG_WARMUP_SEC:
+            return []
+        rows = (qm_payload(now) or {}).get('rows') or []
+    st = _qm_tg.get('st')
+    if st is None:
+        db = _vsv_db()
+        try:
+            raw = db.get_setting(QM_TG_KEY, None) if db is not None else None
+        except Exception:
+            raw = None
+        st = raw if isinstance(raw, dict) else {}
+    new, st2 = qm_tg_new(rows, st, now)
+    _qm_tg['st'] = st2
+    if st2 != st:
+        db = _vsv_db()
+        try:
+            if db is not None:
+                db.set_setting(QM_TG_KEY, st2)
+        except Exception:
+            pass
+    if not new:
+        return []
+    chats = [str(c) for c in (qm_tg_subs() or [])]
+    if not chats:
+        return []
+    if send is None:
+        from web.tg_bot import tg_send as send
+    done = []
+    for r in new:
+        txt = qm_tg_text(r)
+        ok = 0
+        for c in chats:
+            try:
+                ok += 1 if send(c, txt) else 0
+            except Exception:
+                pass
+        S = str(r.get('symbol') or '').upper()
+        done.append(S)
+        try:
+            from detection.activity_log import log_activity
+            log_activity(S, 'signal', f"🔱 QM готовий до входу ({r.get('stage')}) → особисто в Telegram: {ok}/{len(chats)}",
+                         side=r.get('side'), source='QM', extra={'qm_tg': True, 'sent': ok})
+        except Exception:
+            pass
+    return done
 
 
 def register_info_portal(app):
@@ -3711,7 +3853,7 @@ def register_info_portal(app):
         if request.method == 'POST':
             body = dict(request.get_json(silent=True) or {})
             # 🛡 підписка без права не вмикається (і не зберігається)
-            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals')):
+            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals'), ('qm_tg', 'sec_signals')):
                 if k in body and not pm.get(pk):
                     body.pop(k)
                     err = err or 'Адміністратор не надав доступ до цих сповіщень'
@@ -3729,6 +3871,7 @@ def register_info_portal(app):
             sbr_subs_invalidate()
             anom_subs_invalidate()
             vsv_setup_subs_invalidate()
+            qm_tg_subs_invalidate()
         return jsonify({'ok': not err, 'error': err, 'max': IWL_MAX, 'universe_n': len(uni),
                         'tg_linked': bool(getattr(u, 'telegram_chat_id', None)),
                         'sbr_tfs': list(SBR_SUB_TFS), **cur,

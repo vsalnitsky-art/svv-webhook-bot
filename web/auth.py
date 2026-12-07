@@ -730,6 +730,30 @@ def info_vsv_setup_subscribers():
         s.close()
 
 
+def info_qm_tg_subscribers():
+    """🔱 QM «готовий до входу» особисто (вимога 07.12): [chat_id] — АКТИВНІ
+    користувачі з Telegram, правом 🛡 `sec_signals` і `prefs['info']['qm_tg']`."""
+    s = get_session()
+    try:
+        out = []
+        for u in s.query(User).filter(User.telegram_chat_id.isnot(None)).all():
+            if not _is_active(u):
+                continue
+            try:
+                prefs = json.loads(u.prefs or '{}')
+            except Exception:
+                prefs = {}
+            if not _up().effective(u.is_admin, prefs.get('perms')).get('sec_signals'):
+                continue
+            if (prefs.get('info') or {}).get('qm_tg'):
+                out.append(str(u.telegram_chat_id))
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
 def info_vsv_setup_prune(gone):
     """🔕 Автовимкнення (вимога 07.12): прибрати монети `gone` (вийшли з таблиці
     VSV SIGNALS — рух відпрацьовано) з `prefs['info']['vsv_setup']` УСІХ
