@@ -5046,6 +5046,16 @@ class TradeManager:
                              if callable(_lg) else (True, ''))
             except Exception:
                 ok2, why2 = True, ''
+            if not ok2:                       # 🧠 супер мозок: такий вихід у мінусі був вчасно?
+                try:
+                    _e4 = ai_signals.get_ai_engine()
+                    ok3, why3 = (_e4.loss_close_ok(m['verdict'])
+                                 if _e4 is not None and hasattr(_e4, 'loss_close_ok') else (False, ''))
+                except Exception:
+                    ok3, why3 = False, ''
+                if ok3:
+                    ok2 = True
+                    pos['ai_exit']['notes'] = ([why3] + list(pos['ai_exit'].get('notes') or []))[:8]
             if not ok2:
                 m = dict(m, close=False)
                 pos['ai_exit']['ready'] = False

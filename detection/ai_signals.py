@@ -145,7 +145,7 @@ VOB_DEFAULTS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5
 STRUCT_LOOK_SEC = 4 * 3600     # 5m-структура: CHoCH+BOS шукаємо за останні 4 год
 STRUCT_INTERNAL_SIZE = 5       # півоти внутрішньої структури (як у сканера за замовч.)
 DIS_SHADOW_HOURS = 24          # тіньовий запис ведемо 24 год від підтвердження
-DIS_SHADOW_MAX = 400
+DIS_SHADOW_MAX = 2000           # 07.12: було 400 (≈16 год) — завершені ще й ідуть у пам'ять мозку
 DISCHARGE_BOX = 24             # коробка перед пробоєм — 24 закриті 1h-свічки
 DISCHARGE_STATE_UA = {'none': 'пробою немає', 'live': 'пробій лише на живій свічці',
                       'pending': 'пробій закрито, чекаємо підтвердження',
@@ -3098,8 +3098,14 @@ class AiEngine:
                 if now - float(r.get('t') or now) >= DIS_SHADOW_HOURS * 3600:
                     r['done'] = True
                 continue
+            was = bool(r.get('done'))
             dis_shadow_update(r, px, self.closed_1h(S, now), now)
             self._dirty = True
+            if r.get('done') and not was:       # 📥 завершена точка → пам'ять супер мозку
+                try:
+                    self._mem_put(_mem().case_from_dis(r))
+                except Exception:
+                    pass
 
     SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits')
 
@@ -4209,22 +4215,58 @@ class AiEngine:
                 self._mem_q = q[i:] + self._mem_q
                 break
 
+    def _mem_shadow_sync(self) -> int:
+        """📥 Разово на старті: усі ЗАВЕРШЕНІ записи тіньових журналів → пам'ять
+        (upsert за ключем — дублів немає; входи / виходи — лише результат)."""
+        if getattr(self, '_mem_synced', False):
+            return 0
+        self._mem_synced = True
+        m, n = _mem(), 0
+        for rows, fn in ((self._dis_shadow, m.case_from_dis),
+                         (getattr(self, '_sl_ovob', []), m.case_from_ovob),
+                         (getattr(self, '_sl_sls', []), m.case_from_sls)):
+            for r in list(rows or []):
+                c = fn(r)
+                if c:
+                    self._mem_put(c); n += 1
+        for rows, pre in ((self._sl_entries, 'e|'), (self._sl_exits, 'x|')):
+            for r in list(rows or []):
+                if r.get('done') and r.get('res') and r.get('k'):
+                    self._mem_put({'key': pre + str(r['k'])[:110], 'update_only': True, 'done': True,
+                                   'res': r.get('res'), 'r': r.get('r') if pre == 'e|' else None,
+                                   'mfe': r.get('mfe'), 'mae': r.get('mae')})
+                    n += 1
+        return n
+
+    def loss_close_ok(self, verdict: str) -> tuple:
+        """🛑 Мʼякий вихід у мінусі — чи дозволяє супер мозок (пам'ять)."""
+        if not self._mem_on():
+            return False, ''
+        try:
+            return _mem().loss_close_ok(self._mem_learned, verdict)
+        except Exception:
+            return False, ''
+
     def _mem_learn(self, now: float, force: bool = False) -> Dict:
+        try:
+            self._mem_shadow_sync()
+        except Exception:
+            pass
         if not force and now - self._mem_at < SL_LEARN_SEC:
             return self._mem_learned
         self._mem_at = now
         if not self.db or not hasattr(self.db, 'ai_memory_slim'):
             return self._mem_learned
         m = _mem()
-        try:
-            cases = self.db.ai_memory_slim(m.LEARN_LIMIT) or []
-            self._mem_learned = m.learn(cases)
-            self._mem_learned['at'] = int(now)
-            self._mem_pool = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
-                              and c.get('res') and c.get('feat')][-m.KNN_POOL * 2:]
-            self._mem_sz = self.db.ai_memory_size() if hasattr(self.db, 'ai_memory_size') else self._mem_sz
-        except Exception as e:
-            self._stat['last_err'] = f"🧠 навчання пам'яті: {e}"[:200]
+        if force:                       # тести / ручний запуск — синхронно
+            self._mem_learn_run(now)
+        else:
+            # 07.12: до 300 000 випадків — у ФОНОВОМУ потоці, такт ШІ не чекає
+            th = getattr(self, '_mem_th', None)
+            if th is None or not th.is_alive():
+                self._mem_th = threading.Thread(target=self._mem_learn_run, args=(now,),
+                                                name='ai-mem-learn', daemon=True)
+                self._mem_th.start()
         if now - self._mem_prune_at >= 3600 and hasattr(self.db, 'ai_memory_brief'):
             self._mem_prune_at = now
             try:
@@ -4237,6 +4279,22 @@ class AiEngine:
             except Exception as e:
                 self._stat['last_err'] = f"🧠 стеля пам'яті: {e}"[:200]
         return self._mem_learned
+
+    def _mem_learn_run(self, now: float) -> None:
+        """Навчання супер мозку: стислі випадки → вивчене + індекс k-NN."""
+        m = _mem()
+        try:
+            cases = self.db.ai_memory_slim(m.LEARN_LIMIT) or []
+            learned = m.learn(cases)
+            learned['at'] = int(now)
+            pool = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
+                    and c.get('res') and c.get('feat')][-m.KNN_POOL * 2:]
+            del cases
+            ix = m.knn_index(pool) if hasattr(m, 'knn_index') else {}
+            self._mem_learned, self._mem_pool, self._mem_index = learned, pool, ix
+            self._mem_sz = self.db.ai_memory_size() if hasattr(self.db, 'ai_memory_size') else self._mem_sz
+        except Exception as e:
+            self._stat['last_err'] = f"🧠 навчання пам'яті: {e}"[:200]
 
     def _mem_backfill_kick(self) -> None:
         """Разовий перенос історії (епізоди + дослідження) у пам'ять — у фоні."""
@@ -4326,6 +4384,11 @@ class AiEngine:
         if not self._mem_pool or not feat:
             return {}
         try:
+            ix = getattr(self, '_mem_index', None)
+            if ix:
+                r = _mem().knn_fast(feat, side, ix)
+                if r is not None:
+                    return r
             return _mem().knn(feat, side, self._mem_pool)
         except Exception:
             return {}
@@ -4467,6 +4530,11 @@ class AiEngine:
                 was = bool(r.get('done'))
                 if fn(r, bars, now, px):
                     self._sl_dirty = True
+                    if r.get('done') and not was and (fn is _ovf or fn is _ssf):
+                        try:                    # 📥 тінь VOB 5m / стопів → пам'ять супер мозку
+                            self._mem_put(_mem().case_from_ovob(r) if fn is _ovf else _mem().case_from_sls(r))
+                        except Exception:
+                            pass
                     if r.get('done') and not was and r.get('res') and fn is not _ovf and fn is not _ssf:
                         # 🧠 результат + шлях ціни після точки → у пам'ять
                         pre = 'e|' if fn is sl.entry_update else 'x|'
@@ -4501,6 +4569,8 @@ class AiEngine:
             rec_s = _sn(closed) if _sn else None
             if rec_s and not any(x.get('k') == rec_s['k'] for x in self._sl_sls):
                 self._sl_sls.append(rec_s)
+                if rec_s.get('done'):
+                    self._mem_put(_mem().case_from_sls(rec_s))
                 self._sl_sls = self._sl().keep_tail(self._sl_sls, int(getattr(self._sl(), 'SLS_MAX', 600)))
                 self._sl_dirty = True
         except Exception:

@@ -7340,7 +7340,26 @@ function _aipMemoryHTML(M) {
         + `<div>точки, що проходили ворота: ${b.n || 0} · ✅ ${b.wr == null ? '—' : b.wr + '%'} · ${r(b.exp_r)} — ворота знімаються, лише коли зарізані точки були кращими (≥ ${r(M.thr)} усушено)</div>`
         + (gates ? `<table class="aip-mem-t"><thead><tr><th>Ворота</th><th>випадків</th><th>✅</th><th>очікувано</th><th>рішення</th></tr></thead><tbody>${gates}</tbody></table>` : '')
         + (scen ? `<div>сценарії (✓ — мозок вмикає сам): ${scen}</div>` : '')
-        + (ex ? `<div>виходи (пам'ять, 4 год після): ${ex}</div>` : '');
+        + (ex ? `<div>виходи (пам'ять, 4 год після): ${ex}</div>` : '')
+        + _aipMemExtraHTML(M);
+}
+// 📥 07.12: тіньові журнали в пам'яті супер мозку — способи підтвердження розряду
+// (кожна точка кожним способом), виходи в мінусі (чи були вчасно), стопи.
+const _AI_DIS_MEM_NM = {'1h': '1H закриття', '15m': '15m', '5m': '5m CHoCH+BOS', vob: '5m VOB', vobl: '5m VOB↻', v15: '📦 VOB 15m'};
+function _aipMemExtraHTML(M) {
+    const dis = M.dis || {};
+    const dk = Object.keys(dis).filter(k => dis[k].n).sort((a, b) => (dis[b].avg || 0) - (dis[a].avg || 0));
+    const dTxt = dk.map(k => {
+        const x = dis[k], c = (x.avg || 0) > 0 ? '#4ade80' : ((x.avg || 0) < 0 ? '#f87171' : '#cbd5e1');
+        return `<span title="${_aipEsc(x.n + ' точок · ціна пішла в бік входу ' + x.up_pct + '% · хибний старт ' + x.false_pct + '% · середній рух за 24 год ' + x.avg + '%')}">${_AI_DIS_MEM_NM[k] || k}: <span style="color:${c}">${x.avg > 0 ? '+' : ''}${x.avg}%</span> (${x.n}, хибних ${x.false_pct}%)</span>`;
+    }).join(' · ');
+    const neg = (M.exits_neg || []).filter(x => x.n).map(x =>
+        `<span title="${x.n} виходів у мінусі: вчасно ${x.right || 0}, зарано ${x.early}">${_AI_EXV_NM[x.key] || x.key}: вчасно ${Math.round(100 * (x.right || 0) / x.n)}% (${x.n})</span>`).join(' · ');
+    const st = M.stops || {};
+    const sTxt = Object.keys(st).length ? `⏰ зарано ${st.early || 0} · ✅ врятував ${st.saved || 0} · без руху ${st.flat || 0} · не стоп ${st.kept || 0}` : '';
+    return (dTxt ? `<div>📊 розряд у пам'яті (рух за 24 год): ${dTxt}</div>` : '')
+        + (neg ? `<div>🛑 виходи в мінусі (≥ 12 і вчасно ≥ 60% → мозок дозволяє закривати): ${neg}</div>` : '')
+        + (sTxt ? `<div>🛑 стопи в пам'яті: ${sTxt}</div>` : '');
 }
 // ⏰ Чому виходи запізнились (07.12): що відклало перше свідчення за вихід.
 const _AI_LATE_WHY = {charged: '🌀 заряд Пружини', hold: '⚡ продовження за угодою', watch: '👁 аномалії без підтвердження',
