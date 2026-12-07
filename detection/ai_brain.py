@@ -92,6 +92,27 @@ PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo'
 # коли структура вже розвернулась — тож завершений сценарій X1–X6 і
 # підтверджений розворот 15m/1h він більше НЕ відкладає.
 CHARGE_HOLDABLE = ('close', 'time')
+# 🛑 Угода в МІНУСІ (07.12): закривають ЛИШЕ важливі причини — стоп плану,
+# хибний старт, злам структури 15m, віддача всього прибутку, підтверджена
+# кульмінація з поглинанням проти, «усі групи за вихід». Мʼякі вердикти
+# (аномалії + підтвердження, розворот, сценарій, час, протилежний VOB, ціль)
+# у мінусі лише чекають — стоп за структурою стоїть окремо.
+LOSS_HARD = ('invalid', 'false_start', 'structure', 'lost', 'combo', 'all')
+
+
+def loss_gate(verdict, pnl, on: bool = True) -> tuple:
+    """→ (закривати?, пояснення). ЧИСТА. pnl — % угоди зараз (None → не судимо)."""
+    if not on or pnl is None:
+        return True, ''
+    try:
+        p = float(pnl)
+    except (TypeError, ValueError):
+        return True, ''
+    if p >= 0 or verdict in LOSS_HARD:
+        return True, ''
+    return False, (f"🛑 угода в мінусі ({p:+.2f}%): «{EXIT_VERDICT_UA.get(verdict, verdict)}» — "
+                   f"не важлива причина, тримаємо (закриють стоп або жорсткий сигнал)")
+
 CLOSE_CONFIRMED = PROTECTIVE + ('close', 'reversal', 'giveback', 'target', 'time', 'opp_vob')
 # 📦 Протилежний VOB 5m (вимога 07.12): САМИЙ ОСТАННІЙ блок на графіку 5m
 # (той самий детектор і параметри «📦 Volumized OB Trend», що бокс бота) —

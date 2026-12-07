@@ -5036,6 +5036,25 @@ class TradeManager:
                 pos['ai_exit']['ready'] = False
                 pos['ai_exit']['learn_hold'] = why1
                 pos['ai_exit']['notes'] = ([why1] + list(pos['ai_exit'].get('notes') or []))[:8]
+        # 🛑 07.12: угода в МІНУСІ закривається лише жорсткими причинами
+        # (стоп, хибний старт, злам структури, віддача прибутку, 🔥→🧽, усі групи);
+        # мʼякі вердикти чекають — тінь веде, що дало б закриття саме тут.
+        if m['close']:
+            try:
+                _lg = getattr(ai_brain, 'loss_gate', None)
+                ok2, why2 = (_lg(m['verdict'], pnl, bool(ai_s.get('loss_hard_only', True)))
+                             if callable(_lg) else (True, ''))
+            except Exception:
+                ok2, why2 = True, ''
+            if not ok2:
+                m = dict(m, close=False)
+                pos['ai_exit']['ready'] = False
+                pos['ai_exit']['loss_hold'] = why2
+                pos['ai_exit']['notes'] = ([why2] + list(pos['ai_exit'].get('notes') or []))[:8]
+                try:
+                    TradeManager._ai_note_loss_held(self, symbol, pos, m, pnl, current_price, why2)
+                except Exception:
+                    pass
         if not m['close']:
             try:                              # ⏰ перше відкладене свідчення (для «запізно»)
                 TradeManager._ai_note_held(self, pos, m, pos['ai_exit'])
@@ -5115,6 +5134,32 @@ class TradeManager:
         if v == 'wait' and (g.get('price') or g.get('profit')):
             return {'verdict': v, 'why': '⏳ ціна / прибуток за вихід, але без аномалій обсягу'}
         return None
+
+    def _ai_note_loss_held(self, symbol: str, pos: Dict, m: Dict, pnl, price, why: str) -> None:
+        """🛑 Мʼякий вихід, відкладений, бо угода в мінусі (07.12): ПЕРШИЙ момент
+        (ціна, PnL, вердикт) і лічильник → `pos['ai_loss_held']` (іде в закритий
+        запис і тінь «утримання в мінусі»). У 🧾 Лог — один рядок на вердикт."""
+        cur = pos.get('ai_loss_held')
+        v = m.get('verdict')
+        if cur:
+            cur['n'] = int(cur.get('n') or 1) + 1
+            cur['last_t'] = int(time.time())
+            if v in (cur.get('verdicts') or []):
+                return
+            cur.setdefault('verdicts', []).append(v)
+        else:
+            try:
+                p = round(float(pnl), 3)
+            except (TypeError, ValueError):
+                p = None
+            pos['ai_loss_held'] = {'t': int(time.time()), 'pnl': p, 'r': m.get('r'),
+                                   'px': price, 'verdict': v, 'verdicts': [v], 'n': 1}
+        try:
+            from detection.activity_log import log_activity
+            log_activity(symbol, 'ai_exit_note', f"🤖 ШІ · {why}", side=pos.get('side'),
+                         source='AI', extra={'verdict': v, 'pnl': pnl})
+        except Exception:
+            pass
 
     def _ai_note_held(self, pos: Dict, m: Dict, snap: Optional[Dict]) -> None:
         """Запамʼятати ПЕРШЕ відкладене свідчення за вихід (і лічильник) — щоб
@@ -7376,6 +7421,7 @@ class TradeManager:
                 'use_sbr_exit', 'sbr_exit_trail', 'use_ai_exit', 'ai_exit_mode')},
             'ai_plan': pos.get('ai_plan'),
             'ai_opp_vob': pos.get('ai_opp_vob'), 'ai_exit_held': pos.get('ai_exit_held'),
+            'ai_loss_held': pos.get('ai_loss_held'),
         }
         in_trade = [a for a in an if float(a.get('ts') or 0) >= float(oa or 0)]
         self.db.archive_research({
@@ -7417,6 +7463,7 @@ class TradeManager:
                          'ai_scenario': pos.get('ai_scenario'), 'ai_entry': pos.get('ai_entry'),
                          'ai_exit': pos.get('ai_exit'), 'ai_exit_held': pos.get('ai_exit_held'),
                          'ai_opp_vob': pos.get('ai_opp_vob'),
+                         'ai_loss_held': pos.get('ai_loss_held'),
                          'spring_open': pos.get('spring_open'),
                          'mae_pnl_pct': closed.get('mae_pnl_pct', pos.get('mae_pnl_pct')),
                          'is_paper': bool(is_paper)})

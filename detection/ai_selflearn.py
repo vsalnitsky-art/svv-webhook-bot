@@ -304,6 +304,125 @@ def ovob_stats(rows: List[Dict]) -> Dict:
             'cmp_n': len(cmp_), 'gain': round(sum(cmp_) / len(cmp_), 3) if cmp_ else None}
 
 
+# ── 🛑 ТІНЬ СТОПІВ І УТРИМАННЯ В МІНУСІ (07.12) ──
+# Кожна закрита угода ШІ → запис: (1) які стопи її зачепили б (використаний
+# структурний, VOB 15m-зона, OB 1H, фіксовані 1% / 2%) і що це дало б проти
+# фактичного результату; (2) угоду закрив стоп → 4 год після: ціна повернулась
+# +1R у бік угоди раніше, ніж пішла ще −1R → «зарано», навпаки → «врятував»;
+# (3) мʼякий вихід, відкладений, поки угода в мінусі → фінал проти моменту.
+SLS_HORIZON_SEC = 4 * 3600
+SLS_MAX = 600
+SLS_FIXED = (1.0, 2.0)
+SLS_STOP_REASONS = ('manual_sl', 'stop_loss')
+
+
+def sls_new(closed: Dict) -> Optional[Dict]:
+    """Закрита угода ШІ → тіньовий запис стопів. ЧИСТА."""
+    c = closed or {}
+    S, sd = str(c.get('symbol') or '').upper(), str(c.get('side') or '').upper()
+    px, t = _f(c.get('exit_price')), _f(c.get('closed_at'))
+    if not S or sd not in ('LONG', 'SHORT') or not px or not t:
+        return None
+    plan = c.get('ai_plan') or {}
+    st = plan.get('struct') or {}
+    pnl, mae = _f(c.get('pnl_pct')), _f(c.get('mae_pnl_pct'))
+    reason = str(c.get('reason') or '')
+    verdict = (c.get('ai_exit') or {}).get('verdict')
+    stopped = reason in SLS_STOP_REASONS or (reason == 'ai_exit' and verdict == 'invalid')
+    used = _f(plan.get('risk_pct'))
+    cands = {}
+    if used:
+        cands['used'] = used
+    for nm in ('vob15', 'ob'):
+        v = _f(st.get(nm + '_pct'))
+        if v:
+            cands[nm] = v
+    for v in SLS_FIXED:
+        cands[f'pct{v:g}'] = v
+    stops = {}
+    for nm, pct in cands.items():
+        if mae is None or pnl is None:
+            hit = None
+        elif stopped and used and pct > used + 1e-9:
+            hit = None                      # угоду вибило раніше — далі невідомо
+        else:
+            hit = mae <= -pct + 1e-9
+        alt = (-pct if hit else pnl) if hit is not None else None
+        stops[nm] = {'pct': round(pct, 3), 'hit': hit,
+                     'gain': round(alt - pnl, 3) if alt is not None and pnl is not None else None}
+    held = c.get('ai_loss_held') or {}
+    hp = _f(held.get('pnl'))
+    return {'k': f"{S}|{int(_f(c.get('opened_at')) or 0)}", 'S': S, 'side': sd, 't': int(t), 'px': px,
+            'risk': round(used or DEF_RISK_PCT, 3), 'pnl': pnl, 'mae': mae,
+            'peak': _f(c.get('peak_pnl_pct')), 'reason': reason, 'verdict': verdict,
+            'stopped': stopped, 'stop_src': st.get('src'), 'stop_label': plan.get('stop_label'),
+            'stops': stops,
+            'held': ({'verdict': held.get('verdict'), 'pnl': hp, 'n': held.get('n'),
+                      'gain': round(pnl - hp, 3) if pnl is not None and hp is not None else None}
+                     if held else None),
+            'mfe_after': 0.0, 'mae_after': 0.0, 'res': None, 'done': not stopped}
+
+
+def sls_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
+    """Угоду закрив стоп: що ціна зробила за 4 год після. ЧИСТА."""
+    if rec.get('done'):
+        return False
+    risk = float(rec.get('risk') or DEF_RISK_PCT)
+    tmp = {'side': rec['side'], 'px': rec['px'], 'mfe': rec.get('mfe_after'), 'mae': rec.get('mae_after')}
+    mfe, mae, first, last = _walk(tmp, bars, float(rec['t']), SLS_HORIZON_SEC, risk, risk, price, now)
+    ch = (mfe, mae) != (rec.get('mfe_after'), rec.get('mae_after'))
+    rec['mfe_after'], rec['mae_after'] = mfe, mae
+    if first == 'up':
+        rec.update(res='early', done=True, end_t=int(now))
+        return True
+    if first == 'dn':
+        rec.update(res='saved', done=True, end_t=int(now))
+        return True
+    if now - float(rec['t']) >= SLS_HORIZON_SEC:
+        rec.update(res='flat', done=True, end_t=int(now), last=last)
+        return True
+    return ch
+
+
+def sls_stats(rows: List[Dict]) -> Dict:
+    """🛑 Підсумок тіні стопів. ЧИСТА.
+    stops[nm]: n · hit (зачепив би) · cut_win (зачепив би угоду, що закрилась у
+    плюсі) · gain (сума: «стоп − факт», плюс = стоп кращий) ·
+    stopped: n · early · saved · flat · held: n · gain (фінал − момент утримання)."""
+    rs = list(rows or [])
+    stops = {}
+    for r in rs:
+        for nm, x in (r.get('stops') or {}).items():
+            a = stops.setdefault(nm, {'n': 0, 'hit': 0, 'cut_win': 0, 'gain': 0.0, 'pct': []})
+            if x.get('hit') is None:
+                continue
+            a['n'] += 1
+            a['pct'].append(float(x.get('pct') or 0))
+            if x['hit']:
+                a['hit'] += 1
+                if (r.get('pnl') or 0) > 0:
+                    a['cut_win'] += 1
+            a['gain'] += float(x.get('gain') or 0)
+    for a in stops.values():
+        a['avg_pct'] = round(sum(a['pct']) / len(a['pct']), 2) if a['pct'] else None
+        a['gain'] = round(a['gain'], 2)
+        a['hit_pct'] = round(100.0 * a['hit'] / a['n'], 1) if a['n'] else None
+        del a['pct']
+    st = [r for r in rs if r.get('stopped')]
+    dn = [r for r in st if r.get('done') and r.get('res')]
+    ea = sum(1 for r in dn if r['res'] == 'early')
+    sv = sum(1 for r in dn if r['res'] == 'saved')
+    hl = [r for r in rs if (r.get('held') or {}).get('gain') is not None]
+    return {'n': len(rs), 'stops': stops,
+            'stopped': {'n': len(st), 'done': len(dn), 'early': ea, 'saved': sv,
+                        'flat': len(dn) - ea - sv,
+                        'early_pct': round(100.0 * ea / len(dn), 1) if dn else None},
+            'held': {'n': len(hl),
+                     'better': sum(1 for r in hl if r['held']['gain'] > 0),
+                     'gain': round(sum(r['held']['gain'] for r in hl), 2) if hl else None,
+                     'avg': round(sum(r['held']['gain'] for r in hl) / len(hl), 3) if hl else None}}
+
+
 def exit_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
     """Чи вийшли вчасно: після виходу ціна пройшла ще +1R у бік угоди раніше
     за ½R проти → 'early' (зарано); інакше 'late' (до виходу віддано ≥ ½ піку

@@ -68,6 +68,14 @@ AI_DEFAULTS = {
     # угоду ШІ НЕ ставиться і стоп плану НЕ закриває угоду; стоп плану лишається
     # лише орієнтиром ризику (R, гейт R ≥ 1.3, база еталонів).
     'sl_enabled': False,
+    # 🛑 SL ЗА СТРУКТУРОЮ (07.12, деф. УВІМК): стоп ставиться на КОЖНУ угоду ШІ
+    # за тим, чим підтверджено розряд — «VOB 15m» → за зоною блоку VOB 15m +
+    # буфер, інакше (1H закриття / 15m / 5m) → за OB 1H → 15m → 5m + буфер.
+    # Межі — sl_min_pct / sl_max_pct. Діє незалежно від `sl_enabled`.
+    'struct_sl': True,
+    'struct_sl_buf_pct': 0.1,  # буфер за зоною VOB 15m, % ціни (OB — буфер Черги-3)
+    # 🛑 Угода в мінусі закривається лише жорсткими причинами (ai_brain.LOSS_HARD).
+    'loss_hard_only': True,
     'sl_min_pct': 0.8,         # стоп не ближче N % від входу (шум 15m не вибиває)
     'sl_max_pct': 4.0,         # стоп не далі N % (0 = без стелі)
     'min_conf': 40,            # 🎯 впевненість мозку ≥ N, інакше вхід не беремо (0 = вимк)
@@ -197,7 +205,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     for k in ('enabled', 'exit_enabled', 'allow_long', 'allow_short', 'learning_enabled',
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
-              'brain_all_scenarios', 'real_from_wl', 'real_from_scan'):
+              'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
+              'loss_hard_only'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -224,7 +233,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('etalon_min_r', 0.5, 10.0, float), ('etalon_min_sim', 0.0, 1.0, float),
                             ('etalon_min_p', 0.3, 0.95, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
-                            ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int)):
+                            ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
+                            ('struct_sl_buf_pct', 0.0, 2.0, float)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
@@ -389,6 +399,65 @@ def ai_stop_for(side: str, price, plan: Optional[Dict], ob_stop=None, ob_label: 
                  'net_rr': round((reward - cost) / (dist + cost), 2) if dist > 0 else 0.0,
                  'stop_src': src, 'stop_label': label + (f' · {clamp}' if clamp else '')})
     return plan
+
+
+def _find_vob15(ds: Optional[Dict]) -> Optional[Dict]:
+    """Зона останнього VOB 15m із стану розряду (обраний TF або його alts)."""
+    d = ds or {}
+    if isinstance(d.get('vob15'), dict):
+        return d['vob15']
+    for x in ((d.get('alts') or {}).values() if isinstance(d.get('alts'), dict) else []):
+        if isinstance(x, dict) and isinstance(x.get('vob15'), dict):
+            return x['vob15']
+    return None
+
+
+def struct_stop(side: str, price, ds: Optional[Dict], ob_stop=None, ob_label: str = '',
+                buf_pct: float = 0.1) -> Dict:
+    """🛑 SL ЗА СТРУКТУРОЮ (07.12). ЧИСТА.
+    Розряд підтверджено «VOB 15m» → стоп за дальньою межею зони блоку (LONG —
+    під низом, SHORT — над верхом) + буфер; інакше (1H закриття тощо) → OB
+    (ланцюг 1H → 15m → 5m, буфер уже в рівні). Зони немає / не з того боку →
+    OB. → {level, label, src, vob15_px, vob15_pct, ob_px, ob_pct}."""
+    sd = str(side).upper()
+    sg = 1.0 if sd == 'LONG' else -1.0
+    try:
+        px = float(price)
+    except (TypeError, ValueError):
+        px = 0.0
+    out = {'level': None, 'label': '', 'src': None, 'vob15_px': None, 'vob15_pct': None,
+           'ob_px': None, 'ob_pct': None}
+    if px <= 0:
+        return out
+
+    def _ok(v):
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return None
+        return v if v > 0 and sg * (px - v) > 0 else None
+
+    b = max(0.0, float(buf_pct or 0)) / 100.0
+    v1 = _find_vob15(ds) or {}
+    if v1.get('side') in (None, sd):
+        edge = v1.get('bottom') if sd == 'LONG' else v1.get('top')
+        try:
+            z = _ok(float(edge) * (1 - sg * b)) if edge is not None else None
+        except (TypeError, ValueError):
+            z = None
+        if z:
+            out.update(vob15_px=round(z, 10), vob15_pct=round(abs(px - z) / px * 100.0, 3))
+    ob = _ok(ob_stop)
+    if ob:
+        out.update(ob_px=round(ob, 10), ob_pct=round(abs(px - ob) / px * 100.0, 3))
+    tf = str((ds or {}).get('tf') or '')
+    if tf == 'v15' and out['vob15_px']:
+        out.update(level=out['vob15_px'], src='vob15', label='VOB 15m зона + буфер')
+    elif out['ob_px']:
+        out.update(level=out['ob_px'], src='ob', label=(ob_label or 'OB') + ' + буфер')
+    elif out['vob15_px']:
+        out.update(level=out['vob15_px'], src='vob15', label='VOB 15m зона + буфер (OB не знайдено)')
+    return out
 
 
 def banner_block(side: str, banner: Optional[Dict]) -> str:
@@ -2721,6 +2790,7 @@ class AiEngine:
         self._sl_entries: List[Dict] = []
         self._sl_exits: List[Dict] = []
         self._sl_ovob: List[Dict] = []      # 📦 моменти протилежного VOB 5m (07.12)
+        self._sl_sls: List[Dict] = []       # 🛑 тінь стопів / утримання в мінусі (07.12)
         self._sl_learned: Dict = {}
         self._sl_vgood: List[Dict] = []
         self._sl_vanti: List[Dict] = []
@@ -3030,6 +3100,17 @@ class AiEngine:
                 continue
             dis_shadow_update(r, px, self.closed_1h(S, now), now)
             self._dirty = True
+
+    SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits')
+
+    def shadow_rows(self, kind: str) -> List[Dict]:
+        """⬇ Тіньові журнали для вивантаження (лише читання памʼяті). kind:
+        dis (📊 тінь розряду) · sls (🛑 стопи / утримання в мінусі) · ovob ·
+        entries (🎓 тінь входів) · exits (🎓 тінь виходів)."""
+        src = {'dis': self._dis_shadow, 'sls': getattr(self, '_sl_sls', []),
+               'ovob': getattr(self, '_sl_ovob', []), 'entries': self._sl_entries,
+               'exits': self._sl_exits}.get(kind) or []
+        return [dict(r) for r in list(src)]
 
     def dis_shadow_state(self) -> Dict:
         recs = list(self._dis_shadow)
@@ -3640,11 +3721,28 @@ class AiEngine:
         # Вимкнено (деф.) → стоп плану (структура / ATR 15m у межах мін / макс) —
         # ЛИШЕ орієнтир ризику: на угоду не ставиться і її не закриває.
         px0 = _px(vw, rec)
-        sl_on = bool(s.get('sl_enabled'))
+        st_on = bool(s.get('struct_sl', True))
+        sl_on = bool(s.get('sl_enabled')) or st_on
         ob_stop, ob_label = (self._ai_ob_stop(S, side, px0)
-                             if sl_on and s.get('sl_source') == 'ob' else (None, ''))
-        plan0 = ai_stop_for(side, px0, brain.get('plan') or {}, ob_stop, ob_label,
-                            s if sl_on else dict(s, sl_source='plan'))
+                             if st_on or (sl_on and s.get('sl_source') == 'ob') else (None, ''))
+        sst = None
+        if st_on:
+            # 🛑 07.12: стоп за структурою — VOB 15m-зона / OB 1H за способом підтвердження
+            if discharge is None:
+                try:
+                    discharge = self.discharge_for(S, side, now, px0)
+                except Exception:
+                    discharge = None
+            sst = struct_stop(side, px0, discharge, ob_stop, ob_label,
+                              s.get('struct_sl_buf_pct', 0.1))
+            plan0 = ai_stop_for(side, px0, brain.get('plan') or {}, sst['level'], sst['label'],
+                                dict(s, sl_source='ob'))
+            plan0['struct'] = {k: sst.get(k) for k in ('src', 'vob15_px', 'vob15_pct', 'ob_px', 'ob_pct')}
+            plan0['struct']['raw_pct'] = (round(abs(px0 - sst['level']) / px0 * 100.0, 3)
+                                          if sst.get('level') and px0 else None)
+        else:
+            plan0 = ai_stop_for(side, px0, brain.get('plan') or {}, ob_stop, ob_label,
+                                s if sl_on else dict(s, sl_source='plan'))
         if not sl_on:
             plan0['stop_off'] = True
             plan0['stop_label'] = 'SL вимкнено · орієнтир ризику ' + (plan0.get('stop_label') or '')
@@ -4336,7 +4434,8 @@ class AiEngine:
 
     def _sl_open_syms(self) -> List[str]:
         out = []
-        for r in self._sl_entries + self._sl_exits + list(getattr(self, '_sl_ovob', []) or []):
+        for r in (self._sl_entries + self._sl_exits + list(getattr(self, '_sl_ovob', []) or [])
+                  + list(getattr(self, '_sl_sls', []) or [])):
             if not r.get('done') and r.get('S') not in out:
                 out.append(r['S'])
         return out
@@ -4346,8 +4445,11 @@ class AiEngine:
         sl = self._sl()
         _ov = getattr(self, '_sl_ovob', None)
         _ovf = getattr(sl, 'ovob_update', None)
+        _ss = getattr(self, '_sl_sls', None)
+        _ssf = getattr(sl, 'sls_update', None)
         for rows, fn in ((self._sl_entries, sl.entry_update), (self._sl_exits, sl.exit_update),
-                         ((_ov, _ovf) if (_ov is not None and _ovf) else ([], sl.exit_update))):
+                         ((_ov, _ovf) if (_ov is not None and _ovf) else ([], sl.exit_update)),
+                         ((_ss, _ssf) if (_ss is not None and _ssf) else ([], sl.exit_update))):
             for r in rows:
                 if r.get('done'):
                     continue
@@ -4365,7 +4467,7 @@ class AiEngine:
                 was = bool(r.get('done'))
                 if fn(r, bars, now, px):
                     self._sl_dirty = True
-                    if r.get('done') and not was and r.get('res') and fn is not _ovf:
+                    if r.get('done') and not was and r.get('res') and fn is not _ovf and fn is not _ssf:
                         # 🧠 результат + шлях ціни після точки → у пам'ять
                         pre = 'e|' if fn is sl.entry_update else 'x|'
                         self._mem_put({'key': pre + str(r['k'])[:110], 'update_only': True,
@@ -4394,6 +4496,15 @@ class AiEngine:
 
     def selflearn_exit(self, closed: Dict) -> bool:
         """Угода ШІ закрилась → тінь «чи вийшли вчасно»."""
+        try:                       # 🛑 тінь стопів і утримання в мінусі (07.12)
+            _sn = getattr(self._sl(), 'sls_new', None)
+            rec_s = _sn(closed) if _sn else None
+            if rec_s and not any(x.get('k') == rec_s['k'] for x in self._sl_sls):
+                self._sl_sls.append(rec_s)
+                self._sl_sls = self._sl().keep_tail(self._sl_sls, int(getattr(self._sl(), 'SLS_MAX', 600)))
+                self._sl_dirty = True
+        except Exception:
+            pass
         try:
             ex = closed.get('ai_exit') or {}
             r = self._sl().exit_new(closed.get('symbol'), closed.get('side'),
@@ -4470,6 +4581,10 @@ class AiEngine:
                               for r in list(getattr(self, '_sl_ovob', []) or [])[-8:]][::-1]
         except Exception:
             pass
+        try:                               # 🛑 тінь стопів і утримання в мінусі (07.12)
+            L['sls'] = self._sl().sls_stats(list(getattr(self, '_sl_sls', []) or []))
+        except Exception:
+            pass
         L['last'] = [{k: r.get(k) for k in ('S', 'side', 'scen', 't', 'px', 'risk', 'res', 'r',
                                             'mfe', 'mae', 'conf', 'vob15', 'block')}
                      for r in self._sl_entries[-12:]][::-1]
@@ -4483,7 +4598,8 @@ class AiEngine:
         self._sl_dirty = False
         try:
             self.db.set_setting(SL_DB, {'entries': self._sl_entries, 'exits': self._sl_exits,
-                                        'ovob': list(getattr(self, '_sl_ovob', []) or [])})
+                                        'ovob': list(getattr(self, '_sl_ovob', []) or []),
+                                        'sls': list(getattr(self, '_sl_sls', []) or [])})
         except Exception:
             pass
 
@@ -4499,6 +4615,8 @@ class AiEngine:
             self._sl_exits = [r for r in (st.get('exits') or []) if isinstance(r, dict) and r.get('k')][-sl.EXIT_MAX:]
             self._sl_ovob = [r for r in (st.get('ovob') or []) if isinstance(r, dict) and r.get('k')][
                 -int(getattr(sl, 'OVOB_MAX', 600)):]
+            self._sl_sls = [r for r in (st.get('sls') or []) if isinstance(r, dict) and r.get('k')][
+                -int(getattr(sl, 'SLS_MAX', 600)):]
             self._sl_learn(self._clock(), force=True)
         except Exception:
             self._sl_entries, self._sl_exits = [], []

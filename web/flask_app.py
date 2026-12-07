@@ -6380,6 +6380,26 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'error': str(e)}), 500
 
+    @app.route('/api/ai/shadow-export')
+    def api_ai_shadow_export():
+        """⬇ Тіньові журнали ШІ (07.12): ?kind=dis|sls|ovob|entries|exits &fmt=csv|json.
+        dis — 📊 тінь розряду (кожна точка підтвердження на КОЖНОМУ способі) ·
+        sls — 🛑 тінь стопів / утримання в мінусі · ovob · entries · exits."""
+        from detection.ai_signals import get_ai_engine, init_ai_engine
+        eng = get_ai_engine() or init_ai_engine(db=get_db())
+        kind = request.args.get('kind') or 'dis'
+        if kind not in getattr(eng, 'SHADOW_KINDS', ()):
+            return jsonify({'ok': False, 'error': 'kind: dis | sls | ovob | entries | exits'}), 400
+        rows = eng.shadow_rows(kind)
+        if request.args.get('fmt') == 'csv':
+            cols = []
+            for r in rows:
+                for k in r:
+                    if k not in cols:
+                        cols.append(k)
+            return _csv_resp(rows, cols or ['S'], f'ai_shadow_{kind}.csv')
+        return jsonify({'ok': True, 'kind': kind, 'rows': rows})
+
     @app.route('/api/ai/episodes-export')
     def api_ai_episodes_export():
         """🤖 Закриті епізоди заряджених монет: ?days=30 (0 = усе) &fmt=json|csv."""
