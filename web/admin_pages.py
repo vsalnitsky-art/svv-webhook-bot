@@ -191,10 +191,12 @@ function grpText(u){
   if(u.grp_state==='banned') return [u.tg_banned_at?'🚫 забанено адміністратором групи':'🚫 забанено ботом','c-short'];
   if(u.grp_state==='restricted') return ['🔇 обмежено (буде бан)','c-warn'];
   if(u.blocked) return ['⏳ бан чекає синхронізації','c-warn'];
+  if(u.grp_optin&&!u.grp_joined) return [u.active?'👤 новий — вступає сам (ще не натискав «Приєднатися»)':'👤 новий — вступає сам','c-dim'];
   return [u.active?'✓ доступ відкрито':'—', u.active?'c-long':'c-dim'];}
 function statusBadge(u){
   return statusBadge0(u)+grpBadge(u);}
 function statusBadge0(u){
+  if(u.deleted) return '<span class="badge b-off" title="Видалено '+(u.deleted_by==='self'?'самим користувачем':'')+(u.deleted_at?' · '+esc(String(u.deleted_at).slice(0,16).replace('T',' '))+' UTC':'')+' — запис лишився з позначкою, дані стерто">🗑 видалено</span>';
   if(u.disabled) return '<span class="badge b-off">вимкнено</span>';
   if(u.active) return '<span class="badge b-on">активний</span>';
   if(u.approved&&u.email_confirmed) return '<span class="badge">неактивний</span>';
@@ -210,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=289',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=291',
     'i18n.js?v=275'))
 
 
@@ -420,8 +422,40 @@ function draw(){
   h+='<section class="card danger-card"><div class="card-h c-short">⚠ Небезпечно</div>'+
     '<div class="note" style="margin-bottom:10px">Акаунт буде видалено назавжди, користувача прибере з Telegram-групи.</div>'+
     '<button class="btn btn-danger" style="width:100%" onclick="delUser()">🗑 Видалити користувача</button></section>';
-  h+='</div><div class="col">'+permsHTML(u)+'</div></div>';
-  document.getElementById('upage').innerHTML=h;}
+  h+='</div><div class="col">'+permsHTML(u)+'<section class="card" id="ustats"><div class="card-h">📊 Статистика роботи<span class="r">лише для адміністратора</span></div><div id="ust" class="note">⏳ …</div></section></div></div>';
+  if(u.deleted) h='<div class="alert warn">🗑 Акаунт видалено '+(u.deleted_by==='self'?'самим користувачем':'')+(u.deleted_at?' · '+esc(String(u.deleted_at).slice(0,16).replace('T',' '))+' UTC':'')+(u.deleted_email?' · був '+esc(u.deleted_email):'')+'. Запис лишився з позначкою; WATCHLIST, налаштування, ключі, Trade Manager, малюнки і статистику стерто.</div>'+h;
+  document.getElementById('upage').innerHTML=h;
+  statsLoad();}
+// 📊 07.12: сесії, монети, можливості інфосайту — як часто вмикає
+function dur(sec){sec=Math.max(0,Math.round(sec||0));const h=Math.floor(sec/3600),m=Math.floor(sec%3600/60);return h?h+' год '+m+' хв':(m?m+' хв':sec+' с');}
+function tsf(t){if(!t)return '—';const d=new Date(t*1000),p=x=>String(x).padStart(2,'0');return p(d.getDate())+'.'+p(d.getMonth()+1)+'.'+d.getFullYear()+' '+p(d.getHours())+':'+p(d.getMinutes());}
+let _stSig='';
+async function statsLoad(){
+  const el=document.getElementById('ust');if(!el)return;
+  let d;try{d=await (await fetch('/api/admin/users/'+UID+'/stats')).json();}catch(e){el.textContent='⚠️ не вдалося завантажити';return;}
+  if(!d.ok){el.textContent='⚠️ '+(d.error||'помилка');return;}
+  const st=d.stats||{};const sig=JSON.stringify([st.last,st.hits,(st.features||[]).length]);
+  if(sig===_stSig&&el.dataset.done)return;_stSig=sig;el.dataset.done='1';
+  if(!st.hits){el.innerHTML='<span class="c-dim">Ще немає даних — статистика збирається з 07.12 при кожному вході на інфосайт / в бот.</span>';return;}
+  const kv=(k,v)=>'<span class="k">'+k+'</span><span class="v">'+v+'</span>';
+  let h='<div class="kv">'+kv('Зараз',st.online?'<span class="c-long">● онлайн</span>':'<span class="c-dim">не в мережі</span>')+
+    kv('Період роботи',tsf(st.first)+' → '+tsf(st.last))+
+    kv('Сесій',st.sessions_n+' · разом '+dur(st.total_sec))+kv('Запитів',st.hits)+
+    kv('WATCHLIST зараз',(st.watchlist||[]).length?(st.watchlist||[]).map(x=>esc(String(x).replace(/USDT$/,''))).join(', '):'—')+'</div>';
+  const cs=st.coins||[];
+  if(cs.length) h+='<div class="card-h" style="margin-top:14px">🪙 Монети на графіку</div><div class="chips">'+
+    cs.slice(0,40).map(c=>'<span class="badge mono" title="переглядів '+c.n+' · востаннє '+tsf(c.last)+'">'+esc(String(c.symbol).replace(/USDT$/,''))+' ×'+c.n+'</span>').join('')+'</div>';
+  const fs=st.features||[];
+  if(fs.length) h+='<div class="card-h" style="margin-top:14px">🧩 Можливості — як часто вмикає</div><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th style="text-align:left">Можливість</th><th>Разів</th><th>Увімк / вимк</th><th>Востаннє</th></tr></thead><tbody>'+
+    fs.map(f=>{const vs=Object.entries(f.vals||{}).map(([k,v])=>k+' ×'+v).join(', ');
+      return '<tr title="'+esc(vs)+'"><td>'+esc(f.label)+(vs?' <span class="c-dim mono" style="font-size:10.5px">'+esc(vs.length>60?vs.slice(0,60)+'…':vs)+'</span>':'')+'</td><td class="mono" style="text-align:center">'+f.n+'</td><td class="mono" style="text-align:center">'+f.on+' / '+f.off+'</td><td class="mono" style="text-align:center">'+tsf(f.last)+'</td></tr>';}).join('')+'</tbody></table>';
+  const ss=st.sessions||[];
+  if(ss.length) h+='<div class="card-h" style="margin-top:14px">🕐 Сесії (останні '+ss.length+')</div><table class="tbl" style="width:100%;font-size:12px"><thead><tr><th style="text-align:left">З — по</th><th>Тривалість</th><th>Запитів</th><th>Де</th><th style="text-align:left">Монети</th></tr></thead><tbody>'+
+    ss.map(x=>{const src=x.src||{};const w=[(src.info?'🛰 '+src.info:''),(src.bot?'📊 '+src.bot:'')].filter(Boolean).join(' ');
+      return '<tr title="IP '+esc(x.ip||'—')+'"><td class="mono">'+tsf(x.s)+' — '+tsf(x.e).slice(-5)+'</td><td class="mono" style="text-align:center">'+dur(x.e-x.s)+'</td><td class="mono" style="text-align:center">'+(x.n||0)+'</td><td style="text-align:center">'+w+'</td><td class="mono" style="font-size:10.5px">'+(x.coins||[]).map(c=>esc(String(c).replace(/USDT$/,''))).join(', ')+'</td></tr>';}).join('')+'</tbody></table>';
+  const ds=st.days||[];
+  if(ds.length) h+='<div class="card-h" style="margin-top:14px">📅 По днях</div><div class="chips">'+ds.slice().reverse().map(x=>'<span class="badge mono" title="запитів '+x.hits+'">'+esc(x.day.slice(5))+' · '+dur(x.sec)+'</span>').join('')+'</div>';
+  el.innerHTML=h;}
 function permsHTML(u){
   const D=PD||{groups:[],perms:[]};
   let h='<section class="card"><div class="card-h">🛡 Інфосайт: що показувати і що дозволено</div>';
@@ -532,7 +566,35 @@ async function kact(a){
   const d=await j('/api/me/keys/'+a,{method:'POST'});
   if(a==='test') msg('km',d.ok?'✅ '+(d.message||'Ключі робочі'):'⚠️ '+(d.friendly||d.error||d.ret_msg||'перевірка не вдалась'),!!d.ok);
   else{msg('km',d.ok?'✅ '+(d.message||'Видалено'):'⚠️ '+(d.error||'не вдалося'),!!d.ok);kload();trload();}}
-trload();kload();
+async function grpLoad(){
+  const el=document.getElementById('grps'),b=document.getElementById('grpb');if(!el||!b)return;
+  try{const d=await j('/api/me/group');
+    let t,btn='';
+    if(!d.tg_linked) t='<span class="c-warn">Спершу привʼяжіть Telegram (кнопка в профілі).</span>';
+    else if(!d.active) t='<span class="c-dim">'+esc(d.why||'доступ ще не активний')+'</span>';
+    else if(d.optin&&!d.joined){t='<span>Ви ще не в групі. Вступ — лише за вашим рішенням: натисніть кнопку, і бот надішле вам особисте запрошення в Telegram.</span>';
+      btn='<button class="btn btn-primary" onclick="grpJoin()">👥 Приєднатися до групи</button>';}
+    else{t='<span class="c-long">'+(d.joined?'✅ Ви вирішили вступити в групу':'✅ Доступ до групи надано')+'</span>'+
+      (d.joined_at?' <span class="c-dim">· <span data-local-date="'+Math.floor(Date.parse(d.joined_at+'Z')/1000)+'">'+esc(String(d.joined_at).slice(0,10))+'</span></span>':'');
+      btn='<button class="btn" onclick="grpJoin(true)">↻ Надіслати запрошення ще раз</button>';}
+    el.innerHTML=t;b.innerHTML=btn;
+  }catch(e){el.textContent='⚠️ не вдалося завантажити';}}
+async function grpJoin(again){
+  if(!confirm(again?'Надіслати вам у Telegram особисте запрошення в групу ще раз?':
+    'Приєднатися до Telegram-групи спільноти?\n\nБот надішле вам у Telegram особисте запрошення; заявку буде схвалено автоматично.'))return;
+  msg('grpm','⏳ …');
+  const d=await post('/api/me/group-join',{confirm:true});
+  msg('grpm',d.ok?'✅ '+(d.message||'Запрошення надіслано'):'⚠️ '+(d.error||'Помилка'),!!d.ok);
+  grpLoad();}
+async function delAcc(){
+  const p=document.getElementById('dpw'),w=document.getElementById('dok');if(!p||!w)return;
+  if(String(w.value||'').trim().toUpperCase()!=='ВИДАЛИТИ'){msg('dm','⚠️ Введіть слово ВИДАЛИТИ',false);return;}
+  if(!confirm('Видалити акаунт назавжди? Відновити його буде неможливо.'))return;
+  const d=await post('/api/me/delete',{password:p.value,confirm:w.value});
+  if(!d.ok){msg('dm','⚠️ '+(d.error||'Помилка'),false);return;}
+  try{localStorage.removeItem('vsv_info_token');}catch(e){}
+  msg('dm','✅ Акаунт видалено',true);setTimeout(()=>{location.href='/login';},1200);}
+trload();kload();grpLoad();
 """
 
 
@@ -586,7 +648,18 @@ def render_cabinet(c, info_url):
         '<input class="inp" id="np" type="password" placeholder="Новий пароль (мін. 8)" autocomplete="new-password">'
         '<input class="inp" id="np2" type="password" placeholder="Повторіть пароль" autocomplete="new-password">'
         '<button class="btn btn-primary" onclick="chpw()">Змінити пароль</button></div>'
-        '<div id="pwm" class="cab-msg"></div></section>')
+        '<div id="pwm" class="cab-msg"></div></section>'
+        + ('' if adm else
+           # 🗑 07.12: самостійне видалення акаунта
+           '<section class="card danger-card"><div class="card-h c-short">🗑 Видалити акаунт</div>'
+           '<p class="note" style="margin:0 0 10px">Буде стерто все, що стосується роботи акаунта: WATCHLIST і '
+           'налаштування, підписки, малюнки на графіку, ваші API-ключі й особистий Trade Manager, '
+           'статистику. Вас буде прибрано з Telegram-групи. Відновити акаунт неможливо.</p>'
+           '<div class="cab-stack"><input class="inp" id="dpw" type="password" autocomplete="current-password" '
+           'placeholder="Ваш пароль">'
+           '<input class="inp" id="dok" type="text" autocomplete="off" placeholder="Введіть слово ВИДАЛИТИ">'
+           '<button class="btn btn-danger" onclick="delAcc()">🗑 Видалити мій акаунт</button></div>'
+           '<div id="dm" class="cab-msg"></div></section>'))
     if adm:
         ntf = ('<section class="card"><div class="card-h">📢 Групові теми Telegram<span class="r">для всіх учасників</span></div>'
                '<div class="cab-row"><div class="t"><b>🧮 VSV-монітор — банер · ₿ сеанс</b>'
@@ -600,7 +673,11 @@ def render_cabinet(c, info_url):
         ntf = ('<section class="card"><div class="card-h">🔔 Сповіщення в Telegram</div>'
                '<p class="note" style="margin:0">Ринкові сигнали приходять у <b>Telegram-групу</b>, особисті '
                '(🔔 SBR, ⚠ Аномалії обсягу) — у приватний чат бота; підписки по монетах — у '
-               'WATCHLIST на головній сторінці. Доступ до групи — після схвалення адміністратором.</p></section>')
+               'WATCHLIST на головній сторінці.</p></section>'
+               # 👥 07.12: вступ у Telegram-групу — САМ користувач, кнопкою
+               '<section class="card" id="grp"><div class="card-h">👥 Telegram-група спільноти</div>'
+               '<div id="grps" class="note">⏳ …</div><div id="grpb" class="btns"></div>'
+               '<div id="grpm" class="cab-msg"></div></section>')
     trade = ''
     if c.get('trade'):
         trade = ('<section class="card" id="trade"><div class="card-h">'

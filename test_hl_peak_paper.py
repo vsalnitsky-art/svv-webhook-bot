@@ -140,7 +140,8 @@ def test_infosite_paper_like_bot():
         ppAlertCell({mmd: {alert: {level: 'pre', side: 'SHORT', tf: '4H', text: 'x'}}}),
         ppAlertCell({mmd: {alert: {level: 'none', text: 'немає'}}}),
         ppAlertCell({side: 'LONG', current_price: 102, sbr_trail: {armed_px: 100, stop_px: 101, tf: '1H'}})]));""")
-    assert '+1.50%' in out[0] and '+$3.10' in out[0] and 'ROI +15.2% ×10' in out[0] and '<br>' in out[0]
+    # 07.12: зверху нетто ROI, знизу нетто $ · «рух» ціни (кейс BZUSDT)
+    assert '<b>+15.20%</b>' in out[0] and '+$3.10' in out[0] and '<span>рух</span> +1.50% ×10' in out[0] and '<br>' in out[0]
     assert '4H▲' in out[1] and '1H▼' in out[1] and '#fbbf24' in out[1]   # 1H проти угоди — бурштин
     assert '▼ SHORT 4H' in out[2] and '—' not in out[2]
     assert 'без сигналу' in out[3]

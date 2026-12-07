@@ -351,7 +351,7 @@ def paper_size(settings, entry, sl_price=None, balance=None, available=None):
         return None
     dep = paper_base_of(s, balance)
     lev = max(1, int(float(s.get('paper_leverage', s.get('leverage', 10)) or 10)))
-    fee = max(0.0, float(s.get('paper_fee_pct', 0.055) or 0.0))
+    fee = fee_pct_sane(s.get('paper_fee_pct', FEE_PCT_BYBIT))
     mode = s.get('paper_sizing_mode', 'pct')
     if mode not in ('pct', 'fixed', 'risk'):
         mode = 'pct'
@@ -398,6 +398,26 @@ def paper_size(settings, entry, sl_price=None, balance=None, available=None):
     }
 
 
+# 💸 07.12: стеля комісії «% на сторону». Bybit perp: taker 0.055%, maker
+# 0.02% (VIP0 — найдорожчий тариф). Значення 0.6% (так стояло на установці)
+# у 11× більше за реальне: при плечі ×20 комісія входу+виходу з'їдала 24%
+# маржі, і угода +0.92% показувалась як ROI −5.8% (кейс BZUSDT).
+FEE_PCT_MAX = 0.2
+FEE_PCT_BYBIT = 0.055
+
+
+def fee_pct_sane(v, default=FEE_PCT_BYBIT):
+    """ЧИСТА: комісія % на сторону в межах [0, FEE_PCT_MAX]; більше — помилка
+    вводу (0.6 замість 0.06) → тариф Bybit."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    if f != f or f < 0:
+        return default
+    return default if f > FEE_PCT_MAX else f
+
+
 def paper_position_now(side, entry, current, sz, remaining=1.0,
                        realized_usd=0.0, realized_fees=0.0):
     """🧪 ЧИСТА: відкрита paper-позиція ЗАРАЗ — так, як її бачить біржа.
@@ -417,7 +437,7 @@ def paper_position_now(side, entry, current, sz, remaining=1.0,
         e, c = float(entry or 0), float(current or 0)
         q = abs(float(sz.get('qty') or 0))
         lev = max(1.0, float(sz.get('lev') or 1))
-        fee = max(0.0, float(sz.get('fee_pct') or 0)) / 100.0
+        fee = fee_pct_sane(sz.get('fee_pct') or 0) / 100.0
         rem = max(0.0, min(1.0, float(remaining if remaining is not None else 1.0)))
         r_usd, r_fee = float(realized_usd or 0), float(realized_fees or 0)
     except (TypeError, ValueError):
@@ -491,7 +511,7 @@ def real_pnl_net(side, entry, current, qty, leverage, fee_pct, gross_usd=None):
     try:
         e, c, q = float(entry or 0), float(current or 0), abs(float(qty or 0))
         lev = max(1.0, float(leverage or 1))
-        fee = max(0.0, float(fee_pct or 0)) / 100.0
+        fee = fee_pct_sane(fee_pct or 0) / 100.0
     except (TypeError, ValueError):
         return None
     if e <= 0 or c <= 0 or q <= 0 or side not in ('LONG', 'SHORT'):
@@ -648,7 +668,8 @@ DEFAULT_SETTINGS = {
     'paper_risk_enabled': True,      # use the risk model for paper (else unit qty)
     'paper_cash': 100.0,             # fixed cash base ($) risk is measured against
     'paper_risk_pct': 3.0,           # loss at SL as % of paper_cash (e.g. 3% = $3)
-    'paper_fee_pct': 0.6,          # commission % PER SIDE (Bybit taker ≈ 0.055%)
+    'paper_fee_pct': 0.055,        # commission % PER SIDE (Bybit taker 0.055%)
+    'fee_pct_migrated_v1': False,  # 07.12: збережене 0.6% (у 11× більше за Bybit) → 0.055%
     # 🧪 Віртуальний рахунок paper (вимога 08.11): тестовий депозит, сума на
     # угоду (МАРЖА) і власне плече paper. `fixed` — кожна угода = маржа ×
     # плече (працює й без SL); `risk` — старий ризик-сайзинг від депозиту
@@ -1305,6 +1326,7 @@ class TradeManager:
         cfg = DEFAULT_SETTINGS.copy()
         cfg['pilot_autofill_migrated_v1'] = True
         cfg['paper_pct_migrated_v1'] = True
+        cfg['fee_pct_migrated_v1'] = True
         return cfg
 
     def _load_settings(self) -> Dict:
@@ -1333,6 +1355,22 @@ class TradeManager:
                     if merged.get('paper_sizing_mode', 'fixed') == 'fixed':
                         merged['paper_sizing_mode'] = 'pct'
                     merged['paper_pct_migrated_v1'] = True
+                    try:
+                        self.db.set_setting(DB_KEY_TM_SETTINGS, merged)
+                    except Exception:
+                        pass
+                # 💸 07.12: комісія 0.6% / сторону (у 11× більша за Bybit)
+                # перетворювала прибуткову угоду на «збиток» у таблиці — разово
+                # ставимо тариф Bybit; далі валідація не пускає > FEE_PCT_MAX.
+                if not merged.get('fee_pct_migrated_v1'):
+                    try:
+                        _f = float(merged.get('paper_fee_pct', FEE_PCT_BYBIT))
+                    except (TypeError, ValueError):
+                        _f = FEE_PCT_MAX + 1
+                    if _f > FEE_PCT_MAX:
+                        print(f"[TM] 💸 paper_fee_pct {merged.get('paper_fee_pct')} → {FEE_PCT_BYBIT} (тариф Bybit)")
+                        merged['paper_fee_pct'] = FEE_PCT_BYBIT
+                    merged['fee_pct_migrated_v1'] = True
                     try:
                         self.db.set_setting(DB_KEY_TM_SETTINGS, merged)
                     except Exception:
@@ -1480,7 +1518,7 @@ class TradeManager:
             except (TypeError, ValueError):
                 self._settings['paper_risk_pct'] = 3.0
             try:
-                self._settings['paper_fee_pct'] = max(0.0, min(1.0, float(self._settings.get('paper_fee_pct', 0.055) or 0.0)))
+                self._settings['paper_fee_pct'] = max(0.0, min(FEE_PCT_MAX, float(self._settings.get('paper_fee_pct', 0.055) or 0.0)))
             except (TypeError, ValueError):
                 self._settings['paper_fee_pct'] = 0.055
             if self._settings.get('paper_sizing_mode') not in ('pct', 'fixed', 'risk'):
@@ -8661,7 +8699,7 @@ class TradeManager:
                     _dm = 1.0 if pos['side'] == 'LONG' else -1.0
                     pos['paper_part_usd'] = float(pos.get('paper_part_usd') or 0) + _q * (_x - _e) * _dm
                     pos['paper_part_fees'] = (float(pos.get('paper_part_fees') or 0)
-                                              + _q * _x * float(_psz.get('fee_pct') or 0) / 100.0)
+                                              + _q * _x * fee_pct_sane(_psz.get('fee_pct') or 0) / 100.0)
                 except (TypeError, ValueError, KeyError):
                     pass
             pos['remaining_qty'] = new_remaining
@@ -9225,7 +9263,7 @@ class TradeManager:
                         else round(float(nxt.get('margin') or 0) / max(1.0, led['available']) * 100, 2)),
             next_capped=bool(nxt.get('capped')), next_insufficient=bool(nxt.get('insufficient')),
             leverage=int(s.get('paper_leverage', 10) or 10),
-            fee_pct=float(s.get('paper_fee_pct', 0.055) or 0),
+            fee_pct=fee_pct_sane(s.get('paper_fee_pct', FEE_PCT_BYBIT)),
         )
 
     @staticmethod
@@ -9243,7 +9281,7 @@ class TradeManager:
         except (TypeError, ValueError, KeyError):
             return None
         dirmul = 1.0 if side == 'LONG' else -1.0
-        fee = float(sz.get('fee_pct', 0.0)) / 100.0
+        fee = fee_pct_sane(sz.get('fee_pct', 0.0)) / 100.0
         gross = qty * rem * (x - e) * dirmul + pu
         fees = qty * e * fee + qty * rem * x * fee + pf
         net = gross - fees
@@ -10833,8 +10871,8 @@ class TradeManager:
         q_open = q_old * r
         q_tot = q_old + qn
         e_new = (q_open * e + qn * px) / (q_open + qn) if (q_open + qn) > 0 else px
-        f_old = float(sz_old.get('fee_pct') or 0) / 100.0
-        f_new = float(sz_new.get('fee_pct', sz_old.get('fee_pct')) or 0) / 100.0
+        f_old = fee_pct_sane(sz_old.get('fee_pct') or 0) / 100.0
+        f_new = fee_pct_sane(sz_new.get('fee_pct', sz_old.get('fee_pct')) or 0) / 100.0
         # Формула _paper_pnl бере комісію входу як qty·entry·fee — після злиття
         # вона дала б інше число, ніж реально сплачене: різницю — у часткові.
         adj = (q_old * e * f_old + qn * px * f_new) - q_tot * e_new * f_old

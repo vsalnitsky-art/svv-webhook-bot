@@ -5336,7 +5336,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                             <label>Комісія / сторону, %:
                                 <span class="tm-help" title="Комісія за одну сторону угоди (Bybit taker ≈ 0.055%). Застосовується на вхід і на вихід при розрахунку чистого результату paper-угоди, а також у колонці PnL (нетто) відкритих РЕАЛЬНИХ угод.">?</span>
                             </label>
-                            <input type="number" id="tm-paper-fee" min="0" max="1" step="0.005" oninput="_tmpqSync()" onchange="saveTMSettings()">
+                            <input type="number" id="tm-paper-fee" min="0" max="0.2" step="0.005" title="Комісія % на СТОРОНУ від нотіоналу. Bybit perp: taker 0.055%, maker 0.02%. Більше 0.2% бот не приймає (помилка вводу)" oninput="_tmpqSync()" onchange="saveTMSettings()">
                             <span style="color:#888;font-size:0.75rem">%</span>
                         </div>
                     </div>
@@ -13413,7 +13413,7 @@ function realPnlCellHTML(p, usd, syncMark) {
     ].join('\n').replace(/"/g, '&quot;');
     return `<td class="${cls}" style="white-space:nowrap;font-family:monospace" title="${tip}">` +
         `<b>${sgn(n.roi_pct)}${Math.abs(n.roi_pct).toFixed(2)}%</b>${syncMark}` +
-        `<br>${pnlUsdChip(usd2(n.net_usd), n.net_usd)}<span style="font-size:0.68rem;opacity:0.8"> ×${n.lev}</span></td>`;
+        `<br>${pnlUsdChip(usd2(n.net_usd), n.net_usd)}<span style="font-size:0.68rem;opacity:0.8"> рух ${sgn(n.move_pct)}${Math.abs(n.move_pct).toFixed(2)}% ×${n.lev}</span></td>`;
 }
 
 // 🏦 PnL ЗАКРИТОЇ реальної угоди: ⇄ = факт біржі (Bybit closed-pnl, уже з
@@ -13898,19 +13898,27 @@ function _tmPaperModeSync() {
 function paperPnlCellHTML(p) {
     const pc = Number(p.pnl_pct || 0);
     const n = p.pnl_net;
-    const val = n ? Number(n.net_usd || 0) : pc;
-    const cl = val >= 0 ? 'tm-pnl-pos' : 'tm-pnl-neg';
     const pct = `${pc >= 0 ? '+' : ''}${pc.toFixed(2)}%`;
-    if (!n) return `<td class="${cl}" style="white-space:nowrap">${pct}</td>`;
+    if (!n) return `<td class="${pc >= 0 ? 'tm-pnl-pos' : 'tm-pnl-neg'}" style="white-space:nowrap">${pct}</td>`;
+    // 07.12 (кейс BZUSDT): зверху — НЕТТО ROI на маржу (як у реальній таблиці
+    // і на біржі), знизу — нетто $ і РУХ ЦІНИ з підписом. Раніше зверху стояв
+    // рух ціни (+0.92%), а поруч нетто (−$1.74) — два знаки в одній комірці.
     const z = p.paper_size || {};
-    const usd = _tmAmt(`${n.net_usd >= 0 ? '+' : '−'}$${Math.abs(n.net_usd).toFixed(2)}`);
-    const roi = n.roi_pct != null ? `ROI ${n.roi_pct >= 0 ? '+' : ''}${Number(n.roi_pct).toFixed(1)}%` : '';
-    const tip = `Рух ціни ${pct} · віртуально: маржа $${Number(z.margin || 0).toFixed(2)} × ${z.lev}x = позиція $${Number(z.notional || 0).toFixed(2)} · ` +
-        `брутто ${n.gross_usd >= 0 ? '+' : '−'}$${Math.abs(n.gross_usd).toFixed(2)} · комісії −$${Number(n.fees_usd || 0).toFixed(2)} (вхід + вихід) → нетто ${n.net_usd >= 0 ? '+' : '−'}$${Math.abs(n.net_usd).toFixed(2)}` +
-        (z.late ? ' · розмір за поточними налаштуваннями (угода старша за них)' : '');
-    // Два рядки (як у реальній таблиці): зверху рух %, знизу нетто $ · ROI ×плече.
-    return `<td class="${cl}" style="white-space:nowrap;font-family:monospace" title="${tip.replace(/"/g, '&quot;')}"><b>${pct}</b>` +
-        `<br>${pnlUsdChip(usd, n.net_usd)}<span style="font-size:0.68rem;opacity:0.8">${roi ? ` ${roi} ×${z.lev}` : ''}</span></td>`;
+    const sg = v => (v >= 0 ? '+' : '−');
+    const net = Number(n.net_usd || 0);
+    const cl = net >= 0 ? 'tm-pnl-pos' : 'tm-pnl-neg';
+    const usd = _tmAmt(`${sg(net)}$${Math.abs(net).toFixed(2)}`);
+    const roi = n.roi_pct != null ? `${sg(n.roi_pct)}${Math.abs(Number(n.roi_pct)).toFixed(2)}%` : pct;
+    const tip = [
+        `💰 PnL з плечем ×${n.lev || z.lev} і комісіями (${n.fee_pct}% / сторону)`,
+        `Рух ціни (без плеча): ${pct}`,
+        `Позиція: маржа $${Number(z.margin || 0).toFixed(2)} × ${z.lev}x = $${Number(z.notional || 0).toFixed(2)}`,
+        `Брутто: ${sg(n.gross_usd)}$${Math.abs(n.gross_usd).toFixed(2)}`,
+        `Комісії: −$${Number(n.fees_usd || 0).toFixed(2)} (вхід + вихід)`,
+        `Нетто, якщо закрити зараз: ${sg(net)}$${Math.abs(net).toFixed(2)} → ROI ${roi}`,
+    ].join('\n') + (z.late ? '\nрозмір за поточними налаштуваннями (угода старша за них)' : '');
+    return `<td class="${cl}" style="white-space:nowrap;font-family:monospace" title="${tip.replace(/"/g, '&quot;')}"><b>${roi}</b>` +
+        `<br>${pnlUsdChip(usd, net)}<span style="font-size:0.68rem;opacity:0.8"> рух ${pct} ×${z.lev}</span></td>`;
 }
 
 // 🏦 Факт Bybit для панелі РЕАЛЬНОЇ книги (вимога 29.11): /api/tm/exchange-stats

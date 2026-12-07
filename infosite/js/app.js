@@ -105,6 +105,36 @@
     }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
   }
 
+  // 📊 07.12: які можливості графіка вмикає користувач (індикатори, інструменти
+  // малювання, шари, повний екран) — лише для статистики адміністратора бота.
+  // Пачкою раз на 30 с; без входу нічого не шлемо.
+  var _usageQ = [];
+  function usageNote(name) {
+    if (!name || !getTok() && CROSS) return;
+    if (_usageQ.indexOf(name) < 0 && _usageQ.length < 30) _usageQ.push(name);
+  }
+  function usageFlush() {
+    if (!_usageQ.length) return;
+    var f = _usageQ.splice(0, _usageQ.length);
+    try {
+      fetch(BASE + "/api/me/usage", { method: "POST", credentials: CREDS, keepalive: true,
+        headers: _headers({ "Content-Type": "application/json" }),
+        body: JSON.stringify({ f: f }) }).catch(function () {});
+    } catch (e) {}
+  }
+  setInterval(usageFlush, 30000);
+  try {
+    document.addEventListener("visibilitychange", function () { if (document.hidden) usageFlush(); });
+    document.addEventListener("click", function (ev) {
+      var el = ev.target && ev.target.closest ? ev.target.closest("[data-indicator],[data-draw],[data-layer],#iw-fs,#iw-liq-btn,[data-tgl]") : null;
+      if (!el) return;
+      var a = el.getAttribute("data-indicator"), d = el.getAttribute("data-draw"),
+          l = el.getAttribute("data-layer"), t = el.getAttribute("data-tgl");
+      usageNote(a ? "ind:" + a : d ? "draw:" + d : l ? "layer:" + l : t ? "toggle:" + t :
+                el.id === "iw-fs" ? "fullscreen" : "liq");
+    }, true);
+  } catch (e) {}
+
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
@@ -3173,17 +3203,18 @@
     return '<span class="pp-exh' + (prog < 0 ? " neg" : "") + '" title="' + esc(tip) + '"><i><b style="width:' + pct + "%;background-size:" + (pct > 0 ? 10000 / pct : 100) + '% 100%"></b></i>' + lab + (p.exh_trail && p.exh_trail.stop_px != null ? ' <b class="pp-exh-st" title="🎯 Climax-трейл: стоп підтягнуто за кульмінацією">🎯 ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "") + "</span>";
   }
   function ppLvl(v, done) { return !v ? '<span class="muted">—</span>' : fmtPrice(v).replace("$", "") + (done ? ' <span class="pp-up">✓</span>' : ""); }
-  function ppPnlCols(pc, usd) { return '<span class="pp-pnl"><span class="pp-pnl-p">' + ppPct(pc) + "</span>" + (usd != null ? '<span class="pp-pnl-s">·</span><span class="pp-pnl-u"><b class="pp-usd ' + (Number(usd) >= 0 ? "up" : "dn") + '">' + ppUsd(usd) + "</b></span>" : "") + "</span>"; }
+  function ppPnlCols(pc, usd) { return '<span class="pp-pnl"><span class="pp-pnl-p" title="Рух ціни від входу (без плеча й комісій); поруч — нетто $ з комісіями">' + ppPct(pc) + "</span>" + (usd != null ? '<span class="pp-pnl-s">·</span><span class="pp-pnl-u"><b class="pp-usd ' + (Number(usd) >= 0 ? "up" : "dn") + '">' + ppUsd(usd) + "</b></span>" : "") + "</span>"; }
   // 15.11 — поля paper-таблиці ЯК У БОТІ: PnL у два рядки (рух % · нетто $ ·
   // ROI ×плече), OB 4H/1H у полі «Бік», 🚨 завжди з реальним станом SBR.
   function ppPnlCell(p) {
     var pc = Number(p.pnl_pct || 0), n = p.pnl_net, z = p.paper_size || {};
     if (!n) return '<td class="r ' + ppCls(pc) + '">' + ppPct(pc) + "</td>";
-    var roi = n.roi_pct != null ? "ROI " + (n.roi_pct >= 0 ? "+" : "−") + Math.abs(Number(n.roi_pct)).toFixed(1) + "%" : "";
-    var tip = "Рух ціни " + (pc >= 0 ? "+" : "−") + Math.abs(pc).toFixed(2) + "% · маржа $" + Number(z.margin || 0).toFixed(2) + " × " + (z.lev || "?") + "x · комісії −$" + Number(n.fees_usd || 0).toFixed(2) + " (taker: вхід + вихід)";
-    return '<td class="r pp-pnl2 ' + ppCls(n.net_usd) + '" title="' + esc(tip) + '"><b>' + ppPct(pc) + "</b><br>" +
-      '<b class="pp-usd ' + (Number(n.net_usd) >= 0 ? "up" : "dn") + '">' + ppUsd(n.net_usd) + "</b>" +
-      (roi ? ' <span class="pp-roi">' + roi + (z.lev ? " ×" + z.lev : "") + "</span>" : "") + "</td>";
+    var net = Number(n.net_usd || 0), mv = (pc >= 0 ? "+" : "−") + Math.abs(pc).toFixed(2) + "%";
+    var roi = n.roi_pct != null ? (n.roi_pct >= 0 ? "+" : "−") + Math.abs(Number(n.roi_pct)).toFixed(2) + "%" : ppPct(pc);
+    var tip = "PnL з плечем ×" + (z.lev || n.lev || "?") + " і комісіями (" + n.fee_pct + "% / сторону)\nРух ціни (без плеча): " + mv + "\nМаржа $" + Number(z.margin || 0).toFixed(2) + " × " + (z.lev || "?") + "x\nБрутто: " + ppUsd(n.gross_usd) + "\nКомісії: −$" + Number(n.fees_usd || 0).toFixed(2) + " (вхід + вихід)\nНетто, якщо закрити зараз: " + ppUsd(net) + " → ROI " + roi;
+    return '<td class="r pp-pnl2 ' + ppCls(net) + '" title="' + esc(tip) + '"><b>' + roi + "</b><br>" +
+      '<b class="pp-usd ' + (net >= 0 ? "up" : "dn") + '">' + ppUsd(net) + "</b>" +
+      ' <span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span></td>";
   }
   function ppObMark(p, tf) {
     var o = p["ob" + tf], L = tf.toUpperCase();

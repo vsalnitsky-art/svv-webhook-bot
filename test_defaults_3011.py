@@ -41,7 +41,7 @@ def test_scanner_defaults():
 
 def test_trade_manager_defaults():
     _has(_block('detection/trade_manager.py', 'DEFAULT_SETTINGS = {'), [
-        ('paper_fee_pct', '0.6'), ('paper_leverage', '20'), ('use_sl', 'False'), ('use_tp', 'False'),
+        ('paper_fee_pct', '0.055'), ('paper_leverage', '20'), ('use_sl', 'False'), ('use_tp', 'False'),
         ('use_reverse_smc', 'False'), ('use_reverse_signal', 'True'), ('use_ctr_reversal_exit', 'False'),
         ('use_htf_flip', 'False'), ('use_trailing', 'False'), ('use_be', 'False'),
         ('use_forecast_1h_close', 'False'), ('opposite_ob_exit_timeframe', "'5m'"),

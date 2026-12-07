@@ -399,11 +399,19 @@ def notify_user_approved(uid, silent=False):
             return delivered
         # 🎉 Auto-onboard the approved user into the community group (personal
         # one-time invite link — Bot API can't add a member directly).
-        _st = (_load_prefs(u) or {}).get('grp_state')
+        _pf = _load_prefs(u) or {}
+        _st = _pf.get('grp_state')
         try:
-            from web.tg_bot import invite_user_to_group
-            # сам знімає бан у КОЖНОМУ чаті бота
-            invite_user_to_group(u.telegram_chat_id, back=(_st == 'banned'))
+            if group_invite_allowed(_pf):
+                from web.tg_bot import invite_user_to_group
+                # сам знімає бан у КОЖНОМУ чаті бота
+                invite_user_to_group(u.telegram_chat_id, back=(_st == 'banned'))
+            else:
+                # 👥 07.12: новий користувач вступає сам (кнопка в кабінеті) —
+                # лише знімаємо бан, якщо був, без запрошення
+                from web.tg_bot import group_unban
+                if _st == 'banned':
+                    group_unban(u.telegram_chat_id)
             set_user_pref(uid, 'grp_banned', None)
         except Exception as _e:
             print(f"[AUTH][TG] group invite error: {_e}")
@@ -435,7 +443,10 @@ def create_user(email, password, is_admin=False, email_confirmed=False,
                  is_admin=bool(is_admin),
                  email_confirmed=bool(email_confirmed),
                  approved=bool(approved),
-                 disabled=False, prefs='{}',
+                 disabled=False,
+                 # 👥 07.12: НОВИЙ користувач сам вирішує, чи вступати в
+                 # Telegram-групу (кнопка в кабінеті); старих це не стосується.
+                 prefs=('{}' if is_admin else json.dumps({'grp_optin': True})),
                  bot_access=bool(bot_access or is_admin),
                  access_until=au,
                  telegram_chat_id=(str(telegram_chat_id) if telegram_chat_id else None),
@@ -552,6 +563,12 @@ def list_users():
                 'grp_state': _pf.get('grp_state') or ('banned' if _pf.get('grp_banned') else None),
                 'tg_banned_at': _pf.get('tg_banned_at'),
                 'blocked': is_blocked(u),
+                # 🗑 07.12: самостійно видалений (запис лишився з позначкою)
+                'deleted': bool(_pf.get('deleted')),
+                'deleted_at': _pf.get('deleted_at'), 'deleted_by': _pf.get('deleted_by'),
+                'deleted_email': _pf.get('deleted_email'),
+                # 👥 07.12: новий — вступає в групу сам
+                'grp_optin': bool(_pf.get('grp_optin')), 'grp_joined': bool(_pf.get('grp_joined')),
             })
         return out
     finally:
@@ -805,6 +822,144 @@ def set_user_pref(uid, key, value):
 # привʼязує chat_id саме до цього акаунта.
 TG_LINK_TTL_SEC = 30 * 60
 TG_LINK_PREFIX = 'lk_'
+
+
+# ── 👥 Вступ у Telegram-групу — САМ користувач (вимога 07.12) ─────────────
+# «Для старих користувачів залиш як є, а для нових при реєстрації не потрібно
+# відразу додавати до групи — кнопка в кабінеті, лише при натисканні і
+# підтвердженні». Новий акаунт несе `grp_optin` (create_user); запрошення,
+# автосхвалення заявки й повернення після розбану для нього — лише коли він
+# натиснув «Приєднатися» (`grp_joined`). Старі акаунти позначки не мають.
+def group_invite_allowed(prefs):
+    """ЧИСТА: чи можна запрошувати / пускати в групу без кнопки."""
+    p = prefs if isinstance(prefs, dict) else {}
+    return (not p.get('grp_optin')) or bool(p.get('grp_joined'))
+
+
+def group_invite_allowed_uid(uid):
+    u = get_user_by_id(uid) if uid is not None else None
+    return bool(u is not None and group_invite_allowed(_load_prefs(u)))
+
+
+def group_invite_allowed_chat(chat_id):
+    s = get_session()
+    try:
+        u = s.query(User).filter_by(telegram_chat_id=str(chat_id)).first()
+        if u is None:
+            return True                  # чат не акаунта — рішення не за цим правилом
+        try:
+            p = json.loads(u.prefs or '{}')
+        except Exception:
+            p = {}
+        return group_invite_allowed(p)
+    except Exception:
+        return True
+    finally:
+        s.close()
+
+
+def group_join_state(u):
+    """Що показати в кабінеті: {optin, joined, tg_linked, active, can, why}."""
+    p = _load_prefs(u)
+    linked = bool(getattr(u, 'telegram_chat_id', None))
+    active = _is_active(u)
+    why = ''
+    if u.is_admin:
+        why = 'адміністратор'
+    elif not linked:
+        why = 'спершу привʼяжіть Telegram'
+    elif not active:
+        why = 'доступ ще не активний (очікує схвалення / строк минув)'
+    return {'optin': bool(p.get('grp_optin')), 'joined': bool(p.get('grp_joined')),
+            'joined_at': p.get('grp_joined_at'), 'tg_linked': linked, 'active': active,
+            'can': not why, 'why': why}
+
+
+def group_join(uid):
+    """Користувач натиснув і підтвердив «Приєднатися до групи» → позначка +
+    особисте запрошення (Bot API не додає учасника сам)."""
+    u = get_user_by_id(uid)
+    if u is None:
+        return False, 'акаунт не знайдено'
+    st = group_join_state(u)
+    if not st['can']:
+        return False, st['why']
+    set_user_pref(uid, 'grp_joined', True)
+    set_user_pref(uid, 'grp_joined_at', datetime.utcnow().isoformat())
+    try:
+        from web.tg_bot import invite_user_to_group
+        sent = invite_user_to_group(str(u.telegram_chat_id))
+    except Exception as e:
+        print(f"[AUTH][TG] group join invite error: {e}")
+        sent = False
+    if not sent:
+        return False, ('запрошення не надіслано — бот не зміг створити посилання '
+                       '(спробуйте пізніше або напишіть адміністратору)')
+    return True, 'запрошення надіслано вам у Telegram'
+
+
+# ── 🗑 Самостійне видалення акаунта (вимога 07.12) ──────────────────────────
+# «Самостійне видалення свого акаунта. Повністю не видаляй (сам запис
+# користувача залиш) з поміткою, що він видалений, і видали все, що стосувалось
+# роботи його акаунта.»
+def mask_email(e):
+    """ЧИСТА: «trader@example.com» → «tr***@example.com» (щоб адмін упізнав запис,
+    а сама адреса не зберігалась)."""
+    e = str(e or '')
+    if '@' not in e:
+        return (e[:2] + '***') if e else ''
+    a, d = e.split('@', 1)
+    return (a[:2] + '***@' + d)[:120]
+
+
+def purge_user_data(uid):
+    """Усе, що стосувалось роботи акаунта (поза самим записом користувача):
+    ключі біржі, особистий Trade Manager, малюнки, статистика роботи."""
+    for mod, fn in (('web.user_keys', 'purge'), ('detection.user_tm', 'drop'),
+                    ('web.user_drawings', 'purge'), ('web.user_stats', 'purge')):
+        try:
+            import importlib
+            getattr(importlib.import_module(mod), fn)(uid)
+        except Exception:
+            pass
+
+
+def soft_delete_user(uid, by='self'):
+    """🗑 Запис користувача лишається з позначкою «видалено», решта стирається.
+    → (ok, причина)."""
+    u = get_user_by_id(uid)
+    if u is None:
+        return False, 'акаунт не знайдено'
+    if u.is_admin:
+        return False, 'адміністратор не може видалити себе — зверніться до іншого адміністратора'
+    chat = getattr(u, 'telegram_chat_id', None)
+    if chat:
+        try:                        # бан у групі + слід у головному боті
+            from web.tg_bot import forget_bot_user
+            forget_bot_user(chat)
+        except Exception:
+            pass
+    purge_user_data(uid)
+    now = datetime.utcnow()
+    fields = dict(email=f'deleted-{int(uid)}@deleted.invalid',
+                  password_hash=generate_password_hash(secrets.token_hex(24)),
+                  disabled=True, approved=False, bot_access=False, access_until=None,
+                  telegram_chat_id=None, telegram_username=None, session_token=secrets.token_hex(16),
+                  last_ip=None, login_log='[]',
+                  prefs=json.dumps({'deleted': True, 'deleted_at': now.isoformat(),
+                                    'deleted_by': by, 'deleted_email': mask_email(u.email),
+                                    'info_logout_at': time.time()}))
+    if hasattr(u, 'telegram_name'):
+        fields['telegram_name'] = None
+    _update_user(uid, **fields)
+    return True, ''
+
+
+def is_deleted(u):
+    try:
+        return bool(json.loads(getattr(u, 'prefs', None) or '{}').get('deleted'))
+    except Exception:
+        return False
 
 
 def tg_link_code_ok(code):
@@ -1465,6 +1620,22 @@ def install_auth_gate(app):
                 return abort(403)
         return None
 
+    @app.after_request
+    def _usage_track(resp):
+        # 📊 Статистика роботи користувача (07.12) — лише для адміністратора бота.
+        try:
+            if getattr(g, '_cur_user_set', False) and g._cur_user is not None:
+                body = None
+                if request.method == 'POST' and request.is_json:
+                    body = request.get_json(silent=True)
+                from web import user_stats
+                user_stats.track_request(g._cur_user.id, request.path, request.method,
+                                         request.args, body, getattr(g, '_via_token', False),
+                                         _client_ip(), resp.status_code)
+        except Exception:
+            pass
+        return resp
+
     @app.context_processor
     def _inject_auth_user():
         # Expose the current user + pending-users count (admin badge) to templates.
@@ -2071,6 +2242,77 @@ def register_auth_routes(app):
                        until=until, bot=bun)
         return jsonify(out)
 
+    @app.route('/api/me/usage', methods=['POST'])
+    def api_me_usage():
+        """📊 Клієнтські можливості графіка (індикатори, інструменти малювання) —
+        для статистики адміністратора. Користувач нічого з цього не бачить."""
+        u = current_user()
+        d = request.get_json(silent=True) or {}
+        try:
+            from web import user_stats
+            user_stats.record(u.id, user_stats.ui_events(d.get('f') or []), 'info',
+                              _client_ip(), count_hit=False)
+        except Exception:
+            pass
+        return jsonify({'ok': True})
+
+    @app.route('/api/me/group', methods=['GET'])
+    def api_me_group():
+        return jsonify(dict(group_join_state(current_user()), ok=True))
+
+    @app.route('/api/me/group-join', methods=['POST'])
+    def api_me_group_join():
+        """👥 «Приєднатися до групи» — лише за явним підтвердженням."""
+        u = current_user()
+        d = request.get_json(silent=True) or {}
+        if not d.get('confirm'):
+            return jsonify({'ok': False, 'error': 'потрібне підтвердження'})
+        ok, msg = group_join(u.id)
+        if ok:
+            try:
+                from web.tg_bot import notify_category
+                notify_category('register', f"👥 <b>{u.email}</b> — сам вирішив вступити в Telegram-групу "
+                                            f"(запрошення надіслано).")
+            except Exception:
+                pass
+        return jsonify({'ok': ok, 'message' if ok else 'error': msg})
+
+    @app.route('/api/me/delete', methods=['POST'])
+    def api_me_delete():
+        """🗑 Самостійне видалення акаунта: пароль + слово «ВИДАЛИТИ»."""
+        u = current_user()
+        d = request.get_json(silent=True) or {}
+        if str(d.get('confirm') or '').strip().upper() != 'ВИДАЛИТИ':
+            return jsonify({'ok': False, 'error': 'введіть слово ВИДАЛИТИ для підтвердження'})
+        if not check_password_hash(u.password_hash or '', str(d.get('password') or '')):
+            return jsonify({'ok': False, 'error': 'невірний пароль'})
+        lbl = u.email
+        ok, why = soft_delete_user(u.id, by='self')
+        if not ok:
+            return jsonify({'ok': False, 'error': why})
+        try:
+            from web.tg_bot import notify_category
+            notify_category('register', f"🗑 <b>{lbl}</b> — користувач САМ видалив акаунт "
+                                        f"(запис лишився з позначкою, дані стерто).")
+        except Exception:
+            pass
+        logout_user()
+        return jsonify({'ok': True})
+
+    @app.route('/api/admin/users/<int:uid>/stats')
+    def api_admin_user_stats(uid):
+        """📊 Статистика роботи користувача — ЛИШЕ адміністратор (гейт /api/admin)."""
+        me = current_user()
+        if not me or not me.is_admin:
+            return jsonify({'ok': False, 'error': 'forbidden'}), 403
+        target = get_user_by_id(uid)
+        if not target:
+            return jsonify({'ok': False, 'error': 'not found'})
+        wl = ((_load_prefs(target).get('info') or {}).get('wl') or [])
+        from web import user_stats
+        return jsonify({'ok': True, 'stats': user_stats.get(uid, wl), 'deleted': is_deleted(target),
+                        'features': user_stats.FEATURES})
+
     # ---- admin ----
     @app.route('/admin/users')
     def admin_users_page():
@@ -2328,6 +2570,11 @@ def _delete_user(uid):
     try:
         from web import user_drawings
         user_drawings.purge(uid)
+    except Exception:
+        pass
+    try:                                   # 📊 07.12: статистика роботи — теж
+        from web import user_stats
+        user_stats.purge(uid)
     except Exception:
         pass
     s = get_session()

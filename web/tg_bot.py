@@ -629,7 +629,8 @@ def _link_begin(cid, arg, username=None, name=None):
     status = telegram_tr(lang, 'link_active' if info.get('active') else 'status_pending')
     tg_send(cid, telegram_tr(lang, 'link_ok', login=msg, status=status))
     # Активний (не адмін) → персональне запрошення в групу, як після схвалення.
-    if info.get('active') and not info.get('is_admin'):
+    # 👥 07.12: НОВИЙ користувач вступає сам (кнопка в кабінеті) — без запрошення.
+    if info.get('active') and not info.get('is_admin') and _grp_allowed(cid):
         try:
             invite_user_to_group(str(cid))
         except Exception as e:
@@ -828,7 +829,8 @@ def group_access_sync(uid=None):
         elif act == 'restore':
             if state == 'banned':
                 group_unban(chat)
-                invite_user_to_group(chat, back=True)
+                if _grp_allowed(chat):        # 👥 07.12: новий, що не вступав, — без запрошення
+                    invite_user_to_group(chat, back=True)
             else:                          # обмежений версією 09.11 → права назад
                 group_unrestrict(chat)
             set_user_pref(_uid, 'grp_state', None)
@@ -901,6 +903,15 @@ def forget_bot_user(chat_id):
         forget_bot_contact(cid)
     except Exception:
         pass
+
+
+def _grp_allowed(chat_id):
+    """👥 07.12: чи можна пускати / запрошувати в групу без кнопки в кабінеті."""
+    try:
+        from web.auth import group_invite_allowed_chat
+        return bool(group_invite_allowed_chat(chat_id))
+    except Exception:
+        return True
 
 
 def invite_user_to_group(chat_id, back=False):
@@ -1123,7 +1134,8 @@ def _handle_join_request(jr):
     try:
         from web.auth import get_user_by_chat
         info = get_user_by_chat(uid_chat) or {}
-        active = bool(info.get('active'))
+        # 👥 07.12: новий користувач — лише після кнопки «Приєднатися» в кабінеті
+        active = bool(info.get('active')) and _grp_allowed(uid_chat)
     except Exception:
         active = False
     if active:
