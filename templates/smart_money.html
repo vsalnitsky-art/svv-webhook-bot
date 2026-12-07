@@ -20815,7 +20815,9 @@ async function loadTMState(isPoll) {
         const shadowClosedTbody = document.getElementById('tm-shadow-closed-tbody');
         // Усі записи + захист від зайвої перебудови (як у реальних закритих).
         const _scSig = shadowClosed.length
-            ? (shadowClosed.length + '|' + shadowClosed[0].closed_at + '|' + shadowClosed[shadowClosed.length - 1].closed_at)
+            ? (shadowClosed.length + '|' + shadowClosed[0].closed_at + '|' + shadowClosed[shadowClosed.length - 1].closed_at
+               + '|' + (typeof _tmAmtShown !== 'undefined' && _tmAmtShown ? 1 : 0)
+               + '|' + shadowClosed.map(c => (c.paper_result || {}).net_usd).join(','))
             : '0';
         if (window._tmArchiveMode && window._tmArchiveMode.shadow) {
             // Таблиця показує повний архів із БД — жива стрічка її не чіпає.
@@ -20838,7 +20840,7 @@ async function loadTMState(isPoll) {
                     <td class="${sideClass}">${c.side}</td>
                     <td>${fmtPriceJS(c.entry_price)}</td>
                     <td>${fmtPriceJS(c.exit_price)}</td>
-                    <td class="${pnlClass} tm-pnl-cell">${pnlSign}${c.pnl_pct.toFixed(2)}%</td>
+                    ${paperClosedPnlHTML(c)}
                     ${peakCellHTML(c)}
                     ${reasonCellHTML(c)}
                     <td><button class="tm-delete-btn" title="Delete permanently" onclick="deleteTMShadowClosed('${c.symbol}', ${JSON.stringify(c.closed_at)}, ${c.exit_price})">✕</button></td>
@@ -20848,6 +20850,31 @@ async function loadTMState(isPoll) {
     } catch (err) {
         console.error('TM state load error', err);
     }
+}
+
+// 🧪 07.12: PnL закритої paper-угоди — НЕТТО (те саме число, що рахує панель
+// «P&L · закриті paper-угоди» і W/L), рух ціни — підписом. Раніше колонка
+// показувала лише рух ціни: «+0.41%» зеленим, а в картках угода була збитком.
+function paperClosedPnlHTML(c) {
+    const pr = c.paper_result || {};
+    const mv = Number(c.pnl_pct || 0);
+    const mvTxt = (mv >= 0 ? '+' : '') + mv.toFixed(2) + '%';
+    const net = (pr.net_usd !== undefined && pr.net_usd !== null) ? Number(pr.net_usd) : null;
+    if (net === null || !isFinite(net)) {
+        return `<td class="${mv >= 0 ? 'tm-pnl-pos' : 'tm-pnl-neg'} tm-pnl-cell" title="рух ціни (без плеча й комісій)">${mvTxt}</td>`;
+    }
+    const cls = net > 0 ? 'tm-pnl-pos' : (net < 0 ? 'tm-pnl-neg' : '');
+    const roi = (pr.roi_margin_pct !== undefined && pr.roi_margin_pct !== null) ? Number(pr.roi_margin_pct) : null;
+    const roiTxt = roi !== null && isFinite(roi) ? ((roi >= 0 ? '+' : '') + roi.toFixed(2) + '%') : '';
+    const usdTxt = (net >= 0 ? '+$' : '−$') + Math.abs(net).toFixed(2);
+    const usd = (typeof _tmAmt === 'function') ? _tmAmt(usdTxt) : usdTxt;
+    const tip = (typeof _tmAmtShown !== 'undefined' && !_tmAmtShown)
+        ? `рух ціни ${mvTxt}` + (roi !== null ? ` · нетто ROI ${roiTxt}` : '')
+        : `рух ціни ${mvTxt} · брутто $${Number(pr.gross_usd || 0).toFixed(2)} · комісії $${Number(pr.fees_usd || 0).toFixed(2)} · нетто ${usdTxt}`
+        + (roi !== null ? ` · ROI ${roiTxt}` : '')
+        + (pr.fee_fixed_from ? ` · комісію перераховано з ${pr.fee_fixed_from}% на тариф Bybit` : '');
+    return `<td class="${cls} tm-pnl-cell" title="${tip}">${roiTxt || usd} · ${usd}`
+        + ` <span style="color:#8b93a1;font-size:10px">рух ${mvTxt}</span></td>`;
 }
 
 // ┌────────────────────────────────────────────────────────────────┐

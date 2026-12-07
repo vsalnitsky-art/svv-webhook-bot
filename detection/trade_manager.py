@@ -418,6 +418,44 @@ def fee_pct_sane(v, default=FEE_PCT_BYBIT):
     return default if f > FEE_PCT_MAX else f
 
 
+def paper_closed_fee_fix(c) -> bool:
+    """🧪 ЧИСТА (07.12): закрита paper-угода, порахована з помилковою комісією
+    (`paper_sizing.fee_pct` > FEE_PCT_MAX, напр. 0.6% замість 0.055%) →
+    перерахувати `paper_result` за тарифом Bybit. Комісії лінійні за ставкою
+    (вхід, часткові й фінальний вихід — однією ставкою), тож
+    нові = старі × (Bybit / стара); брутто не змінюється. True — запис змінено."""
+    if not isinstance(c, dict):
+        return False
+    sz = c.get('paper_sizing') or {}
+    pr = c.get('paper_result') or {}
+    try:
+        old = float(sz.get('fee_pct'))
+        fees = float(pr.get('fees_usd'))
+        gross = float(pr.get('gross_usd'))
+    except (TypeError, ValueError):
+        return False
+    if not (old > FEE_PCT_MAX) or fees <= 0:
+        return False
+    new = fee_pct_sane(old)
+    nf = fees * new / old
+    net = gross - nf
+    pr = dict(pr)
+    pr.update(fees_usd=round(nf, 4), net_usd=round(net, 4), fee_fixed_from=old)
+    cash = float(sz.get('cash') or 0) or None
+    margin = float(sz.get('margin') or 0) or None
+    pr['net_pct_cash'] = round(net / cash * 100, 3) if cash else None
+    pr['roi_margin_pct'] = round(net / margin * 100, 3) if margin else None
+    c['paper_result'] = pr
+    sz = dict(sz)
+    sz['fee_pct'] = new
+    try:
+        sz['fee_open_usd'] = round(float(sz.get('notional') or 0) * new / 100.0, 4)
+    except (TypeError, ValueError):
+        pass
+    c['paper_sizing'] = sz
+    return True
+
+
 def paper_position_now(side, entry, current, sz, remaining=1.0,
                        realized_usd=0.0, realized_fees=0.0):
     """🧪 ЧИСТА: відкрита paper-позиція ЗАРАЗ — так, як її бачить біржа.
@@ -1470,6 +1508,11 @@ class TradeManager:
             stored = self.db.get_setting(DB_KEY_TM_SHADOW_CLOSED, [])
             if isinstance(stored, list):
                 self._shadow_closed = stored[-CLOSED_TRADES_LIMIT:]
+                # 💸 07.12: історія з помилковою комісією 0.6% → тариф Bybit.
+                _fx = sum(1 for c in self._shadow_closed if paper_closed_fee_fix(c))
+                if _fx:
+                    print(f"[TM] paper closed: комісію перераховано в {_fx} угодах")
+                    self.db.set_setting(DB_KEY_TM_SHADOW_CLOSED, self._shadow_closed)
         except:
             pass
     
