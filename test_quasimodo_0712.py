@@ -151,9 +151,14 @@ def test_old_signal_after_restart_is_silent():
 def test_wiring():
     src = open(os.path.join(ROOT, 'detection', 'quasimodo.py'), encoding='utf-8').read()
     fn = next(n for n in ast.walk(ast.parse(src)) if isinstance(n, ast.FunctionDef) and n.name == '_trade_default')
+    if isinstance(fn.body[0], ast.Expr) and isinstance(getattr(fn.body[0], 'value', None), ast.Constant):
+        fn.body = fn.body[1:]                     # докстрінг пояснює, ЧОГО тут немає
     body = ast.unparse(fn)
-    assert body.index('_signal_allowed') < body.index('on_signal')       # лише через спільні ворота
-    assert "opened_by='qm'" in body
+    # 🔱 самостійний сетап (07.12): жодних спільних воріт / банерів / Пружин
+    for bad in ('_signal_allowed', 'on_signal', 'spring', 'banner', 'discharge', 'intercept'):
+        assert bad not in body, bad
+    assert 'manual_open' in body and "opened_by='qm'" in body and 'bypass_gates=True' in body
+    assert "manual_sl=d.get('sl')" in body
     sl = open(os.path.join(ROOT, 'detection', 'signal_labels.py'), encoding='utf-8').read()
     assert "'qm':" in sl and '🔱' in sl
     sm = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()

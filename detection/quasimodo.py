@@ -809,22 +809,24 @@ class QmEngine:
             rec['acted'] = acted
 
     def _trade_default(self, S, side, d) -> str:
-        """Торговий сигнал — ЛИШЕ через спільні ворота `_signal_allowed`."""
+        """🔱 САМОСТІЙНИЙ сетап (вимога 07.12): угода відкривається НАПРЯМУ, без
+        спільних воріт сканера `_signal_allowed` — банери, Пружини, підтвердження
+        розряду, VSV-ворота, черги FF на QM НЕ впливають. Лишаються лише технічні
+        умови Trade Manager (книга real/paper за `route_book`, ліміт позицій,
+        одна позиція на монету, кулдаун повторного входу) і 🚦 головні кнопки
+        напрямку (майстер-вимикач бота). Стоп — власний стоп патерну (голова + буфер).
+        Узгодження з напрямками відкриття — окремим рішенням користувача пізніше."""
         try:
-            from detection.smc_scanner import get_smc_scanner
             from detection.trade_manager import get_trade_manager
-            sc = get_smc_scanner()
-            if sc is None:
-                return 'no_scanner'
-            ok, reason, detail = sc._signal_allowed(S, side, at_intake=True, origin='qm')
-            if not ok:
-                self._log_act(S, 'rejected', f'🔱 Quasimodo: {reason} · {detail}', side)
-                return 'rejected'
             tm = get_trade_manager()
             if tm is None:
                 return 'no_tm'
-            tm.on_signal(symbol=S, side=side, entry_price=float(d.get('entry') or 0), opened_by='qm')
-            return 'sent'
+            r = tm.manual_open(S, side, bypass_gates=True, opened_by='qm',
+                               manual_sl=d.get('sl')) or {}
+            if not r.get('ok'):
+                self._log_act(S, 'rejected', f"🔱 Quasimodo: угоду не відкрито — {r.get('reason') or '?'}", side)
+                return 'rejected'
+            return 'opened'
         except Exception as e:
             self._stat['last_err'] = f'угода {S}: {e}'[:200]
             return 'error'

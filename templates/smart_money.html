@@ -5177,7 +5177,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <label><input type="checkbox" id="qm-src-scan" onchange="qmSave()"> 🔭 скан</label></span>
             <span title="Сигнали нижче порогу лише записуються в тінь (без Telegram і без угоди)">Score ≥ <input type="number" id="qm-min" min="0" max="100" step="5" onchange="qmSave()"></span>
             <label title="Сигнал у тему «🔔 Сигнали» Telegram"><input type="checkbox" id="qm-tg" onchange="qmSave()"> 📨 Telegram</label>
-            <label title="Сигнал іде в торгівлю через спільні ворота бота (черги / відкриття). Угода матиме позначку 🔱 Quasimodo."><input type="checkbox" id="qm-trade" onchange="qmSave()"> 🏦 угоди</label>
+            <label title="Самостійний сетап: угода відкривається напряму, без банерів, Пружин, підтверджень розряду, VSV-воріт і черг. Діють лише технічні умови Trade Manager (книга, ліміт позицій) і головні кнопки напрямку. Стоп — за головою патерну. Позначка угоди 🔱 Quasimodo."><input type="checkbox" id="qm-trade" onchange="qmSave()"> 🏦 угоди</label>
             <label title="Не відкривати угоди за групою (джерело + бік), яка в тіні має від'ємне очікування (≥15 сигналів)"><input type="checkbox" id="qm-learn" onchange="qmSave()"> 🎓 фільтр тіні</label>
             <span style="margin-left:auto"><a class="vanom-btn" href="/api/qm/export?fmt=csv" title="Тіньовий журнал сигналів (CSV)">⬇ Тінь CSV</a></span>
         </div>
@@ -7115,7 +7115,7 @@ async function qmSave() {
         min_score: parseInt(v('qm-min').value || '65', 10), tg: v('qm-tg').checked, trade: v('qm-trade').checked,
         learn_gate: v('qm-learn').checked};
     if (body.trade && !(_qmData && _qmData.settings && _qmData.settings.trade)
-        && !confirm('🔱 Сигнали Quasimodo підуть у торгівлю (через спільні ворота бота: черги / відкриття). Увімкнути?')) {
+        && !confirm('🔱 Сигнали Quasimodo відкриватимуть угоди НАПРЯМУ (самостійний сетап, без фільтрів бота, стоп за головою патерну). Увімкнути?')) {
         v('qm-trade').checked = false; return;
     }
     try { await fetch('/api/qm/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); } catch (e) {}
