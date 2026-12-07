@@ -659,6 +659,16 @@ def create_app():
             except Exception as e:
                 print(f"[APP] Failed to start Volume anomaly monitor: {e}")
 
+        if not _auto_started.get('quasimodo'):
+            _auto_started['quasimodo'] = True
+            try:
+                # 🔱 Quasimodo (07.12): QM-патерн на монетах WATCHLIST + обох Пружин,
+                # етапи зародження → сигнал, тіньова статистика, пам'ять супер мозку.
+                from detection.quasimodo import init_qm_engine
+                init_qm_engine(db=get_db())
+            except Exception as e:
+                print(f"[APP] Failed to start Quasimodo engine: {e}")
+
         if not _auto_started.get('ai_engine'):
             _auto_started['ai_engine'] = True
             try:
@@ -6256,6 +6266,41 @@ def register_api_routes(app):
                                           limit=50000)
         return jsonify({'ok': True, 'state': eng.state() if eng else None,
                         'stats': _vstats(rows), 'total': len(rows)})
+
+    # ── 🔱 Quasimodo (07.12) ──
+    @app.route('/api/qm/state')
+    def api_qm_state():
+        from detection.quasimodo import get_qm_engine, init_qm_engine
+        eng = get_qm_engine() or init_qm_engine(db=get_db())
+        return jsonify({'ok': True, 'state': eng.state()})
+
+    @app.route('/api/qm/settings', methods=['POST'])
+    def api_qm_settings():
+        from detection.quasimodo import get_qm_engine, init_qm_engine
+        eng = get_qm_engine() or init_qm_engine(db=get_db())
+        return jsonify({'ok': True, 'settings': eng.update_settings(request.get_json(silent=True) or {})})
+
+    @app.route('/api/qm/export')
+    def api_qm_export():
+        """⬇ Тіньовий журнал сигналів QM (CSV / JSON)."""
+        import csv as _csv
+        import io as _io
+        import json as _js
+        from detection.quasimodo import get_qm_engine
+        eng = get_qm_engine()
+        rows = eng.shadow_rows() if eng else []
+        if (request.args.get('fmt') or 'csv') == 'json':
+            return jsonify({'ok': True, 'rows': rows})
+        cols = ['S', 'side', 'src', 't', 'entry', 'sl', 'tgt', 'tp1', 'risk_pct', 'score', 'grade', 'rr1',
+                'touches', 'ltf', 'htf', 'pd_pct', 'disp_atr', 'equal', 'acted', 'res', 'r', 'mfe', 'mae',
+                'tp1_t', 'end_t', 'done']
+        buf = _io.StringIO()
+        w = _csv.writer(buf)
+        w.writerow(cols + ['parts'])
+        for r in rows:
+            w.writerow([r.get(c) for c in cols] + [_js.dumps(r.get('parts') or {}, ensure_ascii=False)])
+        return Response(buf.getvalue(), mimetype='text/csv',
+                        headers={'Content-Disposition': 'attachment; filename=qm_shadow.csv'})
 
     @app.route('/api/vol-anomaly/settings', methods=['POST'])
     def api_vol_anomaly_settings():

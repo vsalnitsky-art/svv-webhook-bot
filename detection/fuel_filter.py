@@ -2355,7 +2355,7 @@ class FuelFilterDaemon:
                      'vob': 'Volumized OB', 'vob_alert': 'Volumized OB',
                      'mm_vob': '🧮 VOB з VSV-монітора',
                      'liq_vob': '💧 VOB + Сканер ліквідності',
-                     'ai': '🤖 Сигнал ШІ',
+                     'ai': '🤖 Сигнал ШІ', 'qm': '🔱 Quasimodo',
                      'poc': '🎯 POC-сетап', 'opp': '🔄 Реверс'}.get(kind, kind or '?')
         try:
             from detection.activity_log import log_activity
