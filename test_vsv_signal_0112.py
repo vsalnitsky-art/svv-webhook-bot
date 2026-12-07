@@ -54,7 +54,7 @@ def test_render_gif_when_pillow_available():
 
 def test_no_sbr_score_tag_and_seamless_wave():
     src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
-    body = src[src.index('def render_gif('):]
+    body = src[src.index('def _frames('):]      # 07.12: кадри малює _frames (GIF і MP4)
     assert 'SCORE 100%' not in body and "f'SBR" not in body
     for u in (0.0, 17.3, 250.0):
         assert abs(vs._wave_y(u, 480.0) - vs._wave_y(u + 480.0, 480.0)) < 1e-9
@@ -135,10 +135,32 @@ def test_gif_without_duplicate_caption_and_colored_compact_0112():
     assert w / h >= 1.55 and w <= 640
     body = src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
     assert '_quantize_frames(frames)' in src and 'colors=256' in src   # 02.12: спільна палітра
-    body = src[src.index('def render_gif('):]
+    body = src[src.index('def _frames('):]
     body = body[:body.index('\ndef ')] if '\ndef ' in body else body
     assert "'TRIGGER'" not in body and "'STOP LOSS'" not in body and "sig.get('sl')" not in body
     assert 'ATTN_TEXT' in body and "('▲ LONG' if L else '▼ SHORT')" in body   # напрямок лишився
+
+
+def test_mp4_sharp_animation_0712():
+    """07.12: Telegram перекодовує GIF і розмиває — основний формат MP4 (H.264,
+    1280×800, кадри намальовані у ×2), GIF лишається запасним."""
+    src = open(os.path.join(ROOT, 'detection/vsv_signal.py')).read()
+    assert 'def render_mp4(' in src and "'libx264'" in src and "'yuv420p'" in src
+    assert vs.MP4_SCALE >= 2
+    sb = open(os.path.join(ROOT, 'detection/sbr_signals.py')).read()
+    assert 'vm.render_mp4(S, side, sig, tf)' in sb and 'mp4=mp4' in sb
+    tg = open(os.path.join(ROOT, 'web/tg_bot.py')).read()
+    fn = tg[tg.index('def notify_category_animation('):]
+    fn = fn[:fn.index('\ndef ')]
+    assert "('vsv-signal.mp4', mp4, 'video/mp4')" in fn and fn.index('if mp4:') < fn.index('if gif:')
+    try:
+        from PIL import Image  # noqa
+    except Exception:
+        return
+    if not vs._ffmpeg_bin():
+        return
+    m = vs.render_mp4('BTCUSDT', 'SHORT', _sig(), '30m')
+    assert m and m[4:8] == b'ftyp' and len(m) < 5 * 1024 * 1024
 
 
 if __name__ == '__main__':

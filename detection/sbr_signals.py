@@ -1164,7 +1164,11 @@ class SbrEngine:
         vm = _vsv_mod()
         side = str(sig.get('side') or '').upper()
         cap = vm.vsv_caption(side, sig)
-        gif = None
+        gif = mp4 = None
+        try:                      # 🎬 07.12: основне — чітке MP4 1280×800; GIF — запасний
+            mp4 = vm.render_mp4(S, side, sig, tf) if hasattr(vm, 'render_mp4') else None
+        except Exception as e:
+            print(f"[SBR] VSV mp4 error {S}: {e}")
         try:
             gif = vm.render_gif(S, side, sig, tf)
         except Exception as e:
@@ -1175,7 +1179,12 @@ class SbrEngine:
                 r = self._vsv_send(gif, cap)
             else:
                 from web.tg_bot import notify_category_animation, last_send_error
-                r = notify_category_animation(TG_CATEGORY, gif, cap, gif_caption=False)
+                try:
+                    r = notify_category_animation(TG_CATEGORY, gif, cap, gif_caption=False, mp4=mp4,
+                                                  size=(int(vm.W * vm.MP4_SCALE), int(vm.H * vm.MP4_SCALE)),
+                                                  duration=vm.FRAMES * vm.FRAME_MS / 1000.0)
+                except TypeError:     # старіший tg_bot без mp4=
+                    r = notify_category_animation(TG_CATEGORY, gif, cap, gif_caption=False)
                 if not r:
                     r = (False, last_send_error() or 'не надіслано')
             ok, why = (r if isinstance(r, tuple) else (bool(r), ''))
@@ -1183,7 +1192,7 @@ class SbrEngine:
             ok, why = False, str(e)
         last = {'at': now, 'symbol': S, 'side': side, 'tf': tf,
                 'score': sig.get('score'), 'trigger': sig.get('trigger'),
-                'sl': sig.get('sl'), 'ok': bool(ok), 'gif': bool(gif),
+                'sl': sig.get('sl'), 'ok': bool(ok), 'gif': bool(gif), 'mp4': bool(mp4),
                 'note': '' if ok else str(why)[:160]}
         with self._lock:
             self._settings['vsv_last'] = last
@@ -1193,7 +1202,7 @@ class SbrEngine:
             txt = (f"🔷 Сигнал VSV {TF_LABEL.get(tf, tf)} {side} · Score "
                    f"{float(sig.get('score') or 0):.2f} · Trigger {fmt_price(sig.get('trigger'))}"
                    f" · SL {fmt_price(sig.get('sl'))}")
-            txt += (' · 📨 GIF у «🔔 Сигнали»' if ok and gif else
+            txt += (' · 📨 анімація (MP4 / GIF) у «🔔 Сигнали»' if ok and (gif or mp4) else
                     ' · 📨 надіслано текстом (GIF не зібрано)' if ok else
                     f' · 📨 Telegram НЕ прийняв: {why}')
             log_activity(S, 'signal', txt, side=side, source='VSV',

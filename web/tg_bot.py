@@ -555,7 +555,8 @@ def _api_multipart(method, fields, files, timeout=60):
         return {'ok': False, 'error': str(e)}
 
 
-def notify_category_animation(category, gif, caption, filename='vsv-signal.gif', gif_caption=True):
+def notify_category_animation(category, gif, caption, filename='vsv-signal.gif', gif_caption=True,
+                              mp4=None, size=None, duration=None):
     """🔷 GIF-анімація з підписом у тему категорії (фірмовий сигнал VSV, 01.12).
     Той самий маршрут і захист контенту, що `notify_category`. Немає GIF або
     Telegram не прийняв файл → текстом через `notify_category` (не мовчимо)."""
@@ -565,6 +566,30 @@ def notify_category_animation(category, gif, caption, filename='vsv-signal.gif',
     if not chat:
         return False
     global _last_send_err
+    if mp4:
+        # 🎬 07.12: наше MP4 (H.264) — Telegram показує його як анімацію БЕЗ
+        # повторного стиснення (GIF він перекодовує сам і розмиває). Не прийняв → GIF.
+        fm = {'chat_id': chat}
+        if gif_caption and caption:
+            fm['caption'] = caption
+            fm['parse_mode'] = 'HTML'
+        if thread:
+            try:
+                fm['message_thread_id'] = int(thread)
+            except (TypeError, ValueError):
+                pass
+        if category in _PROTECTED_CATS:
+            fm['protect_content'] = 'true'
+        if size:
+            fm['width'], fm['height'] = int(size[0]), int(size[1])
+        if duration:
+            fm['duration'] = int(round(float(duration)))
+        res = _api_multipart('sendAnimation', fm, {'animation': ('vsv-signal.mp4', mp4, 'video/mp4')}) or {}
+        if res.get('ok'):
+            _last_send_err = ''
+            return True
+        _last_send_err = str(res.get('description') or res.get('error') or 'відмова')
+        print(f"[TG] mp4 animation to {category} failed: {_last_send_err} — шлю GIF")
     if gif:
         # 01.12: gif_caption=False — уся інформація вже в GIF, підпис не дублюємо
         # (текст `caption` лишається фолбеком, коли GIF не прийнято).

@@ -11197,3 +11197,21 @@ paper LONG E2): NBIS пік +1.24R → вихід −1.17R (−1.46%); SNXX −3
   300k найсвіжіших (старіші лишаються в базі для аналізу / k-NN-пулу не входять).
   Стеля прибирання (`prune_plan`) бачить ≤ 400k рядків `ai_memory_brief`.
 Тест: `test_ai_mem_shadow_0712.py` (5); `test_ai_memory` (замок «/ 1024 МБ»).
+
+## 🎬 ФІРМОВИЙ СИГНАЛ VSV = MP4, А НЕ GIF (скарга 07.12 «якість у Telegram досі погана»)
+Корінь: Telegram ПЕРЕКОДОВУЄ кожен надісланий GIF у MP4 зі своїм (низьким)
+бітрейтом — тому навіть якісний GIF (02.12: спільна палітра 256) у чаті розмитий.
+- `vsv_signal._frames(symbol, side, k)` — ЄДИНИЙ малювальник кадрів: усі координати,
+  шрифти, товщини, хвиля (`_Wave(side, k)`), тло (`_bg(k)`) ×k → при k=2 текст і лінії
+  НАМАЛЬОВАНІ вдвічі чіткіше, а не розтягнуті. `render_gif` = `_frames(k=1)` + палітра.
+- `render_mp4` — `_frames(k=MP4_SCALE 2)` → ffmpeg (`libx264`, `-crf 16`, `-tune animation`,
+  `yuv420p`, `+faststart`, без звуку) → 1280×800, 4.2с, ≈240 КБ (GIF ≈1.5 МБ).
+  ffmpeg: системний або `imageio-ffmpeg` (додано в requirements). Немає → None.
+- `tg_bot.notify_category_animation(..., mp4=, size=, duration=)`: спершу MP4
+  (`sendAnimation`, `video/mp4`, width/height/duration), не прийнято → GIF → текст.
+  `sbr_signals._vsv_deliver` рендерить обидва (у фоновому потоці, MP4 ≈7с);
+  `vsv_last.mp4`. `except TypeError` — старіший tg_bot без `mp4=`.
+Тест: `test_vsv_signal_0112.py` (+`test_mp4_sharp_animation_0712`; замки тіла кадру
+перенесено з `render_gif` на `_frames`). ⚠️ У цьому середовищі python3.11 має битий
+Pillow — рендер перевіряти через `/usr/bin/python3`.
+⚠️ Давнє падіння `test_sbr_signals` (формат TG 30.10 проти калібровки SL 04.11) — не від цієї правки.

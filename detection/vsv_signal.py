@@ -203,17 +203,19 @@ def _logo(size: int):
     return im
 
 
-def _bg():
+def _bg(k: float = 1.0):
     from PIL import Image, ImageDraw
-    im = Image.new('RGB', (W, H), C_BG0)
+    w, h = int(W * k), int(H * k)
+    im = Image.new('RGB', (w, h), C_BG0)
     d = ImageDraw.Draw(im)
-    for y in range(H):
-        t = y / (H - 1)
-        d.line([(0, y), (W, y)], fill=tuple(int(C_BG1[i] * (1 - t) + C_BG0[i] * t) for i in range(3)))
-    for x in range(0, W, 40):
-        d.line([(x, 0), (x, H)], fill=(18, 22, 31))
-    for y in range(0, H, 40):
-        d.line([(0, y), (W, y)], fill=(18, 22, 31))
+    for y in range(h):
+        t = y / (h - 1)
+        d.line([(0, y), (w, y)], fill=tuple(int(C_BG1[i] * (1 - t) + C_BG0[i] * t) for i in range(3)))
+    st = int(40 * k)
+    for x in range(0, w, st):
+        d.line([(x, 0), (x, h)], fill=(18, 22, 31), width=max(1, int(k)))
+    for y in range(0, h, st):
+        d.line([(0, y), (w, y)], fill=(18, 22, 31), width=max(1, int(k)))
     return im
 
 
@@ -232,10 +234,11 @@ def _wave_y(u: float, period: float) -> float:
 class _Wave:
     """Кадри смуги-хвилі: заздалегідь градієнти, далі лише маски на кадр."""
 
-    def __init__(self, side: str):
+    def __init__(self, side: str, k: float = 1.0):
         from PIL import Image, ImageDraw
         x0, y0, x1, y1 = WAVE_BOX
-        self.w, self.h = (x1 - x0) * WAVE_SS, (y1 - y0) * WAVE_SS
+        self.k = k
+        self.w, self.h = int((x1 - x0) * k) * WAVE_SS, int((y1 - y0) * k) * WAVE_SS
         self.col = WAVE_COL.get(side, WAVE_COL['LONG'])
         w, h, c = self.w, self.h, self.col
         self.hx = int(w * WAVE_HEAD)
@@ -254,7 +257,7 @@ class _Wave:
         d = ImageDraw.Draw(bg)
         for k in range(1, 8):
             xx = int(w * k / 8)
-            d.line([(xx, 0), (xx, h)], fill=(20, 24, 34, 255), width=WAVE_SS)
+            d.line([(xx, 0), (xx, h)], fill=(20, 24, 34, 255), width=max(1, int(WAVE_SS * k)))
         self.bg = bg
         # колір лінії по горизонталі: прозоро ліворуч → колір → білий біля голови
         lg = Image.new('RGBA', (w, 1))
@@ -281,10 +284,11 @@ class _Wave:
     def frame(self, ph: float):
         from PIL import Image, ImageDraw, ImageFilter, ImageChops
         w, h, hx = self.w, self.h, self.hx
+        q = WAVE_SS * self.k          # масштаб деталей (товщина, ореол, крок)
         per = float(hx)
         sft = ph * per
         mid, amp = h * .52, h * .30
-        pts = [(xx, mid - amp * _wave_y(xx + sft, per)) for xx in range(0, hx + 1, 3 * WAVE_SS)]
+        pts = [(xx, mid - amp * _wave_y(xx + sft, per)) for xx in range(0, hx + 1, max(1, int(3 * q)))]
         pts.append((hx, mid - amp * _wave_y(hx + sft, per)))
         hy = pts[-1][1]
         im = self.bg.copy()
@@ -296,8 +300,8 @@ class _Wave:
         im.alpha_composite(fl)
         # ореол лінії + сама лінія
         lm = Image.new('L', (w, h), 0)
-        ImageDraw.Draw(lm).line(pts, fill=255, width=int(2.6 * WAVE_SS), joint='curve')
-        glow = lm.filter(ImageFilter.GaussianBlur(5 * WAVE_SS)).point(lambda v: min(255, v * 2))
+        ImageDraw.Draw(lm).line(pts, fill=255, width=int(2.6 * q), joint='curve')
+        glow = lm.filter(ImageFilter.GaussianBlur(5 * q)).point(lambda v: min(255, v * 2))
         gl = self.line_col.copy()
         gl.putalpha(ImageChops.multiply(gl.getchannel('A'), glow.point(lambda v: v * 0.55)))
         im.alpha_composite(gl)
@@ -306,19 +310,19 @@ class _Wave:
         im.alpha_composite(ln)
         d = ImageDraw.Draw(im)
         # пунктир від голови праворуч
-        for xx in range(hx + 10 * WAVE_SS, w, 9 * WAVE_SS):
-            d.line([(xx, hy), (xx + 4 * WAVE_SS, hy)], fill=(120, 128, 146, 150), width=WAVE_SS)
+        for xx in range(hx + int(10 * q), w, max(1, int(9 * q))):
+            d.line([(xx, hy), (xx + int(4 * q), hy)], fill=(120, 128, 146, 150), width=max(1, int(q)))
         # голова: ореол + біла крапка
-        r = 5 * WAVE_SS
+        r = int(5 * q)
         hg = Image.new('L', (w, h), 0)
         ImageDraw.Draw(hg).ellipse((hx - r * 2, hy - r * 2, hx + r * 2, hy + r * 2), fill=200)
-        hg = hg.filter(ImageFilter.GaussianBlur(4 * WAVE_SS))
+        hg = hg.filter(ImageFilter.GaussianBlur(4 * q))
         im.alpha_composite(Image.merge('RGBA', (*Image.new('RGB', (w, h), (255, 255, 255)).split(), hg)))
         d = ImageDraw.Draw(im)
         d.ellipse((hx - r, hy - r, hx + r, hy + r), fill=(255, 255, 255, 255))
         out = im.resize((w // WAVE_SS, h // WAVE_SS), Image.LANCZOS)
         mk = Image.new('L', out.size, 0)
-        ImageDraw.Draw(mk).rounded_rectangle((0, 0, out.size[0] - 1, out.size[1] - 1), radius=12, fill=255)
+        ImageDraw.Draw(mk).rounded_rectangle((0, 0, out.size[0] - 1, out.size[1] - 1), radius=int(12 * self.k), fill=255)
         out.putalpha(mk)
         return out
 
@@ -339,101 +343,170 @@ def _quantize_frames(frames):
     return [f.quantize(palette=pal, dither=Image.Dither.NONE) for f in frames]
 
 
+def _frames(symbol: str, side: str, k: float = 1.0):
+    """Кадри сигналу (RGB) у масштабі k: усі координати, шрифти, товщини ×k —
+    тож при k=2 текст і лінії НАМАЛЬОВАНІ вдвічі чіткіше, а не розтягнуті."""
+    from PIL import Image, ImageDraw
+    S = lambda v: int(round(v * k))
+    base, quote = _base(symbol)
+    L = side == 'LONG'
+    dc = C_LONG if L else C_SHORT
+    Wk = S(W)
+    bg = _bg(k)
+    coin = _coin_icon(base, S(92))
+    logo = _logo(S(54))
+    f_brand = _font(S(22), bold=True)
+    f_tag = _font(S(13), bold=True)
+    f_sym = _font(S(44), bold=True)
+    f_q = _font(S(18), bold=True)
+    f_dir = _font(S(40), bold=True)
+    f_lbl = _font(S(13), bold=True)
+    f_attn = None
+    for _sz in (19, 18, 17, 16, 15):            # підгонка під ширину картки
+        f_attn = _font(S(_sz), bold=True)
+        try:
+            if f_attn.getlength(ATTN_TEXT) <= Wk - S(24) * 2 - S(36):
+                break
+        except Exception:
+            break
+    wave = _Wave('LONG' if L else 'SHORT', k)
+    frames = []
+    for i in range(FRAMES):
+        ph = i / FRAMES
+        pulse = .5 + .5 * math.sin(ph * PULSES * 2 * math.pi)
+        fr = bg.copy().convert('RGBA')
+        d = ImageDraw.Draw(fr)
+        # шапка: логотип + бренд
+        if logo:
+            fr.alpha_composite(logo, (S(24), S(20)))
+        d.text((S(90), S(24)), 'VSV', font=f_brand, fill=C_AMBER)
+        d.text((S(90) + d.textlength('VSV ', font=f_brand), S(24)), 'SIGNAL', font=f_brand, fill=C_TXT)
+        d.text((S(90), S(52)), 'TRADING INTELLIGENCE', font=f_tag, fill=C_DIM)
+        # бейдж «живий» праворуч зверху
+        lx = Wk - S(112)
+        d.rounded_rectangle((lx, S(26), lx + S(88), S(50)), radius=S(12), outline=C_LINE, fill=(16, 20, 28),
+                            width=max(1, S(1)))
+        d.ellipse((lx + S(12), S(33), lx + S(22), S(43)), fill=dc if pulse > .35 else (60, 66, 80))
+        d.text((lx + S(30), S(30)), 'LIVE', font=f_tag, fill=C_TXT)
+        # монета з ореолом
+        cx, cy = S(74), S(150)
+        fr.alpha_composite(_glow(COIN_COLORS.get(base, (110, 140, 220)), S(46), 70 + 70 * pulse),
+                           (cx - S(92), cy - S(92)))
+        fr.alpha_composite(coin, (cx - S(46), cy - S(46)))
+        d = ImageDraw.Draw(fr)
+        d.text((S(136), S(116)), base, font=f_sym, fill=C_TXT)
+        d.text((S(136) + d.textlength(base + ' ', font=f_sym) - S(6), S(138)), quote, font=f_q, fill=C_DIM)
+        d.text((S(138), S(172)), 'PERPETUAL · BYBIT', font=f_tag, fill=C_DIM)
+        # напрямок — бейдж із пульсом і відблиском
+        bx0, by0, bx1, by1 = S(392), S(112), S(616), S(188)
+        fr.alpha_composite(_glow(dc, S(70), 40 + 60 * pulse),
+                           (int((bx0 + bx1) / 2 - S(140)), int((by0 + by1) / 2 - S(140))))
+        d = ImageDraw.Draw(fr)
+        d.rounded_rectangle((bx0, by0, bx1, by1), radius=S(16),
+                            fill=tuple(int(c * .22) for c in dc), outline=dc, width=S(3))
+        sh = Image.new('RGBA', fr.size, (0, 0, 0, 0))
+        sx = int(bx0 - S(60) + (bx1 - bx0 + S(120)) * ((ph * 2) % 1.0))
+        ImageDraw.Draw(sh).polygon([(sx, by0), (sx + S(26), by0), (sx - S(4), by1), (sx - S(30), by1)],
+                                   fill=(255, 255, 255, 38))
+        m = Image.new('L', fr.size, 0)
+        ImageDraw.Draw(m).rounded_rectangle((bx0 + S(3), by0 + S(3), bx1 - S(3), by1 - S(3)), radius=S(14), fill=255)
+        fr.paste(sh, (0, 0), Image.composite(sh, Image.new('RGBA', fr.size), m))
+        d = ImageDraw.Draw(fr)
+        txt = ('▲ LONG' if L else '▼ SHORT')
+        tw = d.textlength(txt, font=f_dir)
+        off = S(-4 * pulse) if L else S(4 * pulse)
+        d.text(((bx0 + bx1 - tw) / 2, (by0 + by1) / 2 - S(24) + off), txt, font=f_dir, fill=dc)
+        # 〰 хвиля кольору напрямку
+        wx0, wy0, wx1, wy1 = (S(v) for v in WAVE_BOX)
+        fr.alpha_composite(wave.frame(ph), (wx0, wy0))
+        d = ImageDraw.Draw(fr)
+        d.rounded_rectangle((wx0, wy0, wx1 - 1, wy1 - 1), radius=S(12), outline=C_LINE, width=max(1, S(1)))
+        # нижній ряд (02.12): без рівнів — «зміни на графіку потребують уваги»
+        y0, x0, x1 = S(308), S(24), Wk - S(24)
+        d.rounded_rectangle((x0, y0, x1, y0 + S(78)), radius=S(12),
+                            fill=tuple(int(14 + c * .10) for c in C_AMBER), outline=C_AMBER, width=S(2))
+        d.rectangle((x0, y0 + S(12), x0 + S(4), y0 + S(66)), fill=C_AMBER)
+        d.ellipse((x0 + S(18), y0 + S(14), x0 + S(30), y0 + S(26)),
+                  fill=C_AMBER if pulse > .35 else (90, 70, 30))
+        d.text((x0 + S(38), y0 + S(11)), ATTN_TITLE, font=f_lbl, fill=C_AMBER)
+        d.text((x0 + S(18), y0 + S(36)), ATTN_TEXT, font=f_attn, fill=C_TXT)
+        frames.append(fr.convert('RGB'))
+    return frames
+
+
 def render_gif(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[bytes]:
-    """GIF ~1.6с у стилі інфосайту: логотип VSV, монета (картинка + назва),
-    напрямок і «зміни потребують уваги» (без рівнів). Немає Pillow → None (сигнал піде текстом)."""
+    """GIF у стилі інфосайту (запасний варіант, коли MP4 не зібрався).
+    Немає Pillow → None (сигнал піде текстом)."""
     try:
-        from PIL import Image, ImageDraw
+        from PIL import Image  # noqa: F401
     except Exception:
         return None
     try:
-        base, quote = _base(symbol)
-        L = side == 'LONG'
-        dc = C_LONG if L else C_SHORT
-        bg = _bg()
-        coin = _coin_icon(base, 92)
-        logo = _logo(54)
-        f_brand = _font(22, bold=True)
-        f_tag = _font(13, bold=True)
-        f_sym = _font(44, bold=True)
-        f_q = _font(18, bold=True)
-        f_dir = _font(40, bold=True)
-        f_lbl = _font(13, bold=True)
-        f_attn = None
-        for _sz in (19, 18, 17, 16, 15):            # підгонка під ширину картки
-            f_attn = _font(_sz, bold=True)
-            try:
-                if f_attn.getlength(ATTN_TEXT) <= W - 24 * 2 - 36:
-                    break
-            except Exception:
-                break
-        wave = _Wave('LONG' if L else 'SHORT')
-        frames = []
-        for i in range(FRAMES):
-            ph = i / FRAMES
-            pulse = .5 + .5 * math.sin(ph * PULSES * 2 * math.pi)
-            fr = bg.copy().convert('RGBA')
-            d = ImageDraw.Draw(fr)
-            # шапка: логотип + бренд
-            if logo:
-                fr.alpha_composite(logo, (24, 20))
-            d.text((90, 24), 'VSV', font=f_brand, fill=C_AMBER)
-            d.text((90 + d.textlength('VSV ', font=f_brand), 24), 'SIGNAL', font=f_brand, fill=C_TXT)
-            d.text((90, 52), 'TRADING INTELLIGENCE', font=f_tag, fill=C_DIM)
-            # бейдж «живий» праворуч зверху
-            lx = W - 112
-            d.rounded_rectangle((lx, 26, lx + 88, 50), radius=12, outline=C_LINE, fill=(16, 20, 28))
-            d.ellipse((lx + 12, 33, lx + 22, 43), fill=dc if pulse > .35 else (60, 66, 80))
-            d.text((lx + 30, 30), 'LIVE', font=f_tag, fill=C_TXT)
-            # монета з ореолом
-            cx, cy = 74, 150
-            fr.alpha_composite(_glow(COIN_COLORS.get(base, (110, 140, 220)), 46, 70 + 70 * pulse), (cx - 92, cy - 92))
-            fr.alpha_composite(coin, (cx - 46, cy - 46))
-            d = ImageDraw.Draw(fr)
-            d.text((136, 116), base, font=f_sym, fill=C_TXT)
-            d.text((136 + d.textlength(base + ' ', font=f_sym) - 6, 138), quote, font=f_q, fill=C_DIM)
-            d.text((138, 172), 'PERPETUAL · BYBIT', font=f_tag, fill=C_DIM)
-            # напрямок — бейдж із пульсом і відблиском
-            bx0, by0, bx1, by1 = 392, 112, 616, 188
-            fr.alpha_composite(_glow(dc, 70, 40 + 60 * pulse), (int((bx0 + bx1) / 2 - 140), int((by0 + by1) / 2 - 140)))
-            d = ImageDraw.Draw(fr)
-            d.rounded_rectangle((bx0, by0, bx1, by1), radius=16,
-                                fill=tuple(int(c * .22) for c in dc), outline=dc, width=3)
-            sh = Image.new('RGBA', fr.size, (0, 0, 0, 0))
-            sx = int(bx0 - 60 + (bx1 - bx0 + 120) * ((ph * 2) % 1.0))
-            ImageDraw.Draw(sh).polygon([(sx, by0), (sx + 26, by0), (sx - 4, by1), (sx - 30, by1)],
-                                       fill=(255, 255, 255, 38))
-            m = Image.new('L', fr.size, 0)
-            ImageDraw.Draw(m).rounded_rectangle((bx0 + 3, by0 + 3, bx1 - 3, by1 - 3), radius=14, fill=255)
-            fr.paste(sh, (0, 0), Image.composite(sh, Image.new('RGBA', fr.size), m))
-            d = ImageDraw.Draw(fr)
-            txt = ('▲ LONG' if L else '▼ SHORT')
-            tw = d.textlength(txt, font=f_dir)
-            off = int(-4 * pulse) if L else int(4 * pulse)
-            d.text(((bx0 + bx1 - tw) / 2, (by0 + by1) / 2 - 24 + off), txt, font=f_dir, fill=dc)
-            # 〰 хвиля кольору напрямку (як на відео)
-            wx0, wy0, wx1, wy1 = WAVE_BOX
-            fr.alpha_composite(wave.frame(ph), (wx0, wy0))
-            d = ImageDraw.Draw(fr)
-            d.rounded_rectangle((wx0, wy0, wx1 - 1, wy1 - 1), radius=12, outline=C_LINE)
-            # нижній ряд (02.12): без рівнів — «зміни на графіку потребують уваги»
-            y0, x0, x1 = 308, 24, W - 24
-            d.rounded_rectangle((x0, y0, x1, y0 + 78), radius=12,
-                                fill=tuple(int(14 + c * .10) for c in C_AMBER), outline=C_AMBER, width=2)
-            d.rectangle((x0, y0 + 12, x0 + 4, y0 + 66), fill=C_AMBER)
-            d.ellipse((x0 + 18, y0 + 14, x0 + 30, y0 + 26),
-                      fill=C_AMBER if pulse > .35 else (90, 70, 30))
-            d.text((x0 + 38, y0 + 11), ATTN_TITLE, font=f_lbl, fill=C_AMBER)
-            d.text((x0 + 18, y0 + 36), ATTN_TEXT, font=f_attn, fill=C_TXT)
-            img = fr.convert('RGB')
-            if OUT_SCALE != 1:
-                img = img.resize((int(W * OUT_SCALE), int(H * OUT_SCALE)), Image.LANCZOS)
-            frames.append(img)
-        frames = _quantize_frames(frames)
+        frames = _quantize_frames(_frames(symbol, side, 1.0))
         out = io.BytesIO()
         frames[0].save(out, format='GIF', save_all=True, append_images=frames[1:],
                        duration=FRAME_MS, loop=0, optimize=False, disposal=1)
         return out.getvalue()
     except Exception as e:
         print(f'[VSV] gif render error: {e}')
+        return None
+
+
+# 🎬 07.12: Telegram ПЕРЕКОДОВУЄ кожен GIF у MP4 із власним (низьким) бітрейтом —
+# звідси «нечітка гіфка» навіть при якісному файлі. Тому основний формат — наш
+# MP4 (H.264, yuv420p, CRF 16), кадри намальовані у ×2 (1280×800): Telegram
+# такий файл показує як анімацію без повторного стиснення. GIF — запасний.
+MP4_SCALE = 2.0
+MP4_CRF = 16
+
+
+def _ffmpeg_bin() -> Optional[str]:
+    import shutil
+    p = shutil.which('ffmpeg')
+    if p:
+        return p
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return None
+
+
+def render_mp4(symbol: str, side: str, sig: Dict, tf: str = '30m') -> Optional[bytes]:
+    """MP4-анімація сигналу (≈4.2с, без звуку). Немає Pillow / ffmpeg → None."""
+    ff = _ffmpeg_bin()
+    if not ff:
+        return None
+    try:
+        from PIL import Image  # noqa: F401
+    except Exception:
+        return None
+    import subprocess
+    import tempfile
+    try:
+        frames = _frames(symbol, side, MP4_SCALE)
+        w, h = frames[0].size
+        w, h = w - w % 2, h - h % 2
+        raw = b''.join(f.crop((0, 0, w, h)).tobytes() for f in frames)
+        fps = 1000.0 / FRAME_MS
+        with tempfile.NamedTemporaryFile(suffix='.mp4', delete=False) as tf_:
+            path = tf_.name
+        try:
+            cmd = [ff, '-y', '-loglevel', 'error', '-f', 'rawvideo', '-pix_fmt', 'rgb24',
+                   '-s', f'{w}x{h}', '-r', f'{fps:.4f}', '-i', '-', '-an',
+                   '-c:v', 'libx264', '-preset', 'slow', '-crf', str(MP4_CRF), '-tune', 'animation',
+                   '-pix_fmt', 'yuv420p', '-movflags', '+faststart', path]
+            r = subprocess.run(cmd, input=raw, capture_output=True, timeout=120)
+            if r.returncode != 0:
+                print(f"[VSV] mp4 ffmpeg: {r.stderr.decode('utf-8', 'ignore')[:200]}")
+                return None
+            with open(path, 'rb') as fh:
+                return fh.read()
+        finally:
+            try:
+                os.unlink(path)
+            except Exception:
+                pass
+    except Exception as e:
+        print(f'[VSV] mp4 render error: {e}')
         return None
