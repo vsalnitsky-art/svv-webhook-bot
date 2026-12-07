@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=291',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=292',
     'i18n.js?v=275'))
 
 
@@ -270,14 +270,25 @@ LIST_BODY = (
     '<input class="inp" id="q" placeholder="🔎 Пошук за логіном / email / Telegram" style="width:300px;max-width:100%" oninput="render()">'
     '<div class="tabs" id="tabs"></div></div>'
     '<div class="tbl-wrap"><table><thead><tr><th>#</th><th>Користувач</th><th>Роль</th><th>Статус</th>'
-    '<th>Доступ</th><th>Сайти</th><th>Останній вхід</th><th>Входи</th><th></th></tr></thead>'
+    '<th>Доступ</th><th>Сайти</th><th>Останній вхід</th><th>Активність</th><th>Входи</th><th></th></tr></thead>'
     '<tbody id="tbody"></tbody></table></div><div id="empty" class="empty" style="display:none">Нічого не знайдено</div>'
     '</section>')
 
 LIST_JS = r"""
 let USERS=[],SMTP=null,PREVPEND=null,FLT=(()=>{try{return localStorage.getItem('adm_flt')||'all';}catch(e){return 'all';}})();
 const FILTERS=[['all','Усі',u=>true],['pending','Очікують',u=>!u.approved&&!u.is_admin],['active','Активні',u=>u.active],
-  ['admin','Адміни',u=>u.is_admin],['disabled','Вимкнені',u=>u.disabled]];
+  ['today','Сьогодні',u=>usageToday(u)],['admin','Адміни',u=>u.is_admin],['disabled','Вимкнені',u=>u.disabled]];
+// 📊 07.12: позначка статистики — чи є дані і чи був сьогодні (годинник ПК).
+function usageToday(u){const s=u.usage;if(!s||!s.has||!s.last)return false;
+  const a=new Date(s.last*1000),b=new Date();return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate();}
+function usageBadge(u){
+  const s=u.usage;
+  if(!s||!s.has) return '<span class="badge" style="opacity:.6" title="Статистики по користувачу ще немає"><span>📭</span> <span>немає статистики</span></span>';
+  const d=new Date(s.last*1000),p=n=>String(n).padStart(2,'0'),hm=p(d.getHours())+':'+p(d.getMinutes());
+  const tip='Сесій: '+(s.sessions_n||0)+' · запитів: '+(s.hits||0)+' · за день останнього візиту: '+(s.day_hits||0)+' запитів, '+Math.round((s.day_sec||0)/60)+' хв, монет '+(s.day_coins||0);
+  if(s.online) return '<span class="badge b-on" title="'+esc(tip)+'"><span>● онлайн</span></span>';
+  if(usageToday(u)) return '<span class="badge b-acc" title="'+esc(tip)+'"><span>● сьогодні</span> <span class="mono">'+hm+'</span></span>';
+  return '<span class="badge" title="'+esc(tip)+'"><span>був</span> <span class="mono">'+p(d.getDate())+'.'+p(d.getMonth()+1)+' '+hm+'</span></span>';}
 async function load(){
   const d=await (await fetch('/api/admin/users')).json();
   USERS=d.users||[];SMTP=d.smtp_status||{};USERS.forEach((u,i)=>u.seq=i+1);
@@ -323,7 +334,7 @@ function render(){
       '<td><div class="u-cell"><span class="ava">'+initial(u.email)+'</span><div><b>'+esc(u.email)+'</b><small>'+tg+'</small></div></div></td>'+
       '<td>'+roleBadge(u)+'</td><td>'+statusBadge(u)+'</td><td>'+accessBadge(u)+'</td>'+
       '<td>'+(u.bot_access?'<span class="badge b-adm">🤖 бот</span>':'<span class="badge">інфосайт</span>')+'</td>'+
-      '<td class="num c-dim">'+fmt(u.last_login)+'</td><td class="num">'+(u.login_count||0)+ip+'</td>'+
+      '<td class="num c-dim">'+fmt(u.last_login)+'</td><td>'+usageBadge(u)+'</td><td class="num">'+(u.login_count||0)+ip+'</td>'+
       '<td style="text-align:right"><a class="btn btn-sm" href="/admin/users/'+u.id+'" onclick="event.stopPropagation()">Керувати →</a></td></tr>';
   }).join('');}
 function go(id){location.href='/admin/users/'+id;}

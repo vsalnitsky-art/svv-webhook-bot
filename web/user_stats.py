@@ -276,6 +276,41 @@ def summary(data: dict, watchlist=None, now: float = None) -> dict:
             'days': days, 'wl_log': list(d.get('wl_log') or [])[-40:][::-1]}
 
 
+def brief(data: dict, now: float = None) -> dict:
+    """ЧИСТА (07.12): короткий стан для таблиці користувачів — чи є статистика,
+    останній візит (epoch; «сьогодні» визначає сторінка годинником ПК), онлайн,
+    і що за останню добу (UTC-день візиту)."""
+    d = data if isinstance(data, dict) and data.get('v') == 1 else empty()
+    now = float(now if now is not None else time.time())
+    ss = list(d.get('sessions') or [])
+    last = d.get('last')
+    if not last or not ss:
+        return {'has': False, 'last': None, 'online': False, 'sessions_n': 0,
+                'day_hits': 0, 'day_sec': 0, 'day_coins': 0}
+    dk = _day(last)
+    day = (d.get('days') or {}).get(dk) or {}
+    coins = set()
+    for s in ss:
+        if _day(s.get('e') or s.get('s') or 0) == dk:
+            coins.update(s.get('coins') or [])
+    return {'has': True, 'last': int(last), 'first': d.get('first'),
+            'online': bool(now - int(ss[-1].get('e') or 0) < SESSION_GAP),
+            'sessions_n': len(ss), 'hits': int(d.get('hits') or 0),
+            'day_hits': int(day.get('hits') or 0), 'day_sec': int(day.get('sec') or 0),
+            'day_coins': len(coins)}
+
+
+def briefs(uids, now=None) -> dict:
+    """{uid: brief} для списку користувачів (памʼять, інакше БД)."""
+    out = {}
+    for u in uids or []:
+        try:
+            out[int(u)] = brief(load(u), now)
+        except Exception:
+            pass
+    return out
+
+
 # ── сховище (памʼять + запис у БД не частіше FLUSH_SEC) ──────────────────
 _lock = threading.Lock()
 _mem: dict = {}            # uid → data

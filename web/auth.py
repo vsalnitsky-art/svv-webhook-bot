@@ -2337,7 +2337,15 @@ def register_auth_routes(app):
             return jsonify({'ok': False, 'error': 'forbidden'}), 403
         with _lock:
             links = {k: v for k, v in _pending_links.items()}
-        return jsonify({'ok': True, 'users': list_users(),
+        _users = list_users()
+        try:   # 📊 07.12: чи є статистика / коли був (позначка в таблиці)
+            from web import user_stats as _us
+            _bf = _us.briefs([u['id'] for u in _users])
+            for _u in _users:
+                _u['usage'] = _bf.get(int(_u['id']))
+        except Exception:
+            pass
+        return jsonify({'ok': True, 'users': _users,
                         'perm_defs': _up().defs(),
                         'smtp': _smtp_configured(),
                         'smtp_status': smtp_status(),
