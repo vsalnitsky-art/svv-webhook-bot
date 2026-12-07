@@ -6268,20 +6268,20 @@ def register_api_routes(app):
                         'stats': _vstats(rows), 'total': len(rows)})
 
     # ── 🔱 Quasimodo (07.12) ──
-    @app.route('/api/qm/state')
-    def api_qm_state():
+    @app.route('/api/quasimodo/state')
+    def api_quasimodo_state():
         from detection.quasimodo import get_qm_engine, init_qm_engine
         eng = get_qm_engine() or init_qm_engine(db=get_db())
         return jsonify({'ok': True, 'state': eng.state()})
 
-    @app.route('/api/qm/settings', methods=['POST'])
-    def api_qm_settings():
+    @app.route('/api/quasimodo/settings', methods=['POST'])
+    def api_quasimodo_settings():
         from detection.quasimodo import get_qm_engine, init_qm_engine
         eng = get_qm_engine() or init_qm_engine(db=get_db())
         return jsonify({'ok': True, 'settings': eng.update_settings(request.get_json(silent=True) or {})})
 
-    @app.route('/api/qm/export')
-    def api_qm_export():
+    @app.route('/api/quasimodo/export')
+    def api_quasimodo_export():
         """⬇ Тіньовий журнал сигналів QM (CSV / JSON)."""
         import csv as _csv
         import io as _io

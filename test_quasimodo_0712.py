@@ -166,8 +166,21 @@ def test_wiring():
     app = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     assert '"qm": "🔱 Quasimodo"' in app and '"qm": "🔱"' in app
     fa = open(os.path.join(ROOT, 'web', 'flask_app.py'), encoding='utf-8').read()
-    assert "/api/qm/state" in fa and "init_qm_engine" in fa
+    assert "/api/quasimodo/state" in fa and "init_qm_engine" in fa
 
+
+
+def test_no_duplicate_flask_endpoints_0712():
+    """502 07.12: дубль `def api_qm_settings` (старий QM Zone Hunter) клав старт."""
+    import ast, collections
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web', 'flask_app.py'), encoding='utf-8').read()
+    names = collections.Counter()
+    for n in ast.walk(ast.parse(src)):
+        if isinstance(n, ast.FunctionDef) and any(
+                isinstance(d, ast.Call) and getattr(d.func, 'attr', '') == 'route' for d in n.decorator_list):
+            names[n.name] += 1
+    dup = [k for k, v in names.items() if v > 1]
+    assert not dup, dup
 
 if __name__ == '__main__':
     for k, v in list(globals().items()):

@@ -5179,7 +5179,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Сигнал у тему «🔔 Сигнали» Telegram"><input type="checkbox" id="qm-tg" onchange="qmSave()"> 📨 Telegram</label>
             <label title="Самостійний сетап: угода відкривається напряму, без банерів, Пружин, підтверджень розряду, VSV-воріт і черг. Діють лише технічні умови Trade Manager (книга, ліміт позицій) і головні кнопки напрямку. Стоп — за головою патерну. Позначка угоди 🔱 Quasimodo."><input type="checkbox" id="qm-trade" onchange="qmSave()"> 🏦 угоди</label>
             <label title="Не відкривати угоди за групою (джерело + бік), яка в тіні має від'ємне очікування (≥15 сигналів)"><input type="checkbox" id="qm-learn" onchange="qmSave()"> 🎓 фільтр тіні</label>
-            <span style="margin-left:auto"><a class="vanom-btn" href="/api/qm/export?fmt=csv" title="Тіньовий журнал сигналів (CSV)">⬇ Тінь CSV</a></span>
+            <span style="margin-left:auto"><a class="vanom-btn" href="/api/quasimodo/export?fmt=csv" title="Тіньовий журнал сигналів (CSV)">⬇ Тінь CSV</a></span>
         </div>
         <div id="qm-st" class="qm-st">—</div>
         <div class="qm-tabs" id="qm-tabs"></div>
@@ -7096,7 +7096,7 @@ function qmRender() {
 }
 async function qmLoad() {
     try {
-        const r = await fetch('/api/qm/state'); const j = await r.json();
+        const r = await fetch('/api/quasimodo/state'); const j = await r.json();
         if (!j.ok) return;
         _qmData = j.state;
         try { _srvSkewNote(j.state.server_now); } catch (e) {}
@@ -7118,7 +7118,7 @@ async function qmSave() {
         && !confirm('🔱 Сигнали Quasimodo відкриватимуть угоди НАПРЯМУ (самостійний сетап, без фільтрів бота, стоп за головою патерну). Увімкнути?')) {
         v('qm-trade').checked = false; return;
     }
-    try { await fetch('/api/qm/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); } catch (e) {}
+    try { await fetch('/api/quasimodo/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}); } catch (e) {}
     qmLoad();
 }
 setInterval(() => { if (!document.hidden && !_qCollapsed('qm')) qmLoad(); }, 20000);

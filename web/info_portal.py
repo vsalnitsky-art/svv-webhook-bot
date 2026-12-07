@@ -3221,6 +3221,58 @@ def vsv_setup_new(rows, amap, st, now, cooldown=VSV_SETUP_COOLDOWN):
     return out, {'init': True, 'm': m}
 
 
+VSV_SETUP_GONE_SEC = 600     # 🔕 монета поза таблицею ≥10 хв → 🔔 «СЕТАП» вимикається
+
+
+def vsv_setup_gone(rows, subs, seen, now, since, grace=VSV_SETUP_GONE_SEC):
+    """ЧИСТА: 🔕 які підписані монети вже ВИЙШЛИ з таблиці VSV SIGNALS (рух
+    відпрацьовано) → (set SYM, новий seen).
+
+    `seen` {SYM: останній раз у таблиці}; `since` — відколи ведемо спостереження
+    (старт потоку). Порожня таблиця = «немає даних» → нічого не вимикаємо.
+    Відсутність коротша за `grace` (рядок блимнув на межі топ-20) — не вихід."""
+    seen = dict(seen or {})
+    if not rows:
+        return set(), seen
+    for r in rows:
+        S = str((r or {}).get('symbol') or '').upper()
+        if S:
+            seen[S] = now
+    gone = set()
+    for _c, syms in (subs or []):
+        for S in vsv_setup_norm(syms):
+            if now - float(seen.get(S) or since) >= grace:
+                gone.add(S)
+    seen = {k: v for k, v in seen.items() if now - v < 7 * 86400}
+    return gone, seen
+
+
+def vsv_setup_autooff(rows, now, prune=None):
+    """🔕 Один прохід автовимкнення 🔔 «СЕТАП» (вимога 07.12). → [(uid, [SYM])]."""
+    subs = vsv_setup_subs()
+    since = _vsv_setup.setdefault('since', now)
+    gone, seen = vsv_setup_gone(rows, subs, _vsv_setup.get('seen'), now, since)
+    _vsv_setup['seen'] = seen
+    if not gone:
+        return []
+    if prune is None:
+        from web.auth import info_vsv_setup_prune as prune
+    res = prune(gone) or []
+    if res:
+        vsv_setup_subs_invalidate()
+        try:
+            from detection.activity_log import log_activity
+            for uid, _chat, syms in res:
+                for S in syms:
+                    log_activity(S, 'vsv_setup_off',
+                                 '🔕 VSV SIGNALS: монета вийшла з таблиці (рух відпрацьовано) — '
+                                 '🔔 «СЕТАП → Telegram» вимкнено автоматично',
+                                 source='VSV', extra={'uid': uid})
+        except Exception:
+            pass
+    return [(uid, syms) for uid, _c, syms in res]
+
+
 def _vsv_px(v):
     try:
         v = float(v)
@@ -3281,6 +3333,10 @@ def vsv_setup_tick(now=None, send=None):
     amap = (_rec_cache.get('amap') or (0, {}))[1] or {}
     new, st2 = vsv_setup_new(rows, amap, st, now)
     _vsv_setup['st'] = st2
+    try:
+        vsv_setup_autooff(rows, now)
+    except Exception as e:
+        print(f"[VSV-SETUP] autooff: {type(e).__name__}: {e}")
     if st2 != st:
         db = _vsv_db()
         try:

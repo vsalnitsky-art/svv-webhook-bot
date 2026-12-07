@@ -730,6 +730,42 @@ def info_vsv_setup_subscribers():
         s.close()
 
 
+def info_vsv_setup_prune(gone):
+    """🔕 Автовимкнення (вимога 07.12): прибрати монети `gone` (вийшли з таблиці
+    VSV SIGNALS — рух відпрацьовано) з `prefs['info']['vsv_setup']` УСІХ
+    користувачів. → [(uid, chat_id|None, [прибрані SYM])]."""
+    gone = {str(x).upper() for x in (gone or ()) if x}
+    if not gone:
+        return []
+    s = get_session()
+    try:
+        out = []
+        for u in s.query(User).all():
+            try:
+                prefs = json.loads(u.prefs or '{}')
+            except Exception:
+                continue
+            info = prefs.get('info') if isinstance(prefs.get('info'), dict) else None
+            syms = (info or {}).get('vsv_setup')
+            if not isinstance(syms, list) or not syms:
+                continue
+            keep = [x for x in syms if str(x).upper() not in gone]
+            if len(keep) == len(syms):
+                continue
+            info['vsv_setup'] = keep
+            u.prefs = json.dumps(prefs)[:20000]
+            out.append((u.id, str(u.telegram_chat_id) if u.telegram_chat_id else None,
+                        [str(x).upper() for x in syms if str(x).upper() in gone]))
+        if out:
+            s.commit()
+        return out
+    except Exception:
+        s.rollback()
+        return []
+    finally:
+        s.close()
+
+
 def info_trade_subscribers():
     """🤖 Торгівля з кабінету: [(uid, email, trade)] — АКТИВНІ користувачі з
     увімкненою торгівлею, яким адміністратор ДАВ право (🛡 `trade_paper` /

@@ -1127,6 +1127,18 @@
     IW.vsvSetup = d.vsv_setup.slice();
     if (typeof REC !== "undefined" && REC && REC.rows) recRender();
   }
+  // 🔕 07.12: сервер сам вимикає «СЕТАП» по монеті, що вийшла з таблиці (рух
+  // відпрацьовано) — підписана монета поза таблицею → раз на 2 хв дочитуємо свій стан.
+  var _recSetSyncAt = 0;
+  function recSetupSync(rows) {
+    if (!Array.isArray(IW.vsvSetup) || !IW.vsvSetup.length || !rows || !rows.length) return;
+    var inT = {};
+    rows.forEach(function (r) { inT[String(r.symbol || "").toUpperCase()] = 1; });
+    if (!IW.vsvSetup.some(function (S) { return !inT[S]; })) return;
+    if (Date.now() - _recSetSyncAt < 120000) return;
+    _recSetSyncAt = Date.now();
+    try { loadMine(); } catch (x) {}
+  }
   function recSetBtn(r) {
     if (!Array.isArray(IW.vsvSetup)) return "";          // без входу — кнопки немає
     var S = String(r.symbol || "").toUpperCase(), on = IW.vsvSetup.indexOf(S) >= 0;
@@ -3721,7 +3733,7 @@
     recBusy = true;
     return api("/api/info/recommended").then(function (d) {
       if (!d || !d.ok) { card.style.display = "none"; spbRender(null); return d; }
-      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; recRender(); spbRender(d); recAnRefresh(); return d;
+      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; recRender(); recSetupSync(REC.rows); spbRender(d); recAnRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { recBusy = false; return d; });
   }
   document.addEventListener("click", function (e) {

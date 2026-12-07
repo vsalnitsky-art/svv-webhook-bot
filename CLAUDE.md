@@ -10715,6 +10715,15 @@ SHORT показник бота "VSV-бабло ⚖ рівновага — на�
   як було, зверху); бот — `smart_money.html` (`.sm-watchlist{order:2}`, `1fr 280px`)
   + `vsv-theme.css` (≥901px; ≤900px `order:0`).
 Тест: `test_vsv_setup_tg_0212.py`.
+- **🔕 Автовимкнення (вимога 07.12):** монета вийшла з таблиці VSV SIGNALS (рух
+  відпрацьовано) → 🔔 «СЕТАП → Telegram» по ній вимикається САМ у всіх
+  користувачів. ЧИСТА `vsv_setup_gone(rows, subs, seen, now, since)`: монета поза
+  таблицею ≥ `VSV_SETUP_GONE_SEC` (10 хв — блимання на межі топ-20 не рахується),
+  порожня таблиця = немає даних (нічого не вимикаємо); `vsv_setup_autooff` у
+  `vsv_setup_tick` → `auth.info_vsv_setup_prune(gone)` (прибирає з
+  `prefs['info']['vsv_setup']`), 🧾 Лог `vsv_setup_off`. Сторінка: підписана монета
+  поза таблицею → `recSetupSync` раз на 2 хв дочитує свій стан (`loadMine`).
+  Тест: `test_vsv_setup_autooff_0712.py` (4).
 
 ## 🔔 SBR 15M (ЛИШЕ SCORE 100%) · 5m НА ГРАФІКУ · ◠ «ДУГА» ЯК У TV (02.12)
 - `SBR_CHART_TFS = ('15m', '1h', '4h')` — лише вибір SBR на ГРАФІКУ кабінету;
@@ -11297,7 +11306,7 @@ Pillow — рендер перевіряти через `/usr/bin/python3`.
   джерело+бік з ≥15 сигналами і від'ємним очікуванням угод не відкриває.
 - **🧠 Пам'ять супер мозку:** завершений тіньовий сигнал → `memory_case` (kind
   `qm`, ключ `q|…`, `feat` — частки Score, PD, імпульс, ризик) → `ai_memory_write`.
-- API `GET /api/qm/state` · `POST /api/qm/settings` · `GET /api/qm/export?fmt=csv|json`.
+- API `GET /api/quasimodo/state` · `POST /api/quasimodo/settings` · `GET /api/quasimodo/export?fmt=csv|json` (⚠️ НЕ `/api/qm/*` — його займає старий «QM Zone Hunter»; дубль endpoint `api_qm_settings` 07.12 поклав старт gunicorn → 502).
   UI: гармошка `qm` (деф. згорнута) перед ⚠ Аномаліями — етапи кружечками з часом
   (🌱 💧 ⚡ 🎯 🔱), Score з розкладом, QML/зона, голова/SL, TP1/2R, хронологія;
   вкладки Усі / LONG / SHORT / ⚡ біля входу; таблиці тіні за групами й монетами,
