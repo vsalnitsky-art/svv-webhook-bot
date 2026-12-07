@@ -5183,7 +5183,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         </div>
         <div id="qm-st" class="qm-st">—</div>
         <div class="qm-tabs" id="qm-tabs"></div>
-        <div style="max-height:420px;overflow:auto"><table class="tm-table qm-tbl"><thead><tr><th>Монета</th><th>Бік</th><th>Етапи: зародження → сигнал</th><th>Score</th><th>QML / зона</th><th>Голова · SL</th><th>Ціль</th><th>Хронологія</th></tr></thead><tbody id="qm-tbody"><tr><td colspan="8" style="color:#8b93a7">Завантаження…</td></tr></tbody></table></div>
+        <div style="max-height:420px;overflow:auto"><table class="tm-table qm-tbl"><thead><tr><th>Монета</th><th>Бік</th><th>Етапи: зародження → сигнал</th><th>Score</th><th>QML / зона</th><th>Голова · SL</th><th>Ціль</th><th title="Вхід (QML для MSS / ретесту — плановий) · поточна ціна · чи сетап ще придатний ЗАРАЗ">Вхід · зараз</th><th>Хронологія</th></tr></thead><tbody id="qm-tbody"><tr><td colspan="9" style="color:#8b93a7">Завантаження…</td></tr></tbody></table></div>
         <div class="qm-sub">🌑 Тінь сигналів (+2R раніше −1R за 48 год) — <b>який коефіцієнт дає кожне джерело і кожна монета</b></div>
         <div id="qm-stats"></div>
         <div class="qm-sub">🧭 Воронка: скільки патернів дійшло до кожного етапу</div>
@@ -7053,8 +7053,23 @@ function _qmRow(r) {
         '<td>' + _qmFp(r.qml) + '<br><small>' + z + '</small></td>' +
         '<td>' + _qmFp(r.head && r.head.p) + (r.sl ? '<br><small class="neg">SL ' + _qmFp(r.sl) + '</small>' : '') + '</td>' +
         '<td>' + (r.tp1 ? 'TP1 ' + _qmFp(r.tp1) : '—') + (r.tgt ? '<br><small class="pos">2R ' + _qmFp(r.tgt) + '</small>' : '') + '</td>' +
+        '<td>' + _qmActCell(r) + '</td>' +
         '<td><a href="#" onclick="qmHist(\'' + k + '\');return false">' + (r.history || []).length + ' етап.</a>' +
         (_qmOpen[k] ? '<div class="qm-hist">' + hist + '</div>' : '') + '</td></tr>';
+}
+// 07.12: вхід · поточна ціна · актуальність (рахує сервер — qm_plan / qm_actuality).
+const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['⏳', 'запізно', '#fbbf24'],
+                 tp1: ['🎯', 'TP1 пройдено — відпрацьовано', '#94a3b8'], stop: ['✕', 'за SL — зламано', '#f87171'],
+                 nodata: ['·', 'немає ціни', '#64748b']};
+function _qmActCell(r) {
+    const p = r.plan, a = r.act || {};
+    if (!p) return '—';
+    const m = _QM_ACT[a.state] || _QM_ACT.nodata;
+    const tip = (p.planned ? 'Плановий вхід = QML (сигналу ще немає)' : 'Вхід сигналу') + ' · ризик ' + p.risk_pct + '%' +
+        (a.r_now != null ? '\nЦіна від входу: ' + (a.r_now >= 0 ? '+' : '') + a.r_now + 'R' : '') +
+        (a.rr_now != null ? '\nЯкщо входити ЗАРАЗ: до 2R лишилось ' + a.rr_now + 'R на 1R ризику' : '') + (a.why ? '\n' + a.why : '');
+    return '<span title="' + tip + '">' + (p.planned ? '<small>план </small>' : '') + _qmFp(p.entry) + '<br><small>зараз ' + _qmFp(r.price) +
+        '</small> <small style="color:' + m[2] + '">' + m[0] + ' ' + m[1] + (a.state === 'late' && a.rr_now != null ? ' · R:R ' + a.rr_now : '') + '</small></span>';
 }
 function qmHist(k) { _qmOpen[k] = !_qmOpen[k]; qmRender(); }
 function qmSetDir(d) { _qmDir = d; qmRender(); }
@@ -7072,7 +7087,7 @@ function qmRender() {
     const te = document.getElementById('qm-tabs');
     if (te) te.innerHTML = tabs.map(t => '<button class="qm-tab' + (_qmDir === t[0] ? ' on' : '') + '" onclick="qmSetDir(\'' + t[0] + '\')">' + t[1] + ' (' + t[2] + ')</button>').join('');
     const tb = document.getElementById('qm-tbody');
-    if (tb) tb.innerHTML = rows.length ? rows.map(_qmRow).join('') : '<tr><td colspan="8" style="color:#8b93a7">Патернів зараз немає' + (d.settings && !d.settings.enabled ? ' — сканер вимкнено' : '') + '</td></tr>';
+    if (tb) tb.innerHTML = rows.length ? rows.map(_qmRow).join('') : '<tr><td colspan="9" style="color:#8b93a7">Патернів зараз немає' + (d.settings && !d.settings.enabled ? ' — сканер вимкнено' : '') + '</td></tr>';
     const st = d.stats || {}, su = d.src_ua || {};
     let h = '<table class="tm-table qm-agg"><thead><tr><th>Група</th><th>Сигналів</th><th>✅ +2R</th><th>Сер. R</th><th>TP1</th><th>✅ / ❌ / ⏳</th><th title="Коефіцієнт = середній R, усушений до малої вибірки (n / (n+10))">Коеф.</th></tr></thead><tbody>';
     h += _qmAgg(st.all, '<b>Усі</b>');

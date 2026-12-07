@@ -47,11 +47,12 @@
     box.appendChild(posLayer);
   }
 
-  function addPos(type, entryPrice, clickX) {
+  function addPos(type, entryPrice, clickX, opt) {
     var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
     if (!IW) return;
-    
-    var time = window.VSV_TIME ? window.VSV_TIME.at(IW, clickX) : null;
+    initPosLayer(); if (!posLayer) return;
+    opt = opt || null;
+    var time = opt && opt.time != null ? opt.time : (window.VSV_TIME ? window.VSV_TIME.at(IW, clickX) : null);
     if (time == null) time = IW.chart.timeScale().coordinateToTime(clickX);
     if (time === null) {
       var oc = IW.coin && IW.coin.ohlc;
@@ -81,11 +82,12 @@
       id: id,
       type: type,
       entry: entryPrice,
-      target: entryPrice * (1 + tpPct),
-      stop: entryPrice * (1 + slPct),
+      target: opt && opt.target != null ? opt.target : entryPrice * (1 + tpPct),
+      stop: opt && opt.stop != null ? opt.stop : entryPrice * (1 + slPct),
       time: time,
-      symbol: IW.sel || null,
-      time2: posTimeAt(IW, (window.VSV_TIME ? window.VSV_TIME.x(IW, time) : clickX) + 250),
+      symbol: (opt && opt.symbol) || IW.view || IW.sel || null,
+      tag: opt && opt.tag || null,
+      time2: opt && opt.time2 != null ? opt.time2 : posTimeAt(IW, (window.VSV_TIME ? window.VSV_TIME.x(IW, time) : clickX) + 250),
       dom: {
         wrap: wrap,
         boxProfit: wrap.querySelector(".profit.pos-box"),
@@ -148,6 +150,15 @@
 
     posList.push(pos);
     renderPositions(IW);
+    return pos;
+  }
+  /* 🔱 07.12: позиція з готовими рівнями (дорожня карта сетапу QM) і її прибирання за тегом. */
+  function placePos(o) {
+    if (!o || !o.entry) return null;
+    return addPos(o.type === "long" ? "long" : "short", o.entry, 0, o);
+  }
+  function removeTag(tag) {
+    posList.filter(function (p) { return p.tag === tag; }).forEach(removePos);
   }
 
   /* ЧИСТА (02.12): нова Y лінії Цілі / Стопу — не ближче за POS_GAP_PX до входу
@@ -246,7 +257,8 @@
     var psWidth = 60; 
 
     posList.forEach(function(pos) {
-      if (pos.symbol && IW.sel && pos.symbol !== IW.sel) { pos.dom.wrap.style.display = "none"; return; }
+      var cs = IW.view || IW.sel;
+      if (pos.symbol && cs && pos.symbol !== cs) { pos.dom.wrap.style.display = "none"; return; }
       var x1 = window.VSV_TIME ? window.VSV_TIME.x(IW, pos.time) : ts.timeToCoordinate(pos.time);
       if (x1 === null) {
         var range = ts.getVisibleLogicalRange();
@@ -921,7 +933,7 @@
 
   function init() {
     if (window.VSV_PRO) return;
-    window.VSV_PRO = { attach: attach, onData: onData };
+    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag };
     document.addEventListener("keydown", onKey);
     initTips();
 

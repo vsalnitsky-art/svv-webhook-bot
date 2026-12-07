@@ -339,10 +339,11 @@
     if (b) PERM_KEYS.forEach(function (k) { b.classList.toggle("perm-no-" + k, !pOk(k)); });
     var none = p.sec_terminal === false && p.sec_signals === false && p.sec_paper === false;
     var pn = $("#perm-note"); if (pn) pn.style.display = none ? "" : "none";
+    try { sigShowApply(); } catch (e) {}
     if (was === now) return;
     if (!started) return;
     if (p.ly_liq === false && typeof LQ !== "undefined" && LQ.on && typeof liqOff === "function") liqOff();
-    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadPaper(); loadRows();
+    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadPaper(); loadRows();
   }
 
   var TR = { allowed: null, enabled: false, coins: {}, tm: {}, log: [], keys: null, reason: "", books: ["real"], keys_allowed: false, keys_owner: "", is_admin: false };
@@ -749,7 +750,7 @@
     }).then(function (d) { authBusy = false; return d; });
   }
 
-  var REC_MS = 10000, PROFILE_MS = 15000, ACCOUNT_MS = 30000, UNIVERSE_MS = 60000;
+  var REC_MS = 10000, QM_MS = 15000, PROFILE_MS = 15000, ACCOUNT_MS = 30000, UNIVERSE_MS = 60000;
   var CHART_TFS = ["5m", "15m", "30m", "1h", "4h", "1d"];
   var OB_TFS = ["15m", "30m", "1h", "4h"];
   var VOB_TFS = ["5m", "15m", "30m", "1h", "4h"];
@@ -1096,6 +1097,7 @@
   function applyMine(d) {
     if (!d) return;
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
+    if (d.sig_show) { SIG_SHOW = { vsv: d.sig_show.vsv !== false, qm: d.sig_show.qm !== false }; sigShowApply(); }
     // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
     try { if (window.VSV_TOOLS && window.VSV_TOOLS.syncWl) window.VSV_TOOLS.syncWl(IW.wl); } catch (e) {}
     var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: IW.show_anom }) !== iwKey();
@@ -1916,6 +1918,7 @@
   function setFull(on) {
     var card = $("#iw-chart"), b = $("#iw-fs"); if (!card) return;
     on = !!on; card.classList.toggle("iw-full", on); document.body.classList.toggle("iw-full-on", on);
+    if (!on && QM.map) qmMapDraw(null);
     if (!on && IW.view) { IW.view = ""; IW.sig = ""; IW.coin = null; renderList(); loadCoin(true); }
     if (b) { b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "✕" : "⛶"; b.title = on ? "Згорнути (Esc)" : "На весь екран"; }
   }
@@ -3754,6 +3757,155 @@
   });
   document.addEventListener("vsv:language", function () { if (REC.rows.length) recRender(); });
 
+  /* ── 👁 07.12: які блоки сигналів показувати (особисто, prefs['info'].sig_show) ── */
+  var SIG_SHOW = { vsv: true, qm: true };
+  function sigShowApply() {
+    var bar = $("#sig-show"); if (bar) bar.hidden = !(PERMS && pOk("sec_signals"));
+    document.querySelectorAll("#sig-show .sig-chip[data-sig]").forEach(function (b) {
+      var on = SIG_SHOW[b.getAttribute("data-sig")] !== false;
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+    });
+    var rc = $("#rec-card"), qc = $("#qm-card");
+    if (rc) rc.classList.toggle("sig-off", SIG_SHOW.vsv === false);
+    if (qc) qc.classList.toggle("sig-off", SIG_SHOW.qm === false);
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
+    var k = b.getAttribute("data-sig"), o = {}; SIG_SHOW[k] = SIG_SHOW[k] === false; o[k] = SIG_SHOW[k];
+    sigShowApply(); if (k === "qm" && SIG_SHOW.qm) loadQm();
+    saveMine({ sig_show: o });
+  });
+
+  /* ── 🔱 QUASIMODO (07.12): лише монети біля входу + дорожня карта на графіку ── */
+  var QM = { rows: [], f: "all", meta: null, busy: false, map: "" };
+  try { QM.f = localStorage.getItem("vsv_qm_f") || "all"; } catch (e) {}
+  var QM_STAGES = ["potential", "sweep", "mss", "retest", "signal"];
+  var QM_IC = { potential: "🌱", sweep: "💧", mss: "⚡", retest: "🎯", signal: "🔱" };
+  var QM_UA = { potential: "зародження: плече H1 + L1", sweep: "sweep: ліквідність за H1 знято (голова)",
+    mss: "MSS: закриття за L1 — структуру зламано", retest: "ретест зони QML", signal: "сигнал: реакцію на ретесті підтверджено" };
+  var QM_ACT = { ok: ["✅", "можна входити", "pos"], late: ["⏳", "запізно", "warn"], nodata: ["·", "немає ціни", "muted"] };
+  function qmFp(v) { return v == null || !isFinite(v) ? "—" : fmtPrice(Math.abs(Number(v))); }
+  function qmPct(a, b) { return a && b ? ((b / a - 1) * 100) : null; }
+  function qmPctTxt(a, b) { var p = qmPct(a, b); return p == null ? "" : (p >= 0 ? "+" : "") + p.toFixed(2) + "%"; }
+  function qmSteps(r) {
+    var t = {}; (r.history || []).forEach(function (h) { if (h && h.stage) t[h.stage] = h.t; });
+    Object.keys(r.times || {}).forEach(function (k) { if (!(k in t)) t[k] = r.times[k]; });
+    return '<span class="qm-steps">' + QM_STAGES.map(function (st, i) {
+      var on = st in t, cur = r.stage === st;
+      var tip = esc(QM_UA[st]) + (on && t[st] ? " · " + locFull(t[st]) : "");
+      return '<span class="qm-step' + (on ? " on" : "") + (cur ? " cur" : "") + '" title="' + tip + '">' + QM_IC[st] + "</span>" + (i < 4 ? '<i class="qm-ln' + (on ? " on" : "") + '"></i>' : "");
+    }).join("") + "</span>";
+  }
+  function qmAct(r) {
+    var a = r.act || {}, m = QM_ACT[a.state] || QM_ACT.nodata;
+    var tip = (a.r_now != null ? "ціна від входу: " + (a.r_now >= 0 ? "+" : "") + a.r_now + "R" : "") +
+      (a.rr_now != null ? " · якщо входити зараз: R:R до цілі " + a.rr_now : "") + (a.why ? " · " + a.why : "");
+    return '<span class="qm-act ' + m[2] + '" title="' + esc(tip) + '">' + m[0] + " " + esc(m[1]) + "</span>" +
+      '<br><small class="muted">' + qmFp(r.price) + (a.rr_now != null ? " · R:R " + a.rr_now : "") + "</small>";
+  }
+  function qmRow(r) {
+    var p = r.plan || {}, sd = r.side === "LONG";
+    var side = '<span class="' + (sd ? "pos" : "neg") + '">' + (sd ? "▲ LONG" : "▼ SHORT") + "</span>";
+    var g = r.grade || "", sc = r.score || 0, scc = sc >= 80 ? "pos" : sc >= 65 ? "warn" : "muted";
+    return '<tr class="qm-row ' + (sd ? "qm-long" : "qm-short") + '" data-qm="' + esc(r.symbol + "|" + r.side) + '" title="Подвійний клік — дорожня карта на графіку">' +
+      '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span></td>" +
+      "<td>" + side + "</td><td>" + qmSteps(r) + '<br><small class="muted">' + esc(r.stage_ua || "") + "</small></td>" +
+      '<td><b class="' + scc + '">' + sc + "</b> " + esc(g) + "</td>" +
+      "<td>" + (p.planned ? '<small class="muted">план </small>' : "") + qmFp(p.entry) + '<br><small class="muted">QML ' + qmFp(r.qml) + "</small></td>" +
+      '<td class="neg">' + qmFp(p.sl) + '<br><small class="muted">' + (p.risk_pct != null ? "ризик " + p.risk_pct + "%" : "") + "</small></td>" +
+      '<td class="pos">' + qmFp(p.tp1) + '<br><small>2R ' + qmFp(p.tgt) + " " + esc(qmPctTxt(p.entry, p.tgt)) + "</small></td>" +
+      "<td>" + qmAct(r) + "</td></tr>";
+  }
+  function qmRender() {
+    var rows = QM.rows || [], n = { all: rows.length, LONG: 0, SHORT: 0 };
+    rows.forEach(function (r) { n[r.side] = (n[r.side] || 0) + 1; });
+    var lbl = { all: "Усі", LONG: "🟢 LONG", SHORT: "🔴 SHORT" };
+    document.querySelectorAll("#qm-tabs button[data-d]").forEach(function (b) {
+      var d = b.getAttribute("data-d"); b.textContent = recT(lbl[d]) + " (" + (n[d] || 0) + ")"; b.classList.toggle("on", d === QM.f);
+    });
+    var vis = rows.filter(function (r) { return QM.f === "all" || r.side === QM.f; });
+    var tb = $("#qm-body"); if (!tb) return;
+    var m = QM.meta || {};
+    tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
+      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише MSS, ретест і свіжий сигнал") + "</td></tr>";
+    var note = $("#qm-note");
+    if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
+  }
+  function loadQm() {
+    var card = $("#qm-card"); if (!card || QM.busy || !pOk("sec_signals")) return Promise.resolve(null);
+    if (SIG_SHOW.qm === false) { card.style.display = ""; return Promise.resolve(null); }
+    QM.busy = true;
+    return api("/api/info/qm").then(function (d) {
+      if (!d || !d.ok) { card.style.display = "none"; return d; }
+      card.style.display = ""; QM.rows = d.rows || []; QM.meta = d; qmRender(); qmMapRefresh(); return d;
+    }).catch(function () { return null; }).then(function (d) { QM.busy = false; return d; });
+  }
+  /* ЧИСТА: об'єкти дорожньої карти сетапу (існуючі інструменти малювання).
+     → {items: [...trend/rect/hline/text], pos: {type, entry, stop, target, time, time2}} */
+  function qmRoadmap(r, tfSec) {
+    if (!r) return null;
+    var p = r.plan || {}, sd = r.side === "LONG", col = sd ? "#00e676" : "#ff1744";
+    var pt = function (x) { return x && x.t != null && x.p != null ? x : null; };
+    var h1 = pt(r.h1), l1 = pt(r.l1), hd = pt(r.head), ms = pt(r.mss), items = [];
+    var times = {}; (r.history || []).forEach(function (h) { if (h && h.stage) times[h.stage] = h.t; });
+    Object.keys(r.times || {}).forEach(function (k) { if (!(k in times)) times[k] = r.times[k]; });
+    var seg = function (a, b, lab, c) { if (a && b) items.push({ type: "trend", t1: a.t, p1: a.p, t2: b.t, p2: b.p, color: c, label: lab || undefined }); };
+    seg(h1, l1, "", "#f5b83d");
+    seg(l1, hd, "", "#2962ff");
+    seg(hd, ms, "", col);
+    var last = ms || hd || l1 || h1, tEnd = (times.signal || times.retest || (last && last.t) || 0) + (tfSec || 3600) * 6;
+    if (r.zone && r.zone.length === 2 && h1) items.push({ type: "rect", t1: h1.t, p1: r.zone[0], t2: tEnd, p2: r.zone[1], color: "#e040fb", label: "QML зона" });
+    var txt = function (t, pr, s, c) { if (t != null && pr != null) items.push({ type: "text", t1: t, p1: pr, text: s, color: c }); };
+    if (h1) txt(h1.t, h1.p, "H1 · " + locHM(h1.t), "#f5b83d");
+    if (l1) txt(l1.t, l1.p, "L1 · " + locHM(l1.t), "#f5b83d");
+    if (hd) txt(hd.t, hd.p, "💧 sweep · голова · " + locHM(hd.t), "#2962ff");
+    if (ms) txt(ms.t, ms.p, "⚡ MSS · злам L1 · " + locHM(ms.t), col);
+    if (times.retest && r.qml) txt(times.retest, r.qml, "🎯 ретест · " + locHM(times.retest), "#e040fb");
+    if (times.signal && p.entry) txt(times.signal, p.entry, "🔱 сигнал · " + locHM(times.signal), col);
+    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 — екстремум імпульсу" });
+    var pos = null;
+    if (p.entry && p.sl && p.tgt) {
+      var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
+      pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: p.tgt, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
+    }
+    return { items: items, pos: pos };
+  }
+  var QM_TF_SEC = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
+  function qmMapDraw(r) {
+    var VT = window.VSV_TOOLS, VP = window.VSV_PRO;
+    if (VP && VP.removeTag) VP.removeTag("qm");
+    if (!r) { if (VT && VT.clearOverlay) VT.clearOverlay(); QM.map = ""; return; }
+    var m = qmRoadmap(r, QM_TF_SEC[(QM.meta || {}).tf] || 3600); if (!m) return;
+    if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items);
+    if (VP && VP.place && m.pos) { m.pos.symbol = r.symbol; VP.place(m.pos); }
+  }
+  function qmMapRefresh() {
+    if (!QM.map) return;
+    if (curSym() !== QM.map.split("|")[0]) { qmMapDraw(null); return; }
+    var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === QM.map; })[0];
+    if (r && JSON.stringify([r.stage, r.plan]) !== QM.mapSig) { QM.mapSig = JSON.stringify([r.stage, r.plan]); qmMapDraw(r); }
+  }
+  function qmOpen(key) {
+    var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === key; })[0]; if (!r) return;
+    recOpenOnChart(r.symbol);
+    QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
+    setTimeout(function () { qmMapDraw(r); }, 60);
+  }
+  document.addEventListener("dblclick", function (e) {
+    var tr = e.target.closest ? e.target.closest("#qm-body tr[data-qm]") : null; if (!tr) return;
+    if (e.target.closest("a,button")) return;
+    e.preventDefault(); qmOpen(tr.getAttribute("data-qm"));
+  });
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest) return;
+    var ib = e.target.closest("#qm-info-btn");
+    if (ib) { var box = $("#qm-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
+    var b = e.target.closest("#qm-tabs button[data-d]"); if (!b) return;
+    QM.f = b.getAttribute("data-d"); try { localStorage.setItem("vsv_qm_f", QM.f); } catch (x) {} qmRender();
+  });
+  document.addEventListener("vsv:language", function () { if (QM.rows.length) qmRender(); });
+  window.VSV_QM = { roadmap: qmRoadmap };
+
   var DENY_TXT = {
     blocked: "⛔ Ваш акаунт заблоковано адміністратором — доступ до кабінету закрито.",
     expired: "⏳ Строк вашого доступу завершився — зверніться до адміністратора для продовження.",
@@ -3830,7 +3982,7 @@
   function syncAccount() { return Promise.all([refreshNotify(), refreshTrade()]); }
   function syncAll() {
     if (document.hidden) return Promise.resolve([]);
-    return Promise.all([syncMarket(), loadRec(), syncProfile(), syncAccount(), loadUniverse()]);
+    return Promise.all([syncMarket(), loadRec(), loadQm(), syncProfile(), syncAccount(), loadUniverse()]);
   }
 
   var started = false;
@@ -3839,6 +3991,7 @@
     started = true;
     setInterval(function () { if (!document.hidden) syncMarket(); }, REFRESH);
     setInterval(function () { if (!document.hidden) loadRec(); }, REC_MS);
+    setInterval(function () { if (!document.hidden) loadQm(); }, QM_MS);
     setInterval(function () { if (!document.hidden) syncProfile(); }, PROFILE_MS);
     setInterval(function () { if (!document.hidden) syncAccount(); }, ACCOUNT_MS);
     setInterval(function () { if (!document.hidden) loadUniverse(); }, UNIVERSE_MS);

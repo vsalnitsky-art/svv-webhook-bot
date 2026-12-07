@@ -641,6 +641,7 @@ class QmEngine:
                                  'sl': d.get('sl'), 'tgt': d.get('tgt'), 'entry': d.get('entry'),
                                  'touches': d.get('touches'), 'pd_pct': d.get('pd_pct'),
                                  'disp_atr': d.get('disp_atr'), 'htf': d.get('htf'),
+                                 'atr': d.get('atr'), 'times': d.get('times'),
                                  'history': history_of(d), 'seen': d.get('seen'), 'key': d.get('key')})
             done = list(self._done[-60:])
         rows.sort(key=lambda r: (-(STAGES.index(r['stage']) if r['stage'] in STAGES else -1),

@@ -6272,7 +6272,17 @@ def register_api_routes(app):
     def api_quasimodo_state():
         from detection.quasimodo import get_qm_engine, init_qm_engine
         eng = get_qm_engine() or init_qm_engine(db=get_db())
-        return jsonify({'ok': True, 'state': eng.state()})
+        st = eng.state()
+        try:   # 07.12: план угоди + чи сетап ще придатний з ПОТОЧНОЇ ціни (одне правило з інфосайтом)
+            from web import info_portal as _ip
+            px = _ip._vsv_prices(sorted({r.get('symbol') for r in st.get('rows') or []} - {None}))
+            for r in st.get('rows') or []:
+                pl = _ip.qm_plan(r)
+                r['plan'], r['price'] = pl, px.get(r.get('symbol'))
+                r['act'] = _ip.qm_actuality(r.get('side'), pl, r['price'])
+        except Exception as e:
+            print(f"[QM] actuality: {e}")
+        return jsonify({'ok': True, 'state': st})
 
     @app.route('/api/quasimodo/settings', methods=['POST'])
     def api_quasimodo_settings():

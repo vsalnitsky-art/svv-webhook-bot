@@ -1560,7 +1560,19 @@ def user_info(prefs, uni, dfl=None):
             # ⚠ вигляд повідомлення: коротке (деф.) | повне (вимога 24.11)
             'anom_fmt': anom_fmt_norm(info.get('anom_fmt')),
             # 🛰 особисто: поява «СЕТАП» у VSV SIGNALS → Telegram — ПО МОНЕТАХ (02.12)
-            'vsv_setup': vsv_setup_norm(info.get('vsv_setup'))}
+            'vsv_setup': vsv_setup_norm(info.get('vsv_setup')),
+            # 👁 які блоки сигналів показувати на інфосайті (вимога 07.12)
+            'sig_show': sig_show_norm(info.get('sig_show'))}
+
+
+# 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
+SIG_KINDS = ('vsv', 'qm')
+
+
+def sig_show_norm(v):
+    """ЧИСТА: {kind: bool} для кожного блоку сигналів; невідоме / не dict → усі увімкнені."""
+    v = v if isinstance(v, dict) else {}
+    return {k: bool(v.get(k, True)) for k in SIG_KINDS}
 
 
 ANOM_FMTS = ('short', 'full')
@@ -1653,6 +1665,10 @@ def apply_change(cur, body, uni):
         if valid_symbol(S):
             vs = [x for x in vs if x != S] + ([S] if body['vsv_setup'].get('on') else [])
     out['vsv_setup'] = vsv_setup_norm(vs)
+    if isinstance(body.get('sig_show'), dict):   # {kind: bool}
+        cs = sig_show_norm(cur.get('sig_show'))
+        cs.update({k: bool(v) for k, v in body['sig_show'].items() if k in SIG_KINDS})
+        out['sig_show'] = cs
     out['wl'], out['sel'] = wl, sel
     return out, err
 
@@ -3399,6 +3415,126 @@ def vsv_tg_start():
         t.start()
 
 
+# ── 🔱 Quasimodo на інфосайті: лише монети «біля входу» (вимога 07.12) ──────
+# Процес QM: зародження → зняття ліквідності → MSS → ретест QML → сигнал.
+# Користувачу досить бачити монети, що вже ДІЙШЛИ до входу (MSS / ретест / свіжий
+# сигнал); зародження і sweep лишаються в боті. Дані — ТОЙ САМИЙ `QmEngine.state()`,
+# що й блок 🔱 у боті (лише читання памʼяті, біржу не смикаємо).
+QM_NEAR_STAGES = ('mss', 'retest', 'signal')
+QM_SIG_FRESH = 4 * 3600         # сигнал показуємо ще 4 год після спрацювання
+QM_TTL = 5.0
+QM_SHOW = 30
+_qm_cache = {'at': 0.0, 'data': None}
+_QM_KEYS = ('symbol', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
+            'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history')
+QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
+QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
+QM_LATE_R = 0.5                 # ціна пішла у бік угоди далі за 0.5R від входу → вхід запізно
+QM_MIN_RR_NOW = 1.0             # з поточної ціни до 2R лишилось < 1R → не входити
+
+
+def qm_plan(r):
+    """ЧИСТА: план угоди сетапу. Сигнал → рівні детектора (вхід / SL / 2R).
+    MSS / ретест → ПЛАНОВІ рівні: вхід = QML, SL = голова ± 0.1·ATR, ціль = 2R."""
+    side = (r or {}).get('side')
+    sg = -1 if side == 'SHORT' else 1
+    entry, sl, tgt = r.get('entry'), r.get('sl'), r.get('tgt')
+    planned = False
+    if not (entry and sl and tgt):
+        head = (r.get('head') or {}).get('p') if isinstance(r.get('head'), dict) else r.get('head')
+        entry = r.get('qml')
+        if not (entry and head):
+            return None
+        sl = float(head) - sg * QM_SL_BUF_ATR * float(r.get('atr') or 0)
+        risk = (sl - entry) * -sg
+        if risk <= 0:
+            return None
+        tgt = entry + sg * QM_TARGET_R * risk
+        planned = True
+    risk = abs(float(sl) - float(entry))
+    if risk <= 0:
+        return None
+    return {'entry': float(entry), 'sl': float(sl), 'tgt': float(tgt), 'tp1': r.get('tp1'),
+            'risk': risk, 'risk_pct': round(risk / abs(float(entry)) * 100, 2), 'planned': planned}
+
+
+def qm_actuality(side, plan, price):
+    """ЧИСТА: чи сетап ще придатний для входу ЗАРАЗ, з поточної ціни.
+    → {state, r_now, rr_now, why}; state: ok · late · tp1 · stop · nodata.
+    r_now — де ціна від входу в R (+ = у бік угоди); rr_now — скільки R до цілі 2R
+    лишилось на одиницю ризику до SL, якщо входити ЗАРАЗ."""
+    if not plan or not price:
+        return {'state': 'nodata', 'r_now': None, 'rr_now': None, 'why': 'немає ціни'}
+    sg = -1 if side == 'SHORT' else 1
+    e, sl, tgt, risk = plan['entry'], plan['sl'], plan['tgt'], plan['risk']
+    r_now = round((price - e) * sg / risk, 2)
+    to_sl, to_tgt = (price - sl) * sg, (tgt - price) * sg
+    rr_now = round(to_tgt / to_sl, 2) if to_sl > 0 else None
+    tp1 = plan.get('tp1')
+    if to_sl <= 0:
+        return {'state': 'stop', 'r_now': r_now, 'rr_now': None, 'why': 'ціна за SL — сетап зламано'}
+    if tp1 and (price - float(tp1)) * sg >= 0 and not plan.get('planned'):
+        return {'state': 'tp1', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже пройшла TP1 — рух відпрацьовано'}
+    if r_now > QM_LATE_R or (rr_now is not None and rr_now < QM_MIN_RR_NOW):
+        return {'state': 'late', 'r_now': r_now, 'rr_now': rr_now,
+                'why': 'ціна відійшла від входу — R:R з поточної ціни слабкий'}
+    return {'state': 'ok', 'r_now': r_now, 'rr_now': rr_now, 'why': ''}
+
+
+def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
+    """ЧИСТА: рядки `QmEngine.state()['rows']` → лише «біля входу», стиснені для сайту.
+    Сигнал — лише свіжий (≤ fresh після спрацювання) І ще придатний з поточної ціни
+    (не за SL, не пройшов TP1). Порядок: сигнал → ретест → MSS, далі Score ↓."""
+    prices = prices or {}
+    out = []
+    for r in rows or []:
+        st = (r or {}).get('stage')
+        if st not in QM_NEAR_STAGES:
+            continue
+        hist = [h for h in (r.get('history') or []) if isinstance(h, dict)]
+        if st == 'signal':
+            ts = [h.get('t') for h in hist if h.get('stage') == 'signal' and h.get('t')]
+            if not ts or now - float(ts[-1]) > fresh:
+                continue
+        d = {k: r.get(k) for k in _QM_KEYS}
+        d['history'] = [{'stage': h.get('stage'), 't': h.get('t')} for h in hist]
+        d['times'] = {k: v for k, v in (r.get('times') or {}).items() if isinstance(v, (int, float))}
+        plan = qm_plan(r)
+        px = prices.get(r.get('symbol'))
+        act = qm_actuality(r.get('side'), plan, px)
+        if act['state'] in ('stop', 'tp1'):
+            continue          # відпрацьовано / зламано — це вже не «біля входу»
+        d['plan'], d['act'], d['price'] = plan, act, px
+        out.append(d)
+    out.sort(key=lambda x: (-QM_NEAR_STAGES.index(x['stage']), -(x.get('score') or 0)))
+    return out[:limit]
+
+
+def qm_payload(now=None):
+    now = time.time() if now is None else now
+    c = _qm_cache
+    if c['data'] is not None and now - c['at'] < QM_TTL:
+        return c['data']
+    data = {'ok': True, 'rows': [], 'enabled': False, 'ts': now}
+    try:
+        import sys as _sys
+        m = _sys.modules.get('detection.quasimodo')
+        eng = m.get_qm_engine() if m and hasattr(m, 'get_qm_engine') else None
+        if eng is not None:
+            st = eng.state()
+            syms = sorted({(r or {}).get('symbol') for r in st.get('rows') or []
+                           if (r or {}).get('stage') in QM_NEAR_STAGES} - {None})
+            data.update({'rows': qm_near_rows(st.get('rows'), now, prices=_vsv_prices(syms)),
+                         'enabled': bool((st.get('settings') or {}).get('enabled')),
+                         'tf': (st.get('settings') or {}).get('tf'),
+                         'ltf': (st.get('settings') or {}).get('ltf'),
+                         'stage_ua': st.get('stage_ua') or {}})
+    except Exception as e:
+        data['error'] = str(e)[:160]
+    c['at'], c['data'] = now, data
+    return data
+
+
 def register_info_portal(app):
     from flask import jsonify, request
 
@@ -3525,6 +3661,15 @@ def register_info_portal(app):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(recommended_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/qm')
+    def api_info_qm():
+        """🔱 Quasimodo — монети «біля входу» (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(qm_payload())
         r.headers['Cache-Control'] = 'no-store'
         return r
 

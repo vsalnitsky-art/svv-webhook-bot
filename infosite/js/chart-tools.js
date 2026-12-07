@@ -1,7 +1,7 @@
 /* TradingView-style indicators and fully editable chart drawings for VSV. */
 (function(){
   "use strict";
-  var T={tool:"cursor",drawings:[],draft:null,svg:null,hint:null,selected:null,edit:null,ind:{ema20:false,ema50:false,ema200:false,volume:false,volanom:false},series:{}};
+  var T={tool:"cursor",drawings:[],overlay:[],draft:null,svg:null,hint:null,selected:null,edit:null,ind:{ema20:false,ema50:false,ema200:false,volume:false,volanom:false},series:{}};
   var STORE="vsv_chart_drawings";
   function clone(v){return JSON.parse(JSON.stringify(v))}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
@@ -91,7 +91,7 @@
   function handle(x,y,n){return '<circle class="draw-handle" data-handle="'+n+'" cx="'+x+'" cy="'+y+'" r="4"/>'}
   function drawingHTML(d,iw,draft){
     if(!d||d.symbol!==curSym(iw))return"";
-    var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(draft?" draft":"")+(T.selected===d.id?" selected":"")+(d.color?" colored":""),out="",st=d.color&&/^#[0-9a-fA-F]{6}$/.test(d.color)?' style="--dc:'+d.color+'"':"";
+    var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(d.ov?" ov":"")+(draft?" draft":"")+(T.selected===d.id?" selected":"")+(d.color?" colored":""),out="",st=d.color&&/^#[0-9a-fA-F]{6}$/.test(d.color)?' style="--dc:'+d.color+'"':"";
     if(d.type==="pencil"){
       if(!d.points||d.points.length<2)return"";
       var path=d.points.map(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
@@ -183,13 +183,13 @@
       requestAnimationFrame(tick);
       if(document.hidden)return;
       var iw=currentIW();if(!iw||!iw.chart||!iw.series||!T.svg||!window.VSV_TIME||!window.VSV_TIME.sig)return;
-      if(!T.drawings.length&&!T.draft)return;
+      if(!T.drawings.length&&!T.draft&&!T.overlay.length)return;
       var s=window.VSV_TIME.sig(iw);if(s!==T.sig){T.sig=s;render()}
     })();
   }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
-    var html=T.drawings.map(function(d){return drawingHTML(d,iw,false)}).join("");
+    var html=T.overlay.map(function(d){return drawingHTML(d,iw,false)}).join("")+T.drawings.map(function(d){return drawingHTML(d,iw,false)}).join("");
     if(T.draft)html+=drawingHTML(T.draft,iw,true);
     T.svg.innerHTML=html;T.svg.setAttribute("viewBox","0 0 "+T.svg.clientWidth+" "+T.svg.clientHeight);
     var del=document.getElementById("tv-delete-draw");if(del)del.disabled=!T.selected;
@@ -413,7 +413,11 @@
      об’єкт стає звичайним персистентним малюнком (виділення, Delete, localStorage). */
   /* 01.12: «Обсяг» — разовий: при зміні монети вимикається. */
   function volumeOff(){if(!T.ind.volume&&!T.ind.volanom)return;T.ind.volume=false;T.ind.volanom=false;syncIndUI();if(window.VSV_HOOK&&window.VSV_HOOK.volume)window.VSV_HOOK.volume(false,false)}
-  window.VSV_TOOLS={volumeOff:volumeOff,syncWl:syncWl,addMeasure:function(m){
+  /* 🔱 07.12: ТИМЧАСОВІ об'єкти (дорожня карта сетапу) — тими самими інструментами,
+     але НЕ зберігаються (ні localStorage, ні сервер) і не редагуються. */
+  function setOverlay(sym,items){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.sig=null;watchMap();render()}
+  function clearOverlay(){if(!T.overlay.length)return;T.overlay=[];render()}
+  window.VSV_TOOLS={volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};
