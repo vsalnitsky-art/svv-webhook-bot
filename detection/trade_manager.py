@@ -2370,6 +2370,9 @@ class TradeManager:
         _lo, _hi = self._px_range(symbol, False, current_price)
         if not _manual and not _ai and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
+        # 📈 Трейл прибутку ШІ (07.12): тінь усіх варіантів + застосований мозком.
+        if _ai and self._ai_trail_tick(symbol, pos, current_price, False, _lo, _hi):
+            return
         # 🎯 Вихід на кульмінації: звичайні угоди — за `use_exh_exit`, угоди ШІ —
         # за налаштуванням ШІ `exh_exit` (24.11).
         if (not _manual and (self._ai_exh_on() if _ai else True)
@@ -3063,6 +3066,8 @@ class TradeManager:
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, True, current_price)
         if not _manual and not _ai and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
+            return
+        if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if (not _manual and (self._ai_exh_on() if _ai else True)
                 and self._exh_exit_tick(symbol, pos, current_price, True, _lo, _hi, force=_ai)):
@@ -4836,6 +4841,83 @@ class TradeManager:
                f"стоп {float(st['stop_px']):g}, зараз {float(current_price):g})")
         return self._signal_exit_close(symbol, pos, current_price, is_shadow,
                                        ('exh_exit', msg))
+
+    def _ai_trail_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
+                       lo=None, hi=None) -> bool:
+        """📈 Трейл прибутку угоди ШІ (07.12). Кожен тік: тінь УСІХ варіантів
+        (`ai_trail.track`, пише `pos['ai_trail']`), а варіант, обраний мозком
+        (`AiEngine.trail_pick`: найкращий у тіні для сценарію / загалом, або
+        з налаштувань у режимі «on»), закриває угоду, коли ціна відкотилась від
+        піку на його відстань. Стоп ніколи не гірший за беззбиток із комісіями,
+        тож у мінусі цей трейл угоду НЕ закриває. Без мережі. True → закрито."""
+        try:
+            from detection import ai_signals
+            at = ai_signals._sib('ai_trail')
+            ai_s = ai_signals.ai_settings_now()
+            eng = ai_signals.get_ai_engine()
+        except Exception:
+            return False
+        if at is None:
+            return False
+        side = str(pos.get('side') or '').upper()
+        now = time.time()
+        prev = pos.get('ai_trail') if isinstance(pos.get('ai_trail'), dict) else None
+        try:
+            st = at.track(prev, side, pos.get('entry_price'), at.risk_of(pos), current_price,
+                          lo, hi, now, pos.get('opened_at'))
+        except Exception:
+            return False
+        mode = ai_s.get('profit_trail') if ai_s.get('profit_trail') in at.MODES else 'learn'
+        if 'applied' not in st:
+            key, why = None, ''
+            try:
+                if eng is not None and hasattr(eng, 'trail_pick'):
+                    key, why = eng.trail_pick(pos.get('ai_scenario') or '', side, mode,
+                                              ai_s.get('trail_variant'))
+                else:
+                    key, why = at.pick(None, '', side, mode, ai_s.get('trail_variant'))
+            except Exception:
+                key, why = None, ''
+            st['applied'], st['applied_why'] = key or '', why
+        key = st.get('applied') or ''
+        changed = (prev is None or (prev or {}).get('peak_r') != st.get('peak_r')
+                   or 'applied' not in (prev or {}))
+        v_now = (st.get('v') or {}).get(key) or {}
+        v_prev = ((prev or {}).get('v') or {}).get(key) or {}
+        pos['ai_trail'] = st
+        if key and mode != 'off' and v_now.get('on_t') and not v_prev.get('on_t'):
+            changed = True
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'sltp', f"🤖 ШІ · 📈 Озброєно трейл прибутку {key}R: пік угоди "
+                             f"{float(st.get('peak_r') or 0):+.2f}R, стоп {float(v_now.get('stop_r') or 0):+.2f}R "
+                             f"(не гірший за беззбиток) · {st.get('applied_why') or ''}",
+                             side=pos.get('side'), source='AI')
+            except Exception:
+                pass
+        if changed and now - float(st.get('_saved', 0) or 0) > 30:
+            st['_saved'] = now
+            self._persist_book(is_shadow)
+        if not key or mode == 'off':
+            return False
+        hit = at.live_hit(st, key)
+        if not hit:
+            return False
+        rk = float(st.get('risk') or at.risk_of(pos))
+        try:
+            en = float(pos.get('entry_price') or 0)
+            sgn = 1 if side == 'LONG' else -1
+            stop_px = en * (1 + sgn * float(hit['stop_r']) * rk / 100.0)
+        except (TypeError, ValueError):
+            stop_px = None
+        px = current_price
+        if is_shadow and stop_px:
+            px = paper_fill(side, 'sl', stop_px, current_price)
+        msg = (f"🤖 ШІ · 📈 Трейл прибутку {key}R: пік {float(hit.get('peak_r') or 0):+.2f}R → "
+               f"відкат до стопу {float(hit['stop_r']):+.2f}R"
+               + (f" (ціна {stop_px:g})" if stop_px else '') + f" · {st.get('applied_why') or ''}")
+        self._persist_book(is_shadow)
+        return self._signal_exit_close(symbol, pos, px, is_shadow, ('ai_trail_exit', msg))
 
     def _check_signal_exits(self, symbol: str, pos: Dict,
                             current_price: float, is_shadow: bool) -> bool:
@@ -7474,6 +7556,7 @@ class TradeManager:
                          'ai_exit': pos.get('ai_exit'), 'ai_exit_held': pos.get('ai_exit_held'),
                          'ai_opp_vob': pos.get('ai_opp_vob'),
                          'ai_loss_held': pos.get('ai_loss_held'),
+                         'ai_trail': pos.get('ai_trail'),
                          'spring_open': pos.get('spring_open'),
                          'mae_pnl_pct': closed.get('mae_pnl_pct', pos.get('mae_pnl_pct')),
                          'is_paper': bool(is_paper)})
@@ -8464,6 +8547,7 @@ class TradeManager:
             'sbr_trail_exit': '🔔⏳ VSV-SBR проти: ціна не продовжила угоду (трейл від ціни сигналу)',
             'spring_fired_exit': '💥 Пружина монети вистрілила після входу',
             'exh_exit': '🎯 Відкат від вершини: вихід на відкаті після сплеску «Виснаження» (угода закрита в плюсі або на підлозі прибутку)',
+            'ai_trail_exit': '📈 Трейл прибутку ШІ: ціна відкотилась від піку угоди на відстань трейлу (стоп не гірший за беззбиток)',
             'ai_exit': '🤖 Вихід ШІ: почались зворотні процеси (кілька незалежних свідчень)',
             'ai_pro_exit': '🧠 Професійний вихід ШІ: стоп/ціль плану, розворот 15m/1h, віддача прибутку або часовий стоп',
             'signal_exit_and': '🔗 AND: усі увімкнені вердикти проти позиції',
@@ -11806,6 +11890,7 @@ class TradeManager:
             'sbr_trail_exit': '🔔⏳ SBR трейл',
             'spring_fired_exit': '💥 Пружина вистрілила',
             'exh_exit': '🎯 Відкат від вершини',
+            'ai_trail_exit': '📈 Трейл прибутку ШІ',
             'ai_exit': '🤖 Вихід ШІ',
             'ai_pro_exit': '🧠 Проф. вихід ШІ',
             'signal_exit_and': '🔗 Signal Exit (AND)',

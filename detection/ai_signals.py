@@ -76,6 +76,11 @@ AI_DEFAULTS = {
     'struct_sl_buf_pct': 0.1,  # буфер за зоною VOB 15m, % ціни (OB — буфер Черги-3)
     # 🛑 Угода в мінусі закривається лише жорсткими причинами (ai_brain.LOSS_HARD).
     'loss_hard_only': True,
+    # 📈 ТРЕЙЛ ПРИБУТКУ (07.12): learn — варіант (активація / відстань у R)
+    # обирає супер мозок за тінню, поки переваги немає — лише тінь; on — варіант
+    # мозку, інакше `trail_variant`; off — лише тінь. Стоп не гірший за беззбиток.
+    'profit_trail': 'learn',
+    'trail_variant': '1/0.5',
     'sl_min_pct': 0.8,         # стоп не ближче N % від входу (шум 15m не вибиває)
     'sl_max_pct': 4.0,         # стоп не далі N % (0 = без стелі)
     'min_conf': 40,            # 🎯 впевненість мозку ≥ N, інакше вхід не беремо (0 = вимк)
@@ -219,6 +224,15 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['discharge_tf'] = 'v15'
     elif r.get('discharge_tf') in DISCHARGE_TFS + ('auto',):
         s['discharge_tf'] = r['discharge_tf']
+    if r.get('profit_trail') in ('learn', 'on', 'off'):
+        s['profit_trail'] = r['profit_trail']
+    _tv = str(r.get('trail_variant') or '')
+    try:
+        _a, _d = (float(x) for x in _tv.split('/'))
+        if 0.2 <= _a <= 5 and 0.1 <= _d <= 3:
+            s['trail_variant'] = f'{_a:g}/{_d:g}'
+    except (ValueError, TypeError):
+        pass
     if r.get('banner_filter') in ('smc_rdy', 'off'):
         s['banner_filter'] = r['banner_filter']
     if r.get('rdy_filter') in AI_RDY_FILTERS:
@@ -2791,6 +2805,8 @@ class AiEngine:
         self._sl_exits: List[Dict] = []
         self._sl_ovob: List[Dict] = []      # 📦 моменти протилежного VOB 5m (07.12)
         self._sl_sls: List[Dict] = []       # 🛑 тінь стопів / утримання в мінусі (07.12)
+        self._sl_trail: List[Dict] = []     # 📈 тінь трейлу прибутку (07.12)
+        self._trail_mem: Dict = {}          # 📈 вивчене з пам'яті супер мозку
         self._sl_learned: Dict = {}
         self._sl_vgood: List[Dict] = []
         self._sl_vanti: List[Dict] = []
@@ -3107,7 +3123,7 @@ class AiEngine:
                 except Exception:
                     pass
 
-    SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits')
+    SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits', 'trail')
 
     def shadow_rows(self, kind: str) -> List[Dict]:
         """⬇ Тіньові журнали для вивантаження (лише читання памʼяті). kind:
@@ -3115,8 +3131,36 @@ class AiEngine:
         entries (🎓 тінь входів) · exits (🎓 тінь виходів)."""
         src = {'dis': self._dis_shadow, 'sls': getattr(self, '_sl_sls', []),
                'ovob': getattr(self, '_sl_ovob', []), 'entries': self._sl_entries,
-               'exits': self._sl_exits}.get(kind) or []
+               'exits': self._sl_exits, 'trail': getattr(self, '_sl_trail', [])}.get(kind) or []
+        if kind == 'trail':                # варіанти — пласкими колонками для CSV
+            out = []
+            for r in list(src):
+                d = {k: v for k, v in r.items() if k != 'res'}
+                for key, x in (r.get('res') or {}).items():
+                    d[f'gain_{key}'] = x.get('gain')
+                    d[f'hit_{key}'] = 1 if x.get('hit') else 0
+                    d[f'on_min_{key}'] = x.get('on_min')
+                out.append(d)
+            return out
         return [dict(r) for r in list(src)]
+
+    def trail_stats(self) -> Dict:
+        """📈 Статистика трейлу: пам'ять супер мозку (повна історія), якщо вона
+        вже щось має, інакше — журнал тіні."""
+        at = _sib('ai_trail')
+        if at is None:
+            return {}
+        m = getattr(self, '_trail_mem', None) or {}
+        if m.get('n'):
+            return dict(m, src='memory')
+        return dict(at.stats(list(getattr(self, '_sl_trail', []) or [])), src='journal')
+
+    def trail_pick(self, scen: str, side: str, mode: str = 'learn', fixed=None) -> tuple:
+        """🧠 Варіант трейлу прибутку для нової угоди ШІ."""
+        at = _sib('ai_trail')
+        if at is None:
+            return None, ''
+        return at.pick(self.trail_stats(), scen, side, mode, fixed)
 
     def dis_shadow_state(self) -> Dict:
         recs = list(self._dis_shadow)
@@ -4287,6 +4331,11 @@ class AiEngine:
             cases = self.db.ai_memory_slim(m.LEARN_LIMIT) or []
             learned = m.learn(cases)
             learned['at'] = int(now)
+            try:                          # 📈 трейл прибутку — з УСІЄЇ пам'яті
+                _at = _sib('ai_trail')
+                self._trail_mem = _at.stats(_at.from_memory(cases)) if _at is not None else {}
+            except Exception:
+                pass
             pool = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
                     and c.get('res') and c.get('feat')][-m.KNN_POOL * 2:]
             del cases
@@ -4575,6 +4624,16 @@ class AiEngine:
                 self._sl_dirty = True
         except Exception:
             pass
+        try:                       # 📈 тінь трейлу прибутку (07.12)
+            _at = _sib('ai_trail')
+            rec_t = _at.record(closed) if _at is not None else None
+            if rec_t and not any(x.get('k') == rec_t['k'] for x in self._sl_trail):
+                self._sl_trail.append(rec_t)
+                self._sl_trail = self._sl_trail[-600:]
+                self._mem_put(_at.memory_case(rec_t))
+                self._sl_dirty = True
+        except Exception:
+            pass
         try:
             ex = closed.get('ai_exit') or {}
             r = self._sl().exit_new(closed.get('symbol'), closed.get('side'),
@@ -4655,6 +4714,10 @@ class AiEngine:
             L['sls'] = self._sl().sls_stats(list(getattr(self, '_sl_sls', []) or []))
         except Exception:
             pass
+        try:                               # 📈 тінь трейлу прибутку (07.12)
+            L['trail'] = self.trail_stats()
+        except Exception:
+            pass
         L['last'] = [{k: r.get(k) for k in ('S', 'side', 'scen', 't', 'px', 'risk', 'res', 'r',
                                             'mfe', 'mae', 'conf', 'vob15', 'block')}
                      for r in self._sl_entries[-12:]][::-1]
@@ -4669,7 +4732,8 @@ class AiEngine:
         try:
             self.db.set_setting(SL_DB, {'entries': self._sl_entries, 'exits': self._sl_exits,
                                         'ovob': list(getattr(self, '_sl_ovob', []) or []),
-                                        'sls': list(getattr(self, '_sl_sls', []) or [])})
+                                        'sls': list(getattr(self, '_sl_sls', []) or []),
+                                        'trail': list(getattr(self, '_sl_trail', []) or [])})
         except Exception:
             pass
 
@@ -4687,6 +4751,7 @@ class AiEngine:
                 -int(getattr(sl, 'OVOB_MAX', 600)):]
             self._sl_sls = [r for r in (st.get('sls') or []) if isinstance(r, dict) and r.get('k')][
                 -int(getattr(sl, 'SLS_MAX', 600)):]
+            self._sl_trail = [r for r in (st.get('trail') or []) if isinstance(r, dict) and r.get('k')][-600:]
             self._sl_learn(self._clock(), force=True)
         except Exception:
             self._sl_entries, self._sl_exits = [], []

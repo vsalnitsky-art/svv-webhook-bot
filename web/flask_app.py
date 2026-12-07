@@ -6382,14 +6382,14 @@ def register_api_routes(app):
 
     @app.route('/api/ai/shadow-export')
     def api_ai_shadow_export():
-        """⬇ Тіньові журнали ШІ (07.12): ?kind=dis|sls|ovob|entries|exits &fmt=csv|json.
+        """⬇ Тіньові журнали ШІ (07.12): ?kind=dis|sls|ovob|entries|exits|trail &fmt=csv|json.
         dis — 📊 тінь розряду (кожна точка підтвердження на КОЖНОМУ способі) ·
         sls — 🛑 тінь стопів / утримання в мінусі · ovob · entries · exits."""
         from detection.ai_signals import get_ai_engine, init_ai_engine
         eng = get_ai_engine() or init_ai_engine(db=get_db())
         kind = request.args.get('kind') or 'dis'
         if kind not in getattr(eng, 'SHADOW_KINDS', ()):
-            return jsonify({'ok': False, 'error': 'kind: dis | sls | ovob | entries | exits'}), 400
+            return jsonify({'ok': False, 'error': 'kind: dis | sls | ovob | entries | exits | trail'}), 400
         rows = eng.shadow_rows(kind)
         if request.args.get('fmt') == 'csv':
             cols = []

@@ -5056,6 +5056,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="🛑 SL за структурою (07.12, деф. УВІМК): стоп ставиться на КОЖНУ угоду ШІ за тим, чим підтверджено розряд. «📦 VOB 15m у бік розряду» → за дальньою межею зони блоку VOB 15m (LONG — під низом, SHORT — над верхом) + буфер; «1H закриття» та інші → за OB 1H → 15m → 5m + буфер. Далі межі «не ближче / не далі». Стоп виконує бот (на біржу не виставляється). Паралельно — тінь стопів нижче."><input type="checkbox" id="aip-struct-sl" onchange="aipSave()"> 🛑 SL за структурою</label>
             <label title="Буфер за зоною VOB 15m, % ціни. Для OB діє буфер з налаштувань Черги-3.">буфер VOB <input type="number" id="aip-struct-buf" min="0" max="2" step="0.05" style="width:52px" onchange="aipSave()"> %</label>
             <label class="sm-checkbox" title="🛑 Угода в МІНУСІ закривається лише важливими причинами: стоп, 🪤 хибний старт, 🧱 злам структури 15m, 💸 віддача всього прибутку, 🔥→🧽 підтверджена кульмінація проти, ✅ усі групи за вихід. Мʼякі причини (аномалії + підтвердження, розворот, сценарій, час, протилежний VOB) у мінусі лише чекають — тінь веде, що дало б закриття саме там. У плюсі все як раніше."><input type="checkbox" id="aip-loss-hard" onchange="aipSave()"> у мінусі — лише важливі причини</label>
+            <label title="📈 Трейл прибутку угоди ШІ (07.12): коли угода показала хороший результат, стоп іде за піком на задану відстань (в R — ризиках плану угоди) і закриває на відкаті; стоп ніколи не гірший за беззбиток із комісіями, тож у мінусі трейл угоду не закриває. Тінь на КОЖНІЙ угоді ШІ веде одразу 16 варіантів (активація 0.5 / 1 / 1.5 / 2R × відстань 0.3 / 0.5 / 0.75 / 1R) — статистика нижче. 🧠 мозок — супер мозок вмикає варіант, що в тіні дав стабільний плюс (≥15 угод, сер. ≥ +0.05R; спершу для того самого сценарію й боку), поки переваги немає — лише тінь. Завжди — варіант мозку, а поки його немає — варіант з поля. Вимкнено — лише тінь.">📈 трейл прибутку <select id="aip-trail" onchange="aipSave()"><option value="learn">🧠 мозок вирішує</option><option value="on">завжди</option><option value="off">лише тінь</option></select></label>
+            <label title="Варіант для режиму «завжди», поки мозок не знайшов кращого: активація / відстань у R (наприклад 1/0.5 — після піку +1R стоп іде на 0.5R за піком).">варіант <input type="text" id="aip-trail-var" style="width:52px" onchange="aipSave()"> R</label>
             <label class="sm-checkbox" title="🛑 Головний вимикач «SL з» ШІ (дефолт ВИМК). Вимкнено → на угоду ШІ Manual SL НЕ ставиться, а стоп плану (структура / ATR 15m у межах мін / макс) лишається ЛИШЕ орієнтиром ризику: R до цілі (гейт ≥ 1.3) і база еталонів. Угоду закриває вихід ШІ (сценарії, 🔥→🧽, 🪤 хибний старт, розворот, ціль…). Увімкнено → Manual SL з обраного джерела і вихід на зламі стопа плану."><input type="checkbox" id="aip-sl-on" onchange="aipSave()"> 🛑</label>
             <label title="🛑 Звідки ШІ бере стоп угоди. OB — той самий ланцюг, що глобальне «🛑 SL з» бота: блок 1H → 15m → 5m (буфер з налаштувань Черги-3), рівень лише з правильного боку ціни; блоку немає → структура / ATR 15m. Структура / ATR 15m — стоп мозку графіка (найближчий, часто тісний). % від входу — фіксований відсоток.">🛑 SL з <select id="aip-sl-src" onchange="aipSave()">
                 <option value="ob">OB 1H → 15m → 5m</option><option value="plan">структура / ATR 15m</option><option value="pct">% від входу</option></select></label>
@@ -5077,12 +5079,14 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <div id="aip-rdy-stats" style="margin-top:8px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-dis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-sls-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
+        <div id="aip-trail-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div style="margin-top:4px;font-size:11px">⬇ Тіньові журнали:
             <a class="vanom-btn" href="#" onclick="aiShadowExport('dis');return false" title="📊 Тінь розряду: кожна точка, де розряд став підтвердженим на КОЖНОМУ способі (1H, 15m, 5m, VOB, VOB 15m), і що ціна робила 24 год після">📊 розряд CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('sls');return false" title="🛑 Тінь стопів: які стопи зачепили б кожну угоду ШІ і що дало б · угоди, закриті стопом, — що ціна зробила 4 год після · утримання в мінусі">🛑 стопи CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('entries');return false" title="🎓 Тінь входів (кожна готова точка входу)">🎓 входи CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('exits');return false" title="🎓 Тінь виходів (чи вийшли вчасно)">🎓 виходи CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('ovob');return false" title="📦 Моменти протилежного VOB 5m">📦 VOB 5m CSV</a>
+            <a class="vanom-btn" href="#" onclick="aiShadowExport('trail');return false" title="📈 Тінь трейлу прибутку: кожна закрита угода ШІ — що дав би кожен із 16 варіантів трейлу (виграш у R проти факту, чи спрацював, через скільки хвилин після входу озброївся)">📈 трейл CSV</a>
         </div>
         <div id="aip-sl-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-mem" class="aip-mem"></div>
@@ -7224,7 +7228,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-loss-hard', a.loss_hard_only !== false); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-loss-hard', a.loss_hard_only !== false); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
@@ -7246,6 +7250,8 @@ function aipApply(d) {
     if (dsx) dsx.innerHTML = _aipDisStatsHTML(d.dis_shadow);
     const ssx = g('aip-sls-stats');
     if (ssx) ssx.innerHTML = _aipSlsHTML((d.selflearn || {}).sls);
+    const trx = g('aip-trail-stats');
+    if (trx) trx.innerHTML = _aipTrailHTML((d.selflearn || {}).trail);
     const slx = g('aip-sl-stats');
     if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn);
     const mmx = g('aip-mem');
@@ -7462,7 +7468,8 @@ async function aipSave() {
         max_per_30m: n('aip-max-30', 3), flip_cooldown_min: n('aip-flip', 180), hold_pot: n('aip-hold', 40),
         sl_fallback_pct: n('aip-slfb', 2), sl_source: (g('aip-sl-src') || {}).value || 'ob',
         sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked,
-        loss_hard_only: !!(g('aip-loss-hard') || {}).checked, struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
+        loss_hard_only: !!(g('aip-loss-hard') || {}).checked,
+        profit_trail: (g('aip-trail') || {}).value || 'learn', trail_variant: ((g('aip-trail-var') || {}).value || '1/0.5').trim(), struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,
         exh_exit: !!(g('aip-exh-exit') || {}).checked,
         real_from_wl: !!(g('aip-real-wl') || {}).checked,
@@ -7574,6 +7581,26 @@ function _aipSlsHTML(x) {
     return `<b>🛑 Тінь стопів</b> (угод ${x.n}): ${rows || 'даних ще мало'}<br>`
         + `<span title="${_aipEsc('Угоди, закриті стопом: за 4 год після ціна повернулась +1R у бік угоди → стоп був зарано; пішла ще −1R → стоп врятував.')}">закрито стопом ${s.n || 0}: ⏰ зарано ${s.early || 0} · ✅ врятував ${s.saved || 0} · без руху ${s.flat || 0}${s.early_pct != null ? ' (зарано ' + s.early_pct + '%)' : ''}</span>`
         + ` · <span title="${_aipEsc('Мʼякий вихід, відкладений, бо угода була в мінусі: фінальний результат угоди мінус PnL у момент утримання. Плюс = утримання дало краще.')}">утримано в мінусі ${h.n || 0}: краще ${h.better || 0} · <span style="color:${c(h.gain)}">${f(h.gain)}</span></span>`;
+}
+// 📈 Тінь трейлу прибутку (07.12): коли і в який момент вмикати
+function _aipTrailHTML(x) {
+    if (!x || !x.n) return '<b>📈 Тінь трейлу прибутку</b>: закритих угод ШІ з тінню трейлу ще немає — запис почнеться з наступної угоди.';
+    const al = x.all || {};
+    const c = v => v == null ? '#cbd5e1' : (v > 0 ? '#4ade80' : (v < 0 ? '#f87171' : '#cbd5e1'));
+    const f = v => v == null ? '—' : ((v > 0 ? '+' : '') + v + 'R');
+    const keys = Object.keys(al).sort((a, b) => (al[b].avg || 0) - (al[a].avg || 0));
+    const top = keys.slice(0, 6).map(k => {
+        const a = al[k], best = k === x.best;
+        return `<span style="margin-right:12px${best ? ';font-weight:700' : ''}" title="${_aipEsc('Активація при піку ≥ ' + k.split('/')[0] + 'R, стоп на ' + k.split('/')[1] + 'R за піком (не гірше беззбитку). Озброювався в ' + a.on + ' з ' + a.n + ' угод, спрацював ' + a.hit + '; допоміг у ' + a.better_pct + '%, нашкодив у ' + a.worse_pct + '%; медіана від входу до активації ' + (a.on_min != null ? a.on_min + ' хв' : '—') + '. Сума ' + a.sum + 'R.')}">${best ? '🧠 ' : ''}${k}: <span style="color:${c(a.avg)}">${f(a.avg)}</span> · ↑${a.better_pct}% ↓${a.worse_pct}%${a.on_min != null ? ' · ⏱' + a.on_min + 'хв' : ''}</span>`;
+    }).join('');
+    const by = x.by || {};
+    const bys = Object.keys(by).sort((a, b) => by[b].n - by[a].n).slice(0, 6).map(g =>
+        `<span style="margin-right:10px">${g.replace('|', ' ')}: ${by[g].best ? '🧠 ' + by[g].best : (by[g].top ? 'краще ' + by[g].top + ' (' + f(by[g].top_avg) + ')' : '—')} · ${by[g].n} угод</span>`).join('');
+    const pk = x.peak || {};
+    const head = x.best ? `🧠 мозок вмикає <b>${x.best}</b>` : `🎓 переваги ще немає (потрібно ≥ ${x.min_n} угод і ≥ +${x.min_gain}R) — трейл лише в тіні`;
+    return `<b>📈 Тінь трейлу прибутку</b> (угод ${x.n}${x.src === 'memory' ? ', з пам\'яті мозку' : ''}; пік ≥1R: ${pk.ge1 || 0}, ≥2R: ${pk.ge2 || 0}${pk.avg != null ? ', сер. пік ' + pk.avg + 'R' : ''}) · ${head}<br>`
+        + `<span title="${_aipEsc('Варіант = активація / відстань у R. Число — середній виграш проти фактичного виходу угоди (плюс = трейл утримав би більше). ↑ — частка угод, де допоміг, ↓ — де нашкодив, ⏱ — медіана хвилин від входу до моменту активації.')}">${top}</span>`
+        + (bys ? `<br><span style="color:#6b7280">за сценарієм:</span> ${bys}` : '');
 }
 function aiExport() {
     const days = (document.getElementById('vanom-days') || {}).value || '30';
@@ -13035,6 +13062,7 @@ function reasonLabel(r) {
         'ai_exit': '🤖 Вихід ШІ',
         'ai_pro_exit': '🧠 Проф. вихід ШІ',
         'exh_exit': '🎯 Відкат від вершини',
+        'ai_trail_exit': '📈 Трейл прибутку ШІ',
         'sbr_trail_exit': '🔔⏳ SBR трейл',
         'signal_exit_and': '🔗 AND (усі проти)',
         'pilot_target': '🎯 Автопілот (ціль)',
