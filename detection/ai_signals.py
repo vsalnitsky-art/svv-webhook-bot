@@ -2131,9 +2131,12 @@ def exit_score(side: str, vw: Optional[Dict], anoms: List[Dict], now: float,
                         tol_pct=_tol_of(vw))
     me, ot = rd[d], rd[od]
     sm = _scen()
-    xs = sm.match_exit(rd['items'], sd, {'price': _f(vw.get('price')), 'beyond': vw.get('beyond'),
+    _px0, _atr0 = _f(vw.get('price')), _f(vw.get('atr'))
+    xs = sm.match_exit(rd['items'], sd, {'price': _px0, 'beyond': vw.get('beyond'),
                                          'box_hi': _f(vw.get('box_hi')),
-                                         'box_lo': _f(vw.get('box_lo'))},
+                                         'box_lo': _f(vw.get('box_lo')),
+                                         # 07.12: ATR(1h) у % ціни — пороги X3 / X4 від волатильності
+                                         'atr_pct': (_atr0 / _px0 * 100) if (_px0 and _atr0) else None},
                        choch, now, opened_at=oa)
     xdone = [x for x in xs if x.get('complete')]
     xtop = max(xdone, key=lambda x: x['total']) if xdone else sm.best(xs)
@@ -2973,6 +2976,11 @@ class AiEngine:
         """🪤 Для виходу з угоди ШІ (TM): закрита після входу свічка повернулась
         у коробку за межу пробою. Лише кеш (монітор у мережу не ходить)."""
         return false_start_hit(side, edge, self.closed_1h(symbol), opened_at)
+
+    def structure_check(self, symbol: str, side: str, opened_at) -> Optional[Dict]:
+        """🧱 X6 «Structural Failure» (07.12) для виходу з угоди ШІ: закриті 15m
+        з КЕШУ рушія (монітор у мережу не ходить)."""
+        return _sib('ai_brain').structure_failure(side, self.closed_bars(symbol, '15m'), opened_at)
 
     def rdy_view(self, symbol: str) -> Optional[Dict]:
         """🧩 Що каже блок «VSV-Готовність» про монету (банер + вкладка)."""

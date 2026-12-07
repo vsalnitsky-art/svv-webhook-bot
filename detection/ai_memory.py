@@ -67,7 +67,8 @@ KNN_K = 30
 KNN_MIN_N = 60                 # стільки випадків того боку — і k-NN голосує
 KNN_POOL = 8000
 LEARN_LIMIT = 60000
-EXIT_ADJUSTABLE = ('close', 'reversal', 'giveback', 'target', 'time', 'ai_exit')
+# 07.12: 'reversal' прибрано — підтверджений розворот пам'ять не відкладає.
+EXIT_ADJUSTABLE = ('close', 'giveback', 'target', 'time', 'ai_exit')
 
 # причини відмови → клас воріт. Порядок важливий (перший збіг).
 _CLASSES = (

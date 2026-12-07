@@ -58,7 +58,10 @@ SCEN_LOOK_SEC = 12 * 3600       # вхід: увесь процес, що при
 SCEN_SPAN_BARS = 12             # етапи одного сценарію — у межах 12 свічок
 COMBO_BARS = 3                  # 🧽 після 🔥 — на 1–3 свічках
 ENTRY_FRESH_BARS = 2            # точка входу «свіжа» — останній етап ≤ 2 свічки тому
-NO_PROGRESS_PCT = 0.2           # X3: рух через 4 свічки менший — «без результату»
+NO_PROGRESS_PCT = 0.2           # X3: фолбек, коли ATR невідомий
+NO_PROGRESS_ATR = 0.25          # X3 (07.12): «без результату» = рух за 4 свічки < 0.25·ATR свого TF
+X4_SEP_ATR = 0.3                # X4 (07.12): друге 🧽 — інший ціновий тест (≥ 0.3·ATR від першого)
+X4_SEP_PCT = 0.25               # … фолбек, коли ATR невідомий
 HOLD_TOL_PCT = 0.35             # ціна «тримається» біля рівня реакції
 
 # 24.11: назви сетапів — у термінології професійного трейдера (Wyckoff / VSA / order flow).
@@ -66,7 +69,8 @@ ENTRY_NAMES = {'E1': '🔁 Розворот: кульмінація + абсор
                'E3': '↗ Продовження з відкату (pullback)', 'E4': '🪤 Spring — хибний пробій (sweep)'}
 EXIT_NAMES = {'X1': '🔥→🧽 Кульмінація руху угоди', 'X2': '⚡ Перехоплення ініціативи',
               'X3': '⚖ Зусилля без результату', 'X4': '🧽🧽 Подвійне поглинання проти',
-              'X5': '🪤 Аптраст (хибний пробій за угодою)'}
+              'X5': '🪤 Аптраст (хибний пробій за угодою)',
+              'X6': '🧱 Злам структури (Structural Failure)'}
 
 
 # 📘 ДОВІДНИК ПРАВИЛ (вимога 17.11: «заложи ШІ ці правила і алгоритм…»).
@@ -110,15 +114,21 @@ CATALOG = {
                     'ціна пішла за рівень першої реакції'],
          'why': 'ініціативу перехопила протилежна сторона'},
         {'key': 'X3', 'name': EXIT_NAMES['X3'],
-         'stages': ['≥2 реакції за угодою без руху ціни', 'зустрічна реакція або CHoCH проти'],
+         'stages': ['≥2 реакції за угодою, після яких ціна за 4 свічки пройшла < 0.25·ATR', 'зустрічна реакція або CHoCH проти'],
          'why': 'обсяг є, а результату немає — рух угоди слабне'},
         {'key': 'X4', 'name': EXIT_NAMES['X4'],
-         'stages': ['перше 🧽 проти угоди', 'друге 🧽 проти (не спростоване)'],
-         'why': 'двічі поглинули рух угоди — сторона втрачає контроль'},
+         'stages': ['перше 🧽 проти угоди', 'друге 🧽 проти на ІНШОМУ ціновому тесті (≥ 0.3·ATR від першого)',
+                    'підтвердження: свічка проти / CHoCH проти'],
+         'why': 'двічі поглинули рух угоди на різних рівнях — сторона втрачає контроль'},
         {'key': 'X5', 'name': EXIT_NAMES['X5'],
          'stages': ['ціна вибила межу діапазону за угодою', 'реакція проти і повернення в діапазон',
                     'підтвердження: свічка проти / CHoCH проти'],
          'why': 'Wyckoff Upthrust / UTAD: пробій за угодою не прийняли — пастка, розворот'},
+        {'key': 'X6', 'name': EXIT_NAMES['X6'],
+         'stages': ['останній значущий свінг 15m (5 свічок з кожного боку) — опора угоди',
+                    'закрита свічка пробила його на ≥ 0.3·ATR(14)',
+                    'наступна закрита свічка не повернула ціну за рівень'],
+         'why': 'ринок розвернувся і без аномалій обсягу — структура угоди зламана (захисний вихід)'},
     ],
     'rules': ['Рахуються лише реакції, прочитані за правилами «⚠ Аномалій»: рівень, тренд до, підтвердження наступною свічкою або CHoCH.',
               'Вхід — лише коли сценарій пройдено ПОВНІСТЮ і точка свіжа (останній етап ≤ 2 свічки тому); запізнілий сценарій не торгуємо.',
@@ -165,6 +175,14 @@ def _after(items, t, pred, span=None):
         if pred(it):
             return it
     return None
+
+
+def _atr_tf_pct(ctx, it) -> Optional[float]:
+    """ATR у % ціни для TF реакції: ctx['atr_pct'] — ATR(1h); 15m ≈ ½ (√4)."""
+    a = _f((ctx or {}).get('atr_pct'))
+    if not a or a <= 0:
+        return None
+    return a * (0.5 if (it or {}).get('tf') == '15m' else (2.0 if (it or {}).get('tf') == '4h' else 1.0))
 
 
 def _counter(items, t, d, roles=('reversal', 'shift', 'continuation', 'start', 'combo')):
@@ -445,9 +463,12 @@ def _x2(items, d, ctx, choch, now):
 
 
 def _x3(items, d, ctx, choch, now):
+    def _thr(it):
+        a = _atr_tf_pct(ctx, it)
+        return NO_PROGRESS_ATR * a if a else NO_PROGRESS_PCT
     weak = [it for it in items if it.get('dir') == d and it.get('role') in ('continuation', 'start')
             and _f(it.get('o4')) is not None
-            and _f(it['o4']) * (1 if d == 'up' else -1) < NO_PROGRESS_PCT]
+            and _f(it['o4']) * (1 if d == 'up' else -1) < _thr(it)]
     s1 = _st('effort', '≥2 реакції за угодою без руху ціни (зусилля без результату)',
              weak[1] if len(weak) >= 2 else None)
     nx, nw = None, ''
@@ -467,11 +488,30 @@ def _x4(items, d, ctx, choch, now):
     a1 = abs_[0] if abs_ else None
     a2 = None
     if a1:
+        p1 = _f(a1.get('price'))
+        a = _atr_tf_pct(ctx, a1)
+        sep = X4_SEP_ATR * a if a else X4_SEP_PCT
+
+        def _other_test(x):
+            p2 = _f(x.get('price'))
+            return bool(p1 and p2 and abs(p2 / p1 - 1) * 100 >= sep)
         a2 = _after(items, _f(a1['t']), lambda x: x.get('kind') == 'absorb'
-                    and x.get('dir') == _od(d) and x.get('conf') is not False,
+                    and x.get('dir') == _od(d) and x.get('conf') is not False and _other_test(x),
                     6 * _bar(a1))
+    cf, cw = None, ''
+    if a2:
+        t2 = _f(a2['t'])
+        if a2.get('conf') is True:
+            cf, cw = t2, 'свічка закрилась проти угоди'
+        elif choch and choch.get('dir') == _od(d) and (_f(choch.get('t')) or 0) >= _f(a1['t']):
+            cf, cw = max(t2, _f(choch['t'])), '🔀 CHoCH проти угоди'
+        else:
+            c = _after(items, t2, lambda x: x.get('dir') == _od(d) and x.get('conf') is True)
+            if c:
+                cf, cw = _f(c['t']), c.get('why') or 'підтверджена реакція проти'
     return [_st('a1', 'перше 🧽 проти угоди', a1),
-            _st('a2', 'друге 🧽 проти (не спростоване)', a2)], ''
+            _st('a2', 'друге 🧽 проти на іншому ціновому тесті', a2),
+            _st('confirm', 'підтвердження (свічка / CHoCH проти)', t=cf, why=cw)], ''
 
 
 def match_exit(items: List[Dict], side: str, ctx: Optional[Dict] = None,

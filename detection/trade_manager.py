@@ -4887,6 +4887,16 @@ class TradeManager:
                     fs = eng0.false_start_check(symbol, pos.get('side'), _dsc['edge'], opened)
             except Exception:
                 fs = None
+        # 🧱 X6 «Structural Failure» (07.12): значущий свінг 15m пробито закриттям
+        # і не повернуто — вихід навіть без аномалій обсягу (захисний).
+        sf = None
+        if opened:
+            try:
+                eng2 = ai_signals.get_ai_engine()
+                if eng2 is not None and hasattr(eng2, 'structure_check'):
+                    sf = eng2.structure_check(symbol, pos.get('side'), opened)
+            except Exception:
+                sf = None
         # 🧠 супровід за планом мозку графіка (кеш барів; немає → HOLD)
         pro_d = self._ai_plan_follow(symbol, pos, current_price, ai_signals)
         _sibm = getattr(ai_signals, '_sib', None)
@@ -4896,8 +4906,8 @@ class TradeManager:
             from detection import ai_brain
         try:
             m = ai_brain.exit_merge(pos.get('side'), r, pro_d, mode, pos.get('ai_plan'),
-                                    current_price, charge=charge, false_start=fs)
-        except TypeError:                     # старіший ai_brain без charge=
+                                    current_price, charge=charge, false_start=fs, structure=sf)
+        except TypeError:                     # старіший ai_brain без charge= / structure=
             m = ai_brain.exit_merge(pos.get('side'), r, pro_d, mode, pos.get('ai_plan'), current_price)
         pos['ai_exit'] = {'score': r['score'], 'parts': r['parts'], 'ready': m['close'],
                           'hold': r.get('hold'), 'notes': ((r.get('flow_notes') or []) + m['notes'])[:8],

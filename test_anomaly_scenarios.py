@@ -143,7 +143,14 @@ def test_exit_scenarios_after_entry_only():
     _check(not late['complete'], '🔥 до входу — не етап виходу')
     x4 = [_an('absorb', 3 * H, hint='dn', price=105.0), _an('absorb', H, hint='dn', price=105.5)]
     r4 = _get(S.match_exit(_items(x4), 'LONG', {'price': 104.0}, None, NOW, oa), 'X4')
-    _check(r4['complete'], f'X4 подвійне поглинання проти: {S.stages_text(r4)}')
+    # 07.12: два 🧽 без підтвердження — лише 2/3, угоду ще не закривають
+    _check(not r4['complete'] and r4['done'] == 2, f'X4 без підтвердження — не вихід: {S.stages_text(r4)}')
+    x4c = [_an('absorb', 3 * H, hint='dn', price=105.0), _an('absorb', H, hint='dn', price=105.5, o1=-0.3)]
+    r4 = _get(S.match_exit(_items(x4c), 'LONG', {'price': 104.0}, None, NOW, oa), 'X4')
+    _check(r4['complete'], f'X4 подвійне поглинання проти + підтвердження: {S.stages_text(r4)}')
+    same = [_an('absorb', 3 * H, hint='dn', price=105.0), _an('absorb', H, hint='dn', price=105.05, o1=-0.3)]
+    r4 = _get(S.match_exit(_items(same), 'LONG', {'price': 104.0}, None, NOW, oa), 'X4')
+    _check(not r4['complete'], f'X4: той самий ціновий тест — не друге поглинання: {S.stages_text(r4)}')
     x3 = [_an('side', 4 * H, hint='up', o4=0.05, price=105.0),
           _an('spike', 3 * H, bar_dir='up', o4=-0.1, price=105.1),
           _an('side', H, hint='dn', price=104.8)]
@@ -163,7 +170,7 @@ def test_exit_scenarios_after_entry_only():
 def test_exit_score_uses_scenarios():
     oa = NOW - 6 * H
     vw = {'box_hi': 112.0, 'box_lo': 100.0, 'price': 104.0}
-    x4 = [_an('absorb', 3 * H, hint='dn', price=105.0), _an('absorb', H, hint='dn', price=105.5)]
+    x4 = [_an('absorb', 3 * H, hint='dn', price=105.0), _an('absorb', H, hint='dn', price=105.5, o1=-0.3)]
     r = A.exit_score('LONG', vw, x4, NOW, opened_at=oa, look=6 * H)
     _check(r['verdict'] == 'scenario' and A.exit_decide(r, 'all') and r['scenario']['key'] == 'X4',
            f'сценарій виходу завершено → вихід: {r["verdict"]} {r.get("scenario_text")}')
@@ -173,7 +180,7 @@ def test_exit_score_uses_scenarios():
 def test_catalog_matches_code_and_page():
     cat = S.CATALOG
     _check([x['key'] for x in cat['entry']] == ['E1', 'E2', 'E3', 'E4']
-           and [x['key'] for x in cat['exit']] == ['X1', 'X2', 'X3', 'X4', 'X5'], 'усі сценарії в довіднику')
+           and [x['key'] for x in cat['exit']] == ['X1', 'X2', 'X3', 'X4', 'X5', 'X6'], 'усі сценарії в довіднику')
     for sc in S.match_entry([], 'LONG', {}, None, NOW):
         _check(len(sc['stages']) == len(next(x for x in cat['entry'] if x['key'] == sc['key'])['stages']),
                f'етапи {sc["key"]} = довідник')

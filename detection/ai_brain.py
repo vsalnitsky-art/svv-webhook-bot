@@ -49,6 +49,11 @@ HOLD_BLOCK = 0.6            # свіже продовження за угодо�
 ANOM_GATE = 0.3             # «аномалії кажуть закривати» (як у ai_signals)
 GIVEBACK_PEAK_R = 1.0       # віддача прибутку рахується від піку ≥ 1R
 GIVEBACK_SHARE = 0.5        # … і поточний R ≤ половини піку
+LOST_R = 0.1                # 💸 прибуток ≥1R повністю віддано: R упав до ≤ цього (07.12)
+X6_SWING = 5                # 🧱 X6: «значущий» свінг 15m — 5 свічок з кожного боку
+X6_ATR_K = 0.3              # … пробій закриттям далі рівня на ≥ 0.3·ATR(14) 15m
+X6_ATR_N = 14
+X6_TF_SEC = 900
 
 CHECK_UA = {
     'direction': '🧭 напрямок',
@@ -76,11 +81,16 @@ EXIT_VERDICT_UA = {
     'watch': '👁 аномалії проти — чекаємо підтвердження',
     'wait': '⏳ ціна / прибуток без аномалій — чекаємо',
     'none': '· свідчень за вихід немає',
+    'structure': '🧱 X6: структуру зламано — значущий свінг пробито закриттям і не повернуто',
+    'lost': '💸 прибуток ≥1R повністю віддано',
 }
-PROTECTIVE = ('invalid', 'false_start', 'scenario', 'combo', 'all')
-# 🌀 Заряд у бік угоди (22.11) стримує СЛАБКІ причини виходу; сильні —
-# стоп зламано, 🔥→🧽, усі групи, ціль плану, віддача від піку — діють завжди.
-CHARGE_HOLDABLE = ('scenario', 'close', 'reversal', 'time')
+# 07.12: підтверджений злам структури (X6) і повністю віддані ≥1R — теж захисні.
+PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo', 'all')
+# 🌀 Заряд у бік угоди (22.11) стримує лише М'ЯКІ причини виходу (07.12, аналіз
+# «Smart Money Exit»): заряд рахується по закритих 1h-барах і лишається високим,
+# коли структура вже розвернулась — тож завершений сценарій X1–X6 і
+# підтверджений розворот 15m/1h він більше НЕ відкладає.
+CHARGE_HOLDABLE = ('close', 'time')
 CLOSE_CONFIRMED = PROTECTIVE + ('close', 'reversal', 'giveback', 'target', 'time')
 PRO_REASON = {'professional_reversal': 'reversal', 'professional_profit_giveback': 'giveback',
               'professional_time_stop': 'time', 'professional_invalidation': 'invalid',
@@ -244,9 +254,82 @@ def plan_from_pro(pro_d: Optional[Dict]) -> Optional[Dict]:
             'risk_pct': _f(er.get('risk_pct')), 'net_rr': _f(er.get('net_rr_after_costs'))}
 
 
+def _bv(b, *keys):
+    for k in keys:
+        v = _f((b or {}).get(k))
+        if v is not None:
+            return v
+    return None
+
+
+def _bt(b) -> Optional[float]:
+    t = _f((b or {}).get('t'))
+    if t is None:
+        return None
+    return t / 1000.0 if t > 1e12 else t
+
+
+def structure_failure(side: str, bars: List[Dict], opened_at, size: int = X6_SWING,
+                      atr_k: float = X6_ATR_K, tf_sec: int = X6_TF_SEC) -> Optional[Dict]:
+    """🧱 X6 «Structural Failure» (07.12). ЧИСТА. Угода LONG: останній
+    підтверджений свінг-мінімум 15m (`size` свічок з кожного боку) — опора
+    висхідної структури. Закрита ПІСЛЯ входу свічка закрилась нижче нього на
+    ≥ `atr_k`·ATR(14) (displacement), і НАСТУПНА закрита свічка не повернула
+    ціну вище рівня → структуру зламано. SHORT — дзеркально (свінг-максимум).
+    Не залежить від аномалій обсягу. `bars` — ЗАКРИТІ свічки за часом.
+    → {level, break_t, close, confirm_close, atr, tf} | None."""
+    sd = str(side).upper()
+    if sd not in ('LONG', 'SHORT'):
+        return None
+    oa = _f(opened_at)
+    rows = []
+    for b in bars or []:
+        t, h, l, c = _bt(b), _bv(b, 'h', 'high'), _bv(b, 'l', 'low'), _bv(b, 'c', 'close', 'p')
+        if None in (t, h, l, c):
+            continue
+        rows.append((t, h, l, c))
+    rows.sort(key=lambda x: x[0])
+    n = len(rows)
+    if n < 2 * size + X6_ATR_N + 2 or oa is None:
+        return None
+    lo_side = sd == 'LONG'
+    piv = []                                  # (індекс підтвердження, рівень)
+    for i in range(size, n - size):
+        v = rows[i][2] if lo_side else rows[i][1]
+        left = [r[2] if lo_side else r[1] for r in rows[i - size:i]]
+        right = [r[2] if lo_side else r[1] for r in rows[i + 1:i + size + 1]]
+        if lo_side and v < min(left) and v <= min(right):
+            piv.append((i + size, v))
+        elif not lo_side and v > max(left) and v >= max(right):
+            piv.append((i + size, v))
+    if not piv:
+        return None
+    for j in range(X6_ATR_N, n - 1):
+        if rows[j][0] + tf_sec <= oa:         # свічка закрилась до входу — не подія угоди
+            continue
+        lv = [p for k, p in piv if k < j]
+        if not lv:
+            continue
+        level = lv[-1]
+        trs = []
+        for k in range(j - X6_ATR_N + 1, j + 1):
+            pc = rows[k - 1][3]
+            trs.append(max(rows[k][1] - rows[k][2], abs(rows[k][1] - pc), abs(rows[k][2] - pc)))
+        atr = sum(trs) / len(trs) if trs else 0.0
+        if atr <= 0:
+            continue
+        c, c2 = rows[j][3], rows[j + 1][3]
+        beyond = (level - c) if lo_side else (c - level)
+        held = (c2 < level) if lo_side else (c2 > level)
+        if beyond >= atr_k * atr and held:
+            return {'level': level, 'break_t': rows[j][0], 'close': c, 'confirm_close': c2,
+                    'atr': round(atr, 10), 'tf': '15m'}
+    return None
+
+
 def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str = 'confirmed',
                plan: Optional[Dict] = None, price=None, charge: Optional[Dict] = None,
-               false_start: Optional[Dict] = None) -> Dict:
+               false_start: Optional[Dict] = None, structure: Optional[Dict] = None) -> Dict:
     """🤖 Рішення про вихід ОДНИМ мозком: вердикт ⚠ аномалій (`exit_score`) +
     супровід за планом (`manage_position`). Повертає вердикт, групи, чек-лист."""
     sd = str(side).upper()
@@ -279,7 +362,11 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
     trend_turn = bool(mon.get('trend_against') and mon.get('momentum_against'))
     giveback = pr == 'giveback' or (peak_r is not None and r_now is not None and peak_r >= GIVEBACK_PEAK_R
                                     and r_now <= GIVEBACK_SHARE * peak_r)
-    price_g = bool(g.get('price')) or reversal or trend_turn
+    # 💸 Прибуток ≥1R ПОВНІСТЮ віддано (07.12, кейс NBIS: +1.24R → −1.17R без
+    # виходу): віддача від піку чекала розвороту тренду, а аномалій не було.
+    lost = (peak_r is not None and r_now is not None and peak_r >= GIVEBACK_PEAK_R
+            and r_now <= LOST_R)
+    price_g = bool(g.get('price')) or reversal or trend_turn or bool(structure)
     profit_g = bool(g.get('profit')) or tgt_hit or giveback
     anom_g = bool(g.get('anom'))
     groups = {'anom': anom_g, 'price': price_g, 'profit': profit_g}
@@ -299,6 +386,13 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
         verdict = 'false_start'
         notes.append(f"🪤 1h-свічка закрилась {false_start.get('close')} за межею пробою "
                      f"{false_start.get('edge')} — розряд не відбувся")
+    elif structure:
+        verdict = 'structure'
+        notes.append(f"🧱 свінг {structure.get('level')} ({structure.get('tf') or '15m'}) пробито закриттям "
+                     f"{structure.get('close')} і не повернуто ({structure.get('confirm_close')})")
+    elif lost:
+        verdict = 'lost'
+        notes.append(f'💸 пік {peak_r}R → зараз {r_now}R — прибуток повністю віддано')
     elif av in ('scenario', 'combo'):
         verdict = av
     elif anom_g and price_g and profit_g and hold < ANOM_GATE:
@@ -342,6 +436,8 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
         {'k': 'tgt', 'label': '🎯 ціль плану', 'v': 1.0 if tgt_hit else 0.0, 'say': 'close' if tgt_hit else ''},
         {'k': 'giveback', 'label': '💸 віддача від піку ≥1R', 'v': 1.0 if giveback else 0.0,
          'say': 'close' if giveback else ''},
+        {'k': 'structure', 'label': '🧱 X6 злам структури 15m', 'v': 1.0 if structure else 0.0,
+         'say': 'close' if structure else ''},
     ]
     return {'side': sd, 'verdict': verdict, 'verdict_ua': EXIT_VERDICT_UA[verdict], 'close': close,
             'mode': mode, 'groups': groups, 'checklist': checklist, 'notes': notes,
@@ -368,10 +464,10 @@ RULES = {
     ],
     'exit': [
         '🎓 Самонавчання: кожен вихід ШІ ведеться в тіні 4 год; причина, що частіше виявлялась «зарано» (ціна пішла ще на 1R у бік угоди), сама вже не закриває — потрібне ще одне свідчення. Захисні виходи не чіпаються.',
-        'Захисне (обидва режими): 🛑 ціна зламала стоп плану (лише коли «SL з» ШІ увімкнено) · 🪤 хибний старт (E2: закрита 1h-свічка повернулась у коробку) · 🧩 сценарій виходу (X1–X5) · підтверджений 🔥→🧽 · ✅ усі три групи (аномалії · ціна · прибуток).',
+        'Захисне (обидва режими): 🛑 ціна зламала стоп плану (лише коли «SL з» ШІ увімкнено) · 🪤 хибний старт (E2: закрита 1h-свічка повернулась у коробку) · 🧱 X6 злам структури (останній значущий свінг 15m пробито закриттям на ≥0.3·ATR і наступна свічка не повернула) · 💸 прибуток ≥1R повністю віддано (R ≤ 0.1) · 🧩 сценарій виходу (X1–X5) · підтверджений 🔥→🧽 · ✅ усі три групи (аномалії · ціна · прибуток).',
         '«Аномалії + підтвердження» ще закриває: аномалії + ціна або прибуток · 🔀 підтверджений розворот 15m/1h (дві закриті свічки) · 💸 віддача ≥ ½ піку (пік ≥ 1R) · 🎯 ціль плану · ⏳ 8 год без результату, сильніший протилежний бік.',
         'Свіже ⚡/📈 продовження ЗА угодою тримає все, крім захисного. Немає даних графіка — працюють аномалії, стоп плану і далі діє.',
-        '🌀 Поки заряд Пружини в бік угоди ≥ порогу (налаштування ШІ), слабкі причини (сценарій виходу, аномалії + підтвердження, розворот 15m/1h, час) — «ще зарано»; стоп плану, 🔥→🧽, усі групи, ціль і віддача від піку діють завжди.',
+        '🌀 Поки заряд Пружини в бік угоди ≥ порогу (налаштування ШІ), лише м\'які причини (аномалії + підтвердження, час) — «ще зарано»; завершений сценарій X1–X6, підтверджений розворот 15m/1h, стоп плану, 🔥→🧽, усі групи, ціль і віддача від піку діють завжди (07.12: заряд по закритих 1h-барах лишається високим, коли структура вже розвернулась).',
         '🎯 Вихід на кульмінації (налаштування ШІ, деф. увімкнено): «Виснаження» угоди ≥ порогу або сплеск у бік угоди, поки угода в плюсі → стоп ведеться від вершини на N·ATR(1h), закриття на першому відкаті (пороги — з Exit Rules Trade Manager). Діє окремо від вердикту ШІ і попри заряд Пружини.',
     ],
 }

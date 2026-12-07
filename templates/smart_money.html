@@ -7053,12 +7053,23 @@ function _aiEventT(c) {
         .map(Number).filter(v => isFinite(v) && v > 0);
     return ts.length ? Math.max(...ts) : 0;
 }
+// 📊 Historical Probability (07.12): частка схожих випадків пам'яті мозку (k-NN),
+// що закрились ✅ (+1.5R раніше −1R). ОКРЕМО від «сили сигналу» — це не одне й те саме.
+function _aiHistP(c, block) {
+    const k = c && c.knn;
+    if (!k || !k.ok || k.p_win == null) return '';
+    const p = Math.round(Number(k.p_win) * 100), col = p >= 45 ? '#4ade80' : (p >= 33 ? '#fbbf24' : '#f87171');
+    const r = k.exp_r != null ? ` · ${Number(k.exp_r) >= 0 ? '+' : ''}${Number(k.exp_r).toFixed(2)}R` : '';
+    const t = `Historical Probability: ${p}% схожих випадків пам'яті закрились ✅ (+1.5R раніше −1R)${r ? ', очікувано' + r : ''} · схожих: ${k.n || '—'}`;
+    const h = `<span style="color:${col}" title="${t}">📊 історично ${p}%${r}</span>`;
+    return block ? `<div class="ai-sub">${h}</div>` : ` · ${h}`;
+}
 function _aiDecision(c) {
     const b = c.best === 'LONG' ? c.long : c.short;
     const sc = b && b.scenario;
     const arrow = c.best === 'LONG' ? '▲' : '▼', col = c.best === 'LONG' ? '#4ade80' : '#f87171';
     if (sc && sc.ready && !b.veto && c.block) return `<span style="color:#fbbf24" title="${String(c.block).replace(/"/g, '&quot;')}">⛔ ${arrow} точка є, не відкрито<div class="ai-sub ai-ell">${String(c.block).replace(/</g, '&lt;')}</div></span>`;
-    if (sc && sc.ready && !b.veto) return `<b style="color:${col}">✅ ${arrow} точка входу</b>${c.confidence != null ? `<div class="ai-sub">🎯 впевненість ${c.confidence}</div>` : ''}`;
+    if (sc && sc.ready && !b.veto) return `<b style="color:${col}">✅ ${arrow} точка входу</b>${c.confidence != null ? `<div class="ai-sub">🎯 сила сигналу ${c.confidence}${_aiHistP(c)}</div>` : _aiHistP(c, true)}`;
     if (sc && sc.broken) return `<span style="color:#6b7280" title="${String(sc.broken).replace(/"/g, '&quot;')}">✗ злам</span>`;
     if (sc && sc.stale) return '<span style="color:#94a3b8">⌛ запізно</span>';
     if (sc && sc.done) return `<span style="color:#fbbf24">⏳ ${arrow} формується ${sc.done}/${sc.total}</span>`;
@@ -19893,9 +19904,9 @@ function springTradeCellHTML(p) {
 // 🤖 Вихід ШІ (17.11): стан рішення за аномаліями — значок у колонці 🚨.
 // Три крапки = групи свідчень «аномалії · ціна · прибуток» (зелена — за вихід);
 // у підказці — вердикт і повний чек-лист.
-const _AIX_ICON = {invalid: '🛑', false_start: '🪤', scenario: '🧩', all: '✅', combo: '🔥', close: '⚠', reversal: '🔀',
+const _AIX_ICON = {invalid: '🛑', false_start: '🪤', structure: '🧱', lost: '💸', scenario: '🧩', all: '✅', combo: '🔥', close: '⚠', reversal: '🔀',
                    giveback: '💸', target: '🎯', time: '⏳', hold: '⚡', watch: '👁', wait: '⏳', charged: '🌀', none: '·'};
-const _AIX_COL = {invalid: '#f87171', false_start: '#f87171', scenario: '#f87171', all: '#f87171', combo: '#f87171', close: '#fb923c',
+const _AIX_COL = {invalid: '#f87171', false_start: '#f87171', structure: '#f87171', lost: '#f87171', scenario: '#f87171', all: '#f87171', combo: '#f87171', close: '#fb923c',
                   reversal: '#fb923c', giveback: '#fb923c', target: '#fb923c', time: '#fb923c', hold: '#4ade80',
                   watch: '#fbbf24', wait: '#94a3b8', charged: '#4ade80', none: '#64748b'};
 function aiExitChipHTML(p) {

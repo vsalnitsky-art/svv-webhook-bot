@@ -44,8 +44,9 @@ ENTRY_MAX = 3000
 EXIT_MAX = 600
 VIRTUAL_W = 0.5                 # вага віртуального досвіду в мозку еталонів
 DIS_MIN_DONE = 20               # тінь TF розряду: стільки завершених, щоб обирати «авто»
-PROTECTIVE = ('invalid', 'false_start', 'scenario', 'combo', 'all')
-ADJUSTABLE = ('close', 'reversal', 'giveback', 'target', 'time')
+PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo', 'all')
+# 07.12: підтверджений розворот 15m/1h — не «м'яка» причина, навчання його не відкладає.
+ADJUSTABLE = ('close', 'giveback', 'target', 'time')
 SCEN_UA = {'E1': '🔁 Розворот (climax)', 'E2': '💥 Пробій (squeeze)',
            'E3': '↗ Продовження (pullback)', 'E4': '🪤 Spring (sweep)'}
 
