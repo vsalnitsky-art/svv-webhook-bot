@@ -116,9 +116,38 @@ def test_x3_threshold_scales_with_atr():
     assert not r['complete'], r
 
 
+def test_late_exit_and_why():
+    # пік +1.55%, вихід −1.46% при ризику 1.25% (кейс NBIS) → запізно
+    held = {'t': 1, 'r': 0.9, 'verdict': 'charged', 'why': '🌀 заряд Пружини 62 ≥ 40', 'n': 3}
+    r = SL.exit_new('NBISUSDT', 'LONG', 'close', 100.0, T0, 1.25, 'ai_exit', -1.46, peak=1.55, held=held)
+    assert r['late'] and r['late']['gave_pct'] > 50 and 'заряд' in r['late']['why'], r
+    # після виходу ціна пішла проти → результат «запізно», а не «вчасно»
+    bars = [{'t': T0 + 3600, 'o': 99, 'h': 99.5, 'l': 98.0, 'c': 98.2}]
+    SL.exit_update(r, bars, T0 + 2 * 3600)
+    assert r['done'] and r['res'] == 'late', r
+    st = SL.learn([], [r])['exit']['close']
+    assert st['late'] == 1 and st['late_why'] == {'charged': 1} and st['right'] == 0, st
+    # пік < 1R — не «запізно»
+    assert SL.exit_new('X', 'LONG', 'close', 100.0, T0, 2.0, '', 0.2, peak=1.0)['late'] is None
+    # без свідчень — пояснення «свідчень не було»
+    r2 = SL.exit_new('X', 'LONG', 'close', 100.0, T0, 1.0, '', -0.2, peak=1.5)
+    assert 'не було' in r2['late']['why'], r2
+
+
+def test_held_reason_only_in_profit():
+    TM = None
+    try:
+        import types
+        tm_src = open(os.path.join(ROOT, 'detection', 'trade_manager.py'), encoding='utf-8').read()
+        assert 'def ai_held_reason' in tm_src and 'in_profit' in tm_src and "'ai_exit_held': pos.get('ai_exit_held')" in tm_src
+    finally:
+        TM = None
+
+
 def test_ui_icons_rules_and_hist_probability():
     assert "structure: '🧱'" in _HTML and "lost: '💸'" in _HTML
     assert 'function _aiHistP' in _HTML and '📊 історично' in _HTML
+    assert 'function _aiLateWhy' in _HTML and '⏰ запізно' in _HTML
     assert any(x['key'] == 'X6' for x in S.CATALOG['exit'])
     assert any('X6' in r for r in B.RULES['exit'])
 

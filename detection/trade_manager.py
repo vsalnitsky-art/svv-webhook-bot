@@ -4938,6 +4938,10 @@ class TradeManager:
                 pos['ai_exit']['learn_hold'] = why1
                 pos['ai_exit']['notes'] = ([why1] + list(pos['ai_exit'].get('notes') or []))[:8]
         if not m['close']:
+            try:                              # ⏰ перше відкладене свідчення (для «запізно»)
+                TradeManager._ai_note_held(self, pos, m, pos['ai_exit'])
+            except Exception:
+                pass
             return None
         _sct = r.get('scenario_text') if m['verdict'] == 'scenario' else ''
         pl = m['plan'] or {}
@@ -4948,6 +4952,45 @@ class TradeManager:
                            + (f" · план: стоп {pl.get('stop')} · ціль {pl.get('target')}" if pl else '')
                            + (f" · {'; '.join(m['notes'][:3])}" if m['notes'] else '')
                            + (f" · потік: {', '.join(r['flow_notes'][:3])}" if r.get('flow_notes') else ''))
+
+    @staticmethod
+    def ai_held_reason(m: Dict, snap: Optional[Dict] = None) -> Optional[Dict]:
+        """⏰ Чи було свідчення за вихід, яке НЕ закрило угоду, і чому (07.12).
+        → {verdict, why} | None. ЧИСТА. Свідчення = вердикт, що відкладено
+        (🌀 заряд, ⚡ продовження, 🎓 навчання), або ціна / прибуток уже за вихід."""
+        m, snap = m or {}, snap or {}
+        v = m.get('verdict')
+        g = m.get('groups') or {}
+        if snap.get('learn_hold'):
+            return {'verdict': v, 'why': '🎓 ' + str(snap['learn_hold'])[:140]}
+        if v == 'charged':
+            ch = m.get('charge') or {}
+            return {'verdict': v, 'why': f"🌀 заряд Пружини в бік угоди {ch.get('pot')} ≥ {ch.get('min')}"}
+        if v == 'hold':
+            return {'verdict': v, 'why': '⚡ свіже продовження за угодою тримало'}
+        if v == 'watch':
+            return {'verdict': v, 'why': '👁 аномалії проти без підтвердження ціною / прибутком'}
+        if v == 'wait' and (g.get('price') or g.get('profit')):
+            return {'verdict': v, 'why': '⏳ ціна / прибуток за вихід, але без аномалій обсягу'}
+        return None
+
+    def _ai_note_held(self, pos: Dict, m: Dict, snap: Optional[Dict]) -> None:
+        """Запамʼятати ПЕРШЕ відкладене свідчення за вихід (і лічильник) — щоб
+        після закриття самонавчання знало, ЧОМУ вихід запізнився."""
+        h = TradeManager.ai_held_reason(m, snap)
+        try:                                  # важить лише свідчення, поки угода в ПЛЮСІ
+            in_profit = m.get('r') is not None and float(m.get('r')) > 0
+        except (TypeError, ValueError):
+            in_profit = False
+        if not h or not in_profit:
+            return
+        cur = pos.get('ai_exit_held')
+        if cur:
+            cur['n'] = int(cur.get('n') or 1) + 1
+            cur['last_t'] = int(time.time())
+            return
+        pos['ai_exit_held'] = {'t': int(time.time()), 'r': m.get('r'), 'verdict': h['verdict'],
+                               'verdict_ua': m.get('verdict_ua'), 'why': h['why'], 'n': 1}
 
     def _ai_plan_follow(self, symbol: str, pos: Dict, current_price,
                         ai_signals=None) -> Optional[Dict]:
@@ -7229,7 +7272,8 @@ class TradeManager:
                 if callable(_cb):
                     _cb({**closed, 'ai_feat': pos.get('ai_feat'), 'ai_plan': pos.get('ai_plan'),
                          'ai_scenario': pos.get('ai_scenario'), 'ai_entry': pos.get('ai_entry'),
-                         'ai_exit': pos.get('ai_exit'), 'spring_open': pos.get('spring_open'),
+                         'ai_exit': pos.get('ai_exit'), 'ai_exit_held': pos.get('ai_exit_held'),
+                         'spring_open': pos.get('spring_open'),
                          'mae_pnl_pct': closed.get('mae_pnl_pct', pos.get('mae_pnl_pct')),
                          'is_paper': bool(is_paper)})
             except Exception as e:

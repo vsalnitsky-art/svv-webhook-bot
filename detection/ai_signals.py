@@ -4242,7 +4242,18 @@ class AiEngine:
                                     closed.get('exit_price'),
                                     float(closed.get('closed_at') or self._clock()),
                                     (closed.get('ai_plan') or {}).get('risk_pct'),
-                                    closed.get('reason'), closed.get('pnl_pct'))
+                                    closed.get('reason'), closed.get('pnl_pct'),
+                                    peak=closed.get('peak_pnl_pct'), held=closed.get('ai_exit_held'))
+        except TypeError:                  # старіший ai_selflearn без peak / held
+            try:
+                r = self._sl().exit_new(closed.get('symbol'), closed.get('side'),
+                                        ex.get('verdict') or closed.get('reason'),
+                                        closed.get('exit_price'),
+                                        float(closed.get('closed_at') or self._clock()),
+                                        (closed.get('ai_plan') or {}).get('risk_pct'),
+                                        closed.get('reason'), closed.get('pnl_pct'))
+            except Exception:
+                r = None
         except Exception:
             r = None
         if not r:

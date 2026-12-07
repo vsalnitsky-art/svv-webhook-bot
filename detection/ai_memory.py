@@ -182,7 +182,8 @@ def case_from_exit(sl_rec: Dict, closed: Optional[Dict] = None) -> Optional[Dict
             'block': (sl_rec.get('reason') or '')[:160], 'block_cls': '',
             'feat': dict(c.get('ai_feat') or {}),
             'ctx': _slim({'pnl': sl_rec.get('pnl'), 'risk': sl_rec.get('risk'), 'px': sl_rec.get('px'),
-                          'exit': ax, 'plan': c.get('ai_plan'), 'peak': c.get('peak_pnl_pct')}),
+                          'exit': ax, 'plan': c.get('ai_plan'), 'peak': c.get('peak_pnl_pct'),
+                          'late': sl_rec.get('late'), 'held': c.get('ai_exit_held')}),
             'path': None}
 
 
@@ -459,7 +460,7 @@ def learn(cases: List[Dict]) -> Dict:
         st['edge'] = bool(st['n'] >= SCEN_MIN_N and st['shr'] >= SCEN_EDGE_R and (st['wr'] or 0) >= SCEN_MIN_WR)
     exits: Dict[str, Dict] = {}
     for c in cases or []:
-        if c.get('kind') != 'exit' or not c.get('done') or c.get('res') not in ('early', 'right'):
+        if c.get('kind') != 'exit' or not c.get('done') or c.get('res') not in ('early', 'right', 'late'):
             continue
         v = c.get('verdict') or '?'
         r = _f(c.get('r'))

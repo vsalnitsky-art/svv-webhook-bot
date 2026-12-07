@@ -34,6 +34,8 @@ EXIT_HORIZON_SEC = 4 * 3600     # тінь після виходу — 4 год
 WIN_R = 1.5                     # ✅ = +1.5R раніше за −1R
 EXIT_LATE_R = 1.0               # «зарано» = ще +1R у бік угоди після виходу …
 EXIT_BACK_R = 0.5               # … раніше, ніж ½R проти
+LATE_PEAK_R = 1.0               # «запізно» (07.12): пік угоди ≥ 1R …
+LATE_GIVE_SHARE = 0.5           # … і до виходу віддано ≥ половини піку
 DEF_RISK_PCT = 1.0              # ризик тіні, коли плану немає (% від ціни)
 RISK_MIN, RISK_MAX = 0.3, 6.0
 MIN_N = 15                      # менше випадків — вага 1.0 (не вигадуємо)
@@ -162,19 +164,44 @@ def entry_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
     return ch
 
 
-def exit_new(S, side, verdict, px, t, risk_pct=None, reason='', pnl=None) -> Optional[Dict]:
-    """Тіньовий запис виходу угоди ШІ. ЧИСТА."""
+def late_of(pnl, peak, risk_pct) -> Optional[Dict]:
+    """⏰ Чи вийшли ЗАПІЗНО (07.12): пік угоди ≥ LATE_PEAK_R ризику, а до виходу
+    віддано ≥ LATE_GIVE_SHARE піку. → {peak_r, exit_r, gave_r, gave_pct} | None. ЧИСТА."""
+    pn, pk = _f(pnl), _f(peak)
+    rk = risk_of(risk_pct)
+    if pn is None or pk is None or rk <= 0 or pk <= 0:
+        return None
+    pr, er = pk / rk, pn / rk
+    if pr < LATE_PEAK_R or (pk - pn) < LATE_GIVE_SHARE * pk:
+        return None
+    return {'peak_r': round(pr, 2), 'exit_r': round(er, 2), 'gave_r': round(pr - er, 2),
+            'gave_pct': round((pk - pn) / pk * 100, 1)}
+
+
+def exit_new(S, side, verdict, px, t, risk_pct=None, reason='', pnl=None,
+             peak=None, held=None) -> Optional[Dict]:
+    """Тіньовий запис виходу угоди ШІ. ЧИСТА. `peak` — пік угоди %, `held` —
+    перше відкладене свідчення за вихід (`pos['ai_exit_held']`) — ЧОМУ запізно."""
     p = _f(px)
     if not p or p <= 0 or str(side).upper() not in ('LONG', 'SHORT'):
         return None
+    lt = late_of(pnl, peak, risk_pct)
+    if lt is not None:
+        h = held or {}
+        lt['why'] = (f"свідчення за вихід було ще на {h.get('r')}R ({h.get('verdict_ua') or h.get('verdict')}), "
+                     f"але вихід відклали: {h.get('why')}" if h.get('why') else
+                     'свідчень за вихід до закриття не було — правила виходу не побачили розвороту')
+        lt['held'] = {k: h.get(k) for k in ('t', 'r', 'verdict', 'why', 'n')} if h else None
     return {'k': f'{S}|{int(t)}', 'S': S, 'side': str(side).upper(), 'verdict': verdict or '',
             'reason': reason or '', 'px': p, 't': int(t), 'risk': round(risk_of(risk_pct), 3),
-            'pnl': _f(pnl), 'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
+            'pnl': _f(pnl), 'peak': _f(peak), 'late': lt,
+            'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
 
 
 def exit_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
     """Чи вийшли вчасно: після виходу ціна пройшла ще +1R у бік угоди раніше
-    за ½R проти → 'early' (зарано), інакше 'right'. ЧИСТА."""
+    за ½R проти → 'early' (зарано); інакше 'late' (до виходу віддано ≥ ½ піку
+    ≥ 1R — `late_of`) або 'right'. ЧИСТА."""
     if rec.get('done'):
         return False
     risk = float(rec.get('risk') or DEF_RISK_PCT)
@@ -186,7 +213,7 @@ def exit_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
         rec.update(res='early', done=True, end_t=int(now))
         return True
     if first == 'dn' or now - float(rec['t']) >= EXIT_HORIZON_SEC:
-        rec.update(res='right', done=True, end_t=int(now))
+        rec.update(res='late' if rec.get('late') else 'right', done=True, end_t=int(now))
         return True
     return ch
 
@@ -207,7 +234,7 @@ def scen_factor(rs: List[float]) -> float:
 def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = None) -> Dict:
     """🎓 Усе, чого мозок навчився з тіньових результатів. ЧИСТА.
     → {'scen': {E2|LONG: {n, win, loss, flat, wr, exp_r, factor}}, 'conf': [...],
-       'exit': {verdict: {n, early, right, trust, ok}}, 'dis': {'best', 'by'},
+       'exit': {verdict: {n, early, late, right, trust, ok, late_why}}, 'dis': {'best', 'by'},
        'entries': {n, done, open}, 'exits': {n, done}}."""
     done = [r for r in entries or [] if r.get('done') and r.get('res')]
     scen: Dict[str, Dict] = {}
@@ -241,10 +268,18 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         rs = [r for r in xd if (r.get('verdict') or '?') == v]
         n = len(rs)
         e = sum(1 for r in rs if r['res'] == 'early')
-        # частка «вчасно», усушена до ½ на малій вибірці
+        lt = sum(1 for r in rs if r['res'] == 'late')
+        # частка «не зарано», усушена до ½ на малій вибірці (запізнілий вихід —
+        # не причина ЧЕКАТИ довше, тож у довіру він іде як «не зарано»)
         trust = round((n - e + 0.5 * SHRINK * 0.5) / (n + SHRINK * 0.5), 3)
         ok = not (v in ADJUSTABLE and n >= MIN_N and trust < TRUST_MIN)
-        ex[v] = {'n': n, 'early': e, 'right': n - e, 'trust': trust, 'ok': ok}
+        whys: Dict[str, int] = {}
+        for r in rs:
+            if r['res'] == 'late':
+                hv = (((r.get('late') or {}).get('held') or {}).get('verdict')) or 'none'
+                whys[hv] = whys.get(hv, 0) + 1
+        ex[v] = {'n': n, 'early': e, 'late': lt, 'right': n - e - lt, 'trust': trust, 'ok': ok,
+                 'late_why': whys}
     best, by = None, {}
     for tf, st in (dis_stats or {}).items():
         dn = int((st or {}).get('done') or 0)

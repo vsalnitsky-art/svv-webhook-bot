@@ -7270,7 +7270,9 @@ function _aipSlSync() {
 // де розряд став «підтвердженим» на своєму TF, і рух ціни за 24 год у бік входу.
 // 🎓 Самонавчання по всіх напрямках (24.11): чого мозок навчився з тіні.
 const _AI_SCEN_NM = {E1: '🔁 E1', E2: '💥 E2', E3: '↗ E3', E4: '🪤 E4'};
-const _AI_EXV_NM = {close: 'аномалії + підтвердження', reversal: 'розворот', giveback: 'віддача піку', target: 'ціль плану', time: 'час'};
+const _AI_EXV_NM = {close: 'аномалії + підтвердження', reversal: 'розворот', giveback: 'віддача піку', target: 'ціль плану', time: 'час',
+                    structure: '🧱 злам структури', lost: '💸 прибуток віддано', scenario: '🧩 сценарій', false_start: '🪤 хибний старт',
+                    exh_exit: '🎯 відкат від вершини', invalid: '🛑 стоп плану', combo: '🔥→🧽', all: '✅ усі групи'};
 // 🧠 Супер мозок — пам'ять випадків (06.12)
 const _AIM_VERD = {override: ['знято пам\'яттю', '#4ade80'], keep: ['рятують — лишаються', '#93c5fd'],
     learning: ['збираємо дані', '#8b93a7'], protective: ['захисні — не знімаються', '#fbbf24']};
@@ -7305,6 +7307,14 @@ function _aipMemoryHTML(M) {
         + (scen ? `<div>сценарії (✓ — мозок вмикає сам): ${scen}</div>` : '')
         + (ex ? `<div>виходи (пам'ять, 4 год після): ${ex}</div>` : '');
 }
+// ⏰ Чому виходи запізнились (07.12): що відклало перше свідчення за вихід.
+const _AI_LATE_WHY = {charged: '🌀 заряд Пружини', hold: '⚡ продовження за угодою', watch: '👁 аномалії без підтвердження',
+                      wait: '⏳ ціна / прибуток без аномалій', none: 'свідчень не було'};
+function _aiLateWhy(w) {
+    const e = Object.entries(w || {});
+    if (!e.length) return '';
+    return '\nЗапізно — чому: ' + e.map(([k, n]) => `${_AI_LATE_WHY[k] || ('🎓 ' + k)} × ${n}`).join(', ');
+}
 function _aipSelfLearnHTML(L) {
     if (!L) return '';
     const en = L.entries || {}, ex = L.exits || {};
@@ -7319,7 +7329,7 @@ function _aipSelfLearnHTML(L) {
             + `${_AI_SCEN_NM[sk] || sk} ${sd === 'LONG' ? '▲' : '▼'} ${v.wr}% · ${v.exp_r}R ${fc(v.factor)}</span>`;
     }).join(' · ');
     const exv = Object.entries(L.exit || {}).map(([k, v]) =>
-        `<span style="color:${v.ok ? '#cbd5e1' : '#f87171'}" title="${v.n} виходів: зарано ${v.early}, вчасно ${v.right}">${_AI_EXV_NM[k] || k}: вчасно ${Math.round((v.trust || 0) * 100)}%${v.ok ? '' : ' ⛔ сама не закриває'}</span>`).join(' · ');
+        `<span style="color:${v.ok ? '#cbd5e1' : '#f87171'}" title="${v.n} виходів: зарано ${v.early}, вчасно ${v.right}, запізно ${v.late || 0}${_aiLateWhy(v.late_why)}">${_AI_EXV_NM[k] || k}: вчасно ${Math.round((v.trust || 0) * 100)}%${v.late ? ` <span style="color:#fbbf24">⏰ запізно ${v.late}</span>` : ''}${v.ok ? '' : ' ⛔ сама не закриває'}</span>`).join(' · ');
     const v1 = L.vob15 || {};
     const v1t = (v1.ok || v1.no) ? `<div>📦 E2 з VOB 15m у бік: ${v1.ok ? v1.ok.wr + '% · ' + v1.ok.exp_r + 'R (' + v1.ok.n + ')' : '—'} · без: ${v1.no ? v1.no.wr + '% · ' + v1.no.exp_r + 'R (' + v1.no.n + ')' : '—'}</div>` : '';
     return `<div>${head}</div>`
