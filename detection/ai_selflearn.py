@@ -44,11 +44,16 @@ FACT_LO, FACT_HI = 0.6, 1.4
 TRUST_MIN = 0.4                 # частка «вихід був вчасно» нижче → вихід сам не закриває
 ENTRY_MAX = 3000
 EXIT_MAX = 600
+# 📦 Моменти «протилежний VOB 5m у відкритій угоді» (07.12): кожна поява
+# ведеться в тіні OVOB_HORIZON_SEC — чи мав блок рацію.
+OVOB_HORIZON_SEC = 4 * 3600
+OVOB_R = 1.0                    # «мав рацію» = ціна пішла проти угоди ≥1R раніше +1R у бік
+OVOB_MAX = 600
 VIRTUAL_W = 0.5                 # вага віртуального досвіду в мозку еталонів
 DIS_MIN_DONE = 20               # тінь TF розряду: стільки завершених, щоб обирати «авто»
 PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo', 'all')
 # 07.12: підтверджений розворот 15m/1h — не «м'яка» причина, навчання його не відкладає.
-ADJUSTABLE = ('close', 'giveback', 'target', 'time')
+ADJUSTABLE = ('close', 'giveback', 'target', 'time', 'opp_vob')
 SCEN_UA = {'E1': '🔁 Розворот (climax)', 'E2': '💥 Пробій (squeeze)',
            'E3': '↗ Продовження (pullback)', 'E4': '🪤 Spring (sweep)'}
 
@@ -198,6 +203,81 @@ def exit_new(S, side, verdict, px, t, risk_pct=None, reason='', pnl=None,
             'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
 
 
+def ovob_new(S, side, seen_t, px, risk_pct=None, r=None, pnl=None, vob=None,
+             opened_at=None) -> Optional[Dict]:
+    """📦 Момент: у відкритій угоді ШІ зʼявився протилежний VOB 5m. ЧИСТА.
+    Ведемо від ціни моменту: проти угоди ≥ OVOB_R·ризику раніше, ніж стільки ж
+    у бік угоди → 'right' (блок мав рацію, вихід на ньому був би кращим);
+    навпаки → 'false' (блок помилився); горизонт → 'flat'."""
+    p = _f(px)
+    if not p or p <= 0 or str(side).upper() not in ('LONG', 'SHORT') or not seen_t:
+        return None
+    v = vob or {}
+    return {'k': f'{S}|{int(seen_t)}', 'S': S, 'side': str(side).upper(), 't': int(seen_t),
+            'px': p, 'risk': round(risk_of(risk_pct), 3), 'r_at': _f(r), 'pnl_at': _f(pnl),
+            'opened_at': int(_f(opened_at) or 0) or None,
+            'zone': [_f(v.get('bottom')), _f(v.get('top'))], 'vol_pct': _f(v.get('vol_pct')),
+            'acted': False, 'trade_pnl': None, 'exit_verdict': None,
+            'mfe': 0.0, 'mae': 0.0, 'res': None, 'done': False}
+
+
+def ovob_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
+    """Тінь моменту протилежного VOB 5m. ЧИСТА."""
+    if rec.get('done'):
+        return False
+    risk = float(rec.get('risk') or DEF_RISK_PCT)
+    mfe, mae, first, last = _walk(rec, bars, float(rec['t']), OVOB_HORIZON_SEC,
+                                  OVOB_R * risk, OVOB_R * risk, price, now)
+    ch = (mfe, mae) != (rec.get('mfe'), rec.get('mae'))
+    rec['mfe'], rec['mae'] = mfe, mae
+    if first == 'dn':
+        rec.update(res='right', done=True, end_t=int(now))
+        return True
+    if first == 'up':
+        rec.update(res='false', done=True, end_t=int(now))
+        return True
+    if now - float(rec['t']) >= OVOB_HORIZON_SEC:
+        rec.update(res='flat', done=True, end_t=int(now), last=last)
+        return True
+    return ch
+
+
+def ovob_close(rows: List[Dict], S: str, opened_at, trade_pnl, verdict=None) -> int:
+    """Угода закрилась → моменти цієї угоди отримують фінальний результат угоди
+    (щоб порівняти «вийти на VOB» з тим, як вийшли насправді). ЧИСТА."""
+    oa, n = _f(opened_at), 0
+    for r in rows or []:
+        if r.get('S') != S or r.get('trade_pnl') is not None:
+            continue
+        if oa and r.get('opened_at') and abs(float(r['opened_at']) - oa) > 2:
+            continue
+        r['trade_pnl'] = _f(trade_pnl)
+        r['exit_verdict'] = verdict
+        r['acted'] = verdict == 'opp_vob'
+        n += 1
+    return n
+
+
+def ovob_stats(rows: List[Dict]) -> Dict:
+    """📦 Що показали моменти протилежного VOB 5m. ЧИСТА.
+    right% — блок мав рацію · gain — сер. (PnL у момент VOB − фінальний PnL угоди),
+    тобто скільки % дав би вихід саме на VOB (плюс = краще за фактичний вихід)."""
+    rs = list(rows or [])
+    done = [r for r in rs if r.get('done') and r.get('res')]
+    n = len(done)
+    rt = sum(1 for r in done if r['res'] == 'right')
+    fl = sum(1 for r in done if r['res'] == 'false')
+    cmp_ = [(float(r['pnl_at']) - float(r['trade_pnl'])) for r in rs
+            if r.get('pnl_at') is not None and r.get('trade_pnl') is not None]
+    prof = [r for r in done if (r.get('r_at') or 0) >= 0.3]
+    return {'n': len(rs), 'done': n, 'right': rt, 'false': fl, 'flat': n - rt - fl,
+            'right_pct': round(100.0 * rt / n, 1) if n else None,
+            'right_pct_profit': (round(100.0 * sum(1 for r in prof if r['res'] == 'right') / len(prof), 1)
+                                 if prof else None), 'n_profit': len(prof),
+            'acted': sum(1 for r in rs if r.get('acted')),
+            'cmp_n': len(cmp_), 'gain': round(sum(cmp_) / len(cmp_), 3) if cmp_ else None}
+
+
 def exit_update(rec: Dict, bars: List[Dict], now: float, price=None) -> bool:
     """Чи вийшли вчасно: після виходу ціна пройшла ще +1R у бік угоди раніше
     за ½R проти → 'early' (зарано); інакше 'late' (до виходу віддано ≥ ½ піку
@@ -231,7 +311,8 @@ def scen_factor(rs: List[float]) -> float:
     return round(max(FACT_LO, min(FACT_HI, 1.0 + 0.4 * shrunk(m, n))), 3)
 
 
-def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = None) -> Dict:
+def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = None,
+          ovob: Optional[List[Dict]] = None) -> Dict:
     """🎓 Усе, чого мозок навчився з тіньових результатів. ЧИСТА.
     → {'scen': {E2|LONG: {n, win, loss, flat, wr, exp_r, factor}}, 'conf': [...],
        'exit': {verdict: {n, early, late, right, trust, ok, late_why}}, 'dis': {'best', 'by'},
@@ -290,6 +371,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
+            'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},
             'exits': {'n': len(exits or []), 'done': len(xd)}}

@@ -2664,6 +2664,7 @@ class AiEngine:
         # 🎓 самонавчання (24.11)
         self._sl_entries: List[Dict] = []
         self._sl_exits: List[Dict] = []
+        self._sl_ovob: List[Dict] = []      # 📦 моменти протилежного VOB 5m (07.12)
         self._sl_learned: Dict = {}
         self._sl_vgood: List[Dict] = []
         self._sl_vanti: List[Dict] = []
@@ -2982,6 +2983,31 @@ class AiEngine:
         з КЕШУ рушія (монітор у мережу не ходить)."""
         return _sib('ai_brain').structure_failure(side, self.closed_bars(symbol, '15m'), opened_at)
 
+    def opp_vob_check(self, symbol: str, side: str, opened_at) -> Optional[Dict]:
+        """📦 Протилежний VOB 5m у відкритій угоді ШІ (07.12): САМИЙ ОСТАННІЙ блок
+        графіка 5m (детектор і параметри «📦 Volumized OB Trend», свічки з живою)
+        з КЕШУ рушія — монітор у мережу не ходить (5m тягне `_pro_prefetch_open`)."""
+        vp = self._vob_params()
+        obs = self._vob_chart(symbol, vp)
+        return _sib('ai_brain').opposite_vob(side, obs, opened_at, int(vp.get('swing_length') or 10))
+
+    def ovob_note(self, symbol: str, side: str, vob: Dict, price, risk_pct=None, r=None,
+                  pnl=None, opened_at=None) -> bool:
+        """📦 Записати момент появи протилежного VOB 5m в угоді — тінь 4 год
+        (чи мав блок рацію) + фінал угоди при закритті (`selflearn_exit`)."""
+        try:
+            sl = self._sl()
+            rec = sl.ovob_new(str(symbol or '').upper(), side, (vob or {}).get('seen_t'), price,
+                              risk_pct, r, pnl, vob, opened_at)
+        except Exception:
+            return False
+        if not rec or any(x.get('k') == rec['k'] for x in self._sl_ovob):
+            return False
+        self._sl_ovob.append(rec)
+        self._sl_ovob = sl.keep_tail(self._sl_ovob, int(getattr(sl, 'OVOB_MAX', 600)))
+        self._sl_dirty = True
+        return True
+
     def rdy_view(self, symbol: str) -> Optional[Dict]:
         """🧩 Що каже блок «VSV-Готовність» про монету (банер + вкладка)."""
         try:
@@ -3010,7 +3036,8 @@ class AiEngine:
         if not syms:
             return 0
         with ThreadPoolExecutor(max_workers=WORKERS) as ex:
-            list(ex.map(lambda S: self._pro_market(S, now), syms))
+            # 📦 + 5m: протилежний VOB 5m для виходу (07.12)
+            list(ex.map(lambda S: (self._pro_market(S, now), self._pro_fetch_bars(S, '5m', now)), syms))
         return len(syms)
 
     def _pro_prune(self, keep_view) -> None:
@@ -4184,7 +4211,7 @@ class AiEngine:
 
     def _sl_open_syms(self) -> List[str]:
         out = []
-        for r in self._sl_entries + self._sl_exits:
+        for r in self._sl_entries + self._sl_exits + list(getattr(self, '_sl_ovob', []) or []):
             if not r.get('done') and r.get('S') not in out:
                 out.append(r['S'])
         return out
@@ -4192,7 +4219,10 @@ class AiEngine:
     def _sl_follow(self, lives: Dict, now: float) -> None:
         """Ведемо відкриті тіньові записи: 1h-свічки кешу (з живою) + ціна такту."""
         sl = self._sl()
-        for rows, fn in ((self._sl_entries, sl.entry_update), (self._sl_exits, sl.exit_update)):
+        _ov = getattr(self, '_sl_ovob', None)
+        _ovf = getattr(sl, 'ovob_update', None)
+        for rows, fn in ((self._sl_entries, sl.entry_update), (self._sl_exits, sl.exit_update),
+                         ((_ov, _ovf) if (_ov is not None and _ovf) else ([], sl.exit_update))):
             for r in rows:
                 if r.get('done'):
                     continue
@@ -4210,7 +4240,7 @@ class AiEngine:
                 was = bool(r.get('done'))
                 if fn(r, bars, now, px):
                     self._sl_dirty = True
-                    if r.get('done') and not was and r.get('res'):
+                    if r.get('done') and not was and r.get('res') and fn is not _ovf:
                         # 🧠 результат + шлях ціни після точки → у пам'ять
                         pre = 'e|' if fn is sl.entry_update else 'x|'
                         self._mem_put({'key': pre + str(r['k'])[:110], 'update_only': True,
@@ -4228,7 +4258,11 @@ class AiEngine:
             dst = (self.dis_shadow_state() or {}).get('stats') or {}
         except Exception:
             dst = {}
-        self._sl_learned = sl.learn(self._sl_entries, self._sl_exits, dst)
+        try:
+            self._sl_learned = sl.learn(self._sl_entries, self._sl_exits, dst,
+                                        ovob=list(getattr(self, '_sl_ovob', []) or []))
+        except TypeError:                 # старіший ai_selflearn без ovob=
+            self._sl_learned = sl.learn(self._sl_entries, self._sl_exits, dst)
         self._sl_learned['at'] = int(now)
         self._sl_vgood, self._sl_vanti = sl.virtual_etalons(self._sl_entries)
         return self._sl_learned
@@ -4260,6 +4294,13 @@ class AiEngine:
             return False
         if any(x.get('k') == r['k'] for x in self._sl_exits):
             return False
+        try:              # 📦 моменти протилежного VOB 5m цієї угоди → фінал угоди
+            ovc = getattr(self._sl(), 'ovob_close', None)
+            if ovc and getattr(self, '_sl_ovob', None):
+                ovc(self._sl_ovob, str(closed.get('symbol') or '').upper(), closed.get('opened_at'),
+                    closed.get('pnl_pct'), (closed.get('ai_exit') or {}).get('verdict'))
+        except Exception:
+            pass
         try:                       # 🧠 супер мозок: вихід + повний запис угоди
             self._mem_put(_mem().case_from_exit(r, closed))
             self._mem_put(_mem().case_from_trade(closed))
@@ -4297,6 +4338,13 @@ class AiEngine:
         L['exits'] = {'n': len(self._sl_exits),
                       'done': len([r for r in self._sl_exits if r.get('done') and r.get('res')])}
         L['dis_tf'] = self.dis_tf()
+        try:                               # 📦 моменти протилежного VOB 5m — живі лічильники
+            L['ovob'] = self._sl().ovob_stats(list(getattr(self, '_sl_ovob', []) or []))
+            L['last_ovob'] = [{k: r.get(k) for k in ('S', 'side', 't', 'px', 'r_at', 'pnl_at', 'res',
+                                                     'mfe', 'mae', 'trade_pnl', 'acted', 'vol_pct')}
+                              for r in list(getattr(self, '_sl_ovob', []) or [])[-8:]][::-1]
+        except Exception:
+            pass
         L['last'] = [{k: r.get(k) for k in ('S', 'side', 'scen', 't', 'px', 'risk', 'res', 'r',
                                             'mfe', 'mae', 'conf', 'vob15', 'block')}
                      for r in self._sl_entries[-12:]][::-1]
@@ -4309,7 +4357,8 @@ class AiEngine:
             return
         self._sl_dirty = False
         try:
-            self.db.set_setting(SL_DB, {'entries': self._sl_entries, 'exits': self._sl_exits})
+            self.db.set_setting(SL_DB, {'entries': self._sl_entries, 'exits': self._sl_exits,
+                                        'ovob': list(getattr(self, '_sl_ovob', []) or [])})
         except Exception:
             pass
 
@@ -4323,6 +4372,8 @@ class AiEngine:
             sl = self._sl()
             self._sl_entries = [r for r in (st.get('entries') or []) if isinstance(r, dict) and r.get('k')][-sl.ENTRY_MAX:]
             self._sl_exits = [r for r in (st.get('exits') or []) if isinstance(r, dict) and r.get('k')][-sl.EXIT_MAX:]
+            self._sl_ovob = [r for r in (st.get('ovob') or []) if isinstance(r, dict) and r.get('k')][
+                -int(getattr(sl, 'OVOB_MAX', 600)):]
             self._sl_learn(self._clock(), force=True)
         except Exception:
             self._sl_entries, self._sl_exits = [], []

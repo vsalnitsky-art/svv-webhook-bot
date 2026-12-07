@@ -475,6 +475,44 @@ def test_watchlist_spring_has_the_same_open_buttons():
     assert '"SPR": "🌀 Пружина"' in js and "'SPR': '🌀 Пружина'" in HTML
 
 
+# ── 🏦 ВІДБІР ЗА КАПІТАЛІЗАЦІЄЮ (вимога 07.12) ──
+def test_pick_symbols_by_mcap_ignores_volume_and_sorts_by_rank():
+    t = dict(TICKERS, **{'1000PEPEUSDT': {'vol_usd': 5e6, 'last': 0.01}})
+    mm = {'LOW': {'rank': 3}, 'COIL': {'rank': 40}, 'PEPE': {'rank': 20}, 'USDC': {'rank': 2}}
+    syms, vols, brk = ss.pick_symbols(t, 50e6, mcap_map=mm)
+    # поріг обігу не діє; ранг ↑; стейбл відсіяно; 1000PEPE = PEPE; WILD поза топом
+    assert syms == ['LOWUSDT', '1000PEPEUSDT', 'COILUSDT'], syms
+    assert brk['select'] == 'mcap' and brk['no_mcap'] == 1 and brk['stable'] == 1
+    assert brk['ranks'] == {'LOWUSDT': 3, '1000PEPEUSDT': 20, 'COILUSDT': 40}
+    assert ss.pick_symbols(TICKERS, 50e6)[2]['select'] == 'vol'
+
+
+def test_scan_in_mcap_mode_and_fallback():
+    eng, calls = _mk()
+    asked = []
+    eng._mcap = lambda n: (asked.append(n), {'COIL': {'rank': 7}})[1]
+    eng.update_settings({'select': 'mcap', 'mcap_top': 150})
+    res = eng.scan('bybit', 50e6)
+    assert asked == [150] and res['select'] == 'mcap' and res['mcap_top'] == 150
+    assert {s for _, s in calls['fetch']} == {'COILUSDT'}
+    assert res['rows'][0]['mcap_rank'] == 7
+    # CoinGecko мовчить → чесно падаємо на обіг 24h і кажемо про це
+    eng2, calls2 = _mk()
+    eng2._mcap = lambda n: {}
+    eng2.update_settings({'select': 'mcap'})
+    r2 = eng2.scan('bybit', 50e6)
+    assert r2['select'] == 'vol' and 'обігом 24h' in r2['breakdown']['mcap_err']
+    assert {s for _, s in calls2['fetch']} == {'COILUSDT', 'WILDUSDT'}
+
+
+def test_mcap_settings_norm_routes_and_ui():
+    assert ss.norm_select('MCAP') == 'mcap' and ss.norm_select('x') == 'vol'
+    assert ss.norm_mcap_top(9999) == 250 and ss.norm_mcap_top('abc') == 150 and ss.norm_mcap_top(0) == 150
+    src = open(os.path.join(ROOT, 'web', 'flask_app.py'), encoding='utf-8').read()
+    assert "'show_non_bybit', 'select', 'mcap_top'" in src and "select=data.get('select')" in src
+    assert 'id="xspr-select"' in HTML and '🏦 топ-150</span>' in HTML and 'function _xsSelSync(' in HTML
+
+
 if __name__ == '__main__':
     fns = [v for k, v in sorted(globals().items()) if k.startswith('test_') and callable(v)]
     for fn in fns:

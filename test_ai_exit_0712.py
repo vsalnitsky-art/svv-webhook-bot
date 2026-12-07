@@ -152,6 +152,70 @@ def test_ui_icons_rules_and_hist_probability():
     assert any('X6' in r for r in B.RULES['exit'])
 
 
+# ── 📦 ПРОТИЛЕЖНИЙ VOB 5m У ВІДКРИТІЙ УГОДІ (07.12, друга правка) ──
+def _obs(typ='Bear', ft=T0 + 3600, breaker=False):
+    return {'latest_ob': {'type': typ, 'formation_time': ft * 1000, 'top': 101.0, 'bottom': 100.5,
+                          'breaker': breaker, 'ob_volume': 100, 'ob_high_volume': 70,
+                          'ob_low_volume': 30}}
+
+
+def test_opposite_vob_only_latest_counter_unbroken_after_entry():
+    oa = T0
+    r = B.opposite_vob('LONG', _obs('Bear'), oa, swing_length=5)
+    assert r and r['side'] == 'SHORT' and r['level'] == 100.5 and r['vol_pct'] == 70.0, r
+    assert B.opposite_vob('LONG', _obs('Bull'), oa) is None            # у бік угоди
+    assert B.opposite_vob('LONG', _obs('Bear', breaker=True), oa) is None
+    # блок, що висів на графіку ДО входу (видимість = ft + swing·5m ≤ входу) — не подія
+    assert B.opposite_vob('LONG', _obs('Bear', ft=T0 - 3600), oa, swing_length=5) is None
+    assert B.opposite_vob('SHORT', _obs('Bull'), oa)['side'] == 'LONG'
+    assert B.opposite_vob('LONG', {'latest_ob': None}, oa) is None
+
+
+def test_opposite_vob_closes_in_profit_and_is_evidence_otherwise():
+    ov = B.opposite_vob('LONG', _obs('Bear'), T0)
+    m = B.exit_merge('LONG', {}, {'r_multiple': 0.6, 'peak_r': 0.8}, 'confirmed', None, 100.0, opp_vob=ov)
+    assert m['verdict'] == 'opp_vob' and m['close'] and m['groups']['price'], m
+    # режим «лише коли всі показники» — сам не закриває
+    m = B.exit_merge('LONG', {}, {'r_multiple': 0.6, 'peak_r': 0.8}, 'all', None, 100.0, opp_vob=ov)
+    assert not m['close']
+    # у мінусі — лише свідчення «ціна»; з аномаліями → звичайне «аномалії + підтвердження»
+    m = B.exit_merge('LONG', {}, {'r_multiple': -0.2}, 'confirmed', None, 100.0, opp_vob=ov)
+    assert m['verdict'] == 'wait' and not m['close'] and m['groups']['price'], m
+    m = B.exit_merge('LONG', {'groups': {'anom': True}}, {'r_multiple': -0.2}, 'confirmed', None, 100.0,
+                     opp_vob=ov)
+    assert m['verdict'] == 'close' and m['close'], m
+    assert 'opp_vob' in SL.ADJUSTABLE and 'opp_vob' in M.EXIT_ADJUSTABLE
+
+
+def test_opposite_vob_moment_shadow_and_stats():
+    risk = 1.0
+    rec = SL.ovob_new('XUSDT', 'LONG', T0 + 600, 100.0, risk, 0.6, 0.6, {'bottom': 100.5, 'top': 101},
+                      opened_at=T0)
+    assert rec and rec['k'] == f'XUSDT|{T0 + 600}'
+    bars = [{'t': (T0 + 3600) * 1000, 'o': 100, 'h': 100.3, 'l': 98.8, 'p': 99}]  # −1.2% проти
+    assert SL.ovob_update(rec, bars, T0 + 7200) and rec['res'] == 'right'
+    rec2 = SL.ovob_new('YUSDT', 'LONG', T0 + 600, 100.0, risk, 0.1, 0.1, {}, opened_at=T0)
+    SL.ovob_update(rec2, [{'t': (T0 + 3600) * 1000, 'o': 100, 'h': 101.5, 'l': 99.8, 'p': 101}], T0 + 7200)
+    assert rec2['res'] == 'false'
+    rows = [rec, rec2]
+    assert SL.ovob_close(rows, 'XUSDT', T0, -0.9, 'lost') == 1 and rec['trade_pnl'] == -0.9
+    st = SL.ovob_stats(rows)
+    assert st['n'] == 2 and st['right'] == 1 and st['false'] == 1 and st['right_pct'] == 50.0
+    assert st['gain'] == 1.5 and st['n_profit'] == 1 and st['right_pct_profit'] == 100.0
+    L = SL.learn([], [], None, ovob=rows)
+    assert L['ovob']['right'] == 1
+
+
+def test_opposite_vob_wired_into_tm_engine_and_ui():
+    tm = open(os.path.join(ROOT, 'detection', 'trade_manager.py'), encoding='utf-8').read()
+    ai = open(os.path.join(ROOT, 'detection', 'ai_signals.py'), encoding='utf-8').read()
+    assert 'opp_vob_check(symbol' in tm and 'opp_vob=ov' in tm and '_ai_note_opp_vob' in tm
+    assert "'ai_opp_vob': pos.get('ai_opp_vob')" in tm
+    assert 'def opp_vob_check(' in ai and 'def ovob_note(' in ai and "self._pro_fetch_bars(S, '5m', now)" in ai
+    assert "'ovob': list(getattr(self, '_sl_ovob'" in ai
+    assert "opp_vob: '📦'" in _HTML and 'function _aipOvobHTML(' in _HTML
+
+
 if __name__ == '__main__':
     fails = 0
     for k, f in list(globals().items()):

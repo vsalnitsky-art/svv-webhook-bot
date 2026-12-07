@@ -4897,6 +4897,16 @@ class TradeManager:
                     sf = eng2.structure_check(symbol, pos.get('side'), opened)
             except Exception:
                 sf = None
+        # 📦 Протилежний VOB 5m (07.12): самий останній блок графіка 5m проти угоди,
+        # не зламаний і зʼявився ПІСЛЯ входу (кеш рушія, без мережі).
+        ov = None
+        if opened:
+            try:
+                eng3 = ai_signals.get_ai_engine()
+                if eng3 is not None and hasattr(eng3, 'opp_vob_check'):
+                    ov = eng3.opp_vob_check(symbol, pos.get('side'), opened)
+            except Exception:
+                ov = None
         # 🧠 супровід за планом мозку графіка (кеш барів; немає → HOLD)
         pro_d = self._ai_plan_follow(symbol, pos, current_price, ai_signals)
         _sibm = getattr(ai_signals, '_sib', None)
@@ -4906,8 +4916,9 @@ class TradeManager:
             from detection import ai_brain
         try:
             m = ai_brain.exit_merge(pos.get('side'), r, pro_d, mode, pos.get('ai_plan'),
-                                    current_price, charge=charge, false_start=fs, structure=sf)
-        except TypeError:                     # старіший ai_brain без charge= / structure=
+                                    current_price, charge=charge, false_start=fs, structure=sf,
+                                    opp_vob=ov)
+        except TypeError:                     # старіший ai_brain без charge= / structure= / opp_vob=
             m = ai_brain.exit_merge(pos.get('side'), r, pro_d, mode, pos.get('ai_plan'), current_price)
         pos['ai_exit'] = {'score': r['score'], 'parts': r['parts'], 'ready': m['close'],
                           'hold': r.get('hold'), 'notes': ((r.get('flow_notes') or []) + m['notes'])[:8],
@@ -4917,7 +4928,14 @@ class TradeManager:
                           'anoms': len(anoms), 'ts': int(now), 'mode': mode,
                           'plan': m['plan'], 'r': m['r'], 'peak_r': m['peak_r'],
                           'data_ok': m['data_ok'], 'charge': m.get('charge'),
-                          'plan_src': 'ai' if pos.get('ai_plan') else ('chart' if m['plan'] else None)}
+                          'plan_src': 'ai' if pos.get('ai_plan') else ('chart' if m['plan'] else None),
+                          'opp_vob': ov}
+        if ov:
+            try:
+                TradeManager._ai_note_opp_vob(self, symbol, pos, ov, m, current_price,
+                                              ai_signals.get_ai_engine())
+            except Exception:
+                pass
         # 🎓 Самонавчання (24.11): причина виходу, яка в тіні частіше виявлялась
         # «зарано», сама угоду не закриває. Захисні — завжди.
         if m['close']:
@@ -4952,6 +4970,49 @@ class TradeManager:
                            + (f" · план: стоп {pl.get('stop')} · ціль {pl.get('target')}" if pl else '')
                            + (f" · {'; '.join(m['notes'][:3])}" if m['notes'] else '')
                            + (f" · потік: {', '.join(r['flow_notes'][:3])}" if r.get('flow_notes') else ''))
+
+    def _ai_note_opp_vob(self, symbol: str, pos: Dict, ov: Dict, m: Dict, price, eng) -> None:
+        """📦 Момент «у відкритій угоді ШІ зʼявився протилежний VOB 5m» (07.12):
+        ОДИН раз на блок — на позицію (`ai_opp_vob`, іде в закритий запис), у тінь
+        рушія (чи мав блок рацію за 4 год і що дав би вихід саме тут) і в 🧾 Лог."""
+        key = int(ov.get('seen_t') or ov.get('t') or 0)
+        seen = pos.setdefault('ai_opp_vob', [])
+        if not key or any(int(x.get('seen_t') or 0) == key for x in seen):
+            return
+        def _num(v):
+            try:
+                x = float(v)
+                return x if x == x and x > 0 else None
+            except (TypeError, ValueError):
+                return None
+        entry, sd = _num(pos.get('entry_price')), str(pos.get('side') or '').upper()
+        pnl = None
+        if entry and price:
+            pnl = round((float(price) - entry) / entry * 100.0 * (1 if sd == 'LONG' else -1), 3)
+        rec = {'seen_t': key, 't': ov.get('t'), 'side': ov.get('side'), 'top': ov.get('top'),
+               'bottom': ov.get('bottom'), 'vol_pct': ov.get('vol_pct'), 'px': _num(price),
+               'r': m.get('r'), 'pnl': pnl, 'at': int(time.time()),
+               'closed': m.get('verdict') == 'opp_vob' and bool(m.get('close'))}
+        seen.append(rec)
+        del seen[:-12]
+        if eng is not None and hasattr(eng, 'ovob_note'):
+            try:
+                eng.ovob_note(symbol, sd, ov, price, (pos.get('ai_plan') or {}).get('risk_pct'),
+                              m.get('r'), pnl, pos.get('opened_at'))
+            except Exception:
+                pass
+        try:
+            from detection.activity_log import log_activity
+            log_activity(symbol, 'ai_exit_note',
+                         f"🤖 ШІ · 📦 зʼявився протилежний VOB 5m ({ov.get('side')}) "
+                         f"{ov.get('bottom')}–{ov.get('top')}"
+                         + (f" · обсяг {ov.get('vol_pct')}%" if ov.get('vol_pct') else '')
+                         + (f" · угода {pnl:+.2f}%" if pnl is not None else '')
+                         + (f" ({m.get('r')}R)" if m.get('r') is not None else '')
+                         + (' → ВИХІД' if rec['closed'] else ' → свідчення «ціна», тримаємо'),
+                         side=sd, source='AI', extra={'opp_vob': rec})
+        except Exception:
+            pass
 
     @staticmethod
     def ai_held_reason(m: Dict, snap: Optional[Dict] = None) -> Optional[Dict]:
@@ -7233,6 +7294,7 @@ class TradeManager:
                 'exh_exit_min', 'exh_exit_atr', 'exh_exit_min_profit',
                 'use_sbr_exit', 'sbr_exit_trail', 'use_ai_exit', 'ai_exit_mode')},
             'ai_plan': pos.get('ai_plan'),
+            'ai_opp_vob': pos.get('ai_opp_vob'), 'ai_exit_held': pos.get('ai_exit_held'),
         }
         in_trade = [a for a in an if float(a.get('ts') or 0) >= float(oa or 0)]
         self.db.archive_research({
@@ -7273,6 +7335,7 @@ class TradeManager:
                     _cb({**closed, 'ai_feat': pos.get('ai_feat'), 'ai_plan': pos.get('ai_plan'),
                          'ai_scenario': pos.get('ai_scenario'), 'ai_entry': pos.get('ai_entry'),
                          'ai_exit': pos.get('ai_exit'), 'ai_exit_held': pos.get('ai_exit_held'),
+                         'ai_opp_vob': pos.get('ai_opp_vob'),
                          'spring_open': pos.get('spring_open'),
                          'mae_pnl_pct': closed.get('mae_pnl_pct', pos.get('mae_pnl_pct')),
                          'is_paper': bool(is_paper)})

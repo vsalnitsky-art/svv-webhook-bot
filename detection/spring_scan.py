@@ -57,6 +57,13 @@ SENT_CAP = 400
 TG_CATEGORY = 'sbr'
 SRC_FUNDING = 'funding'         # 💰 рядок прийшов із «Funding — Пружина»
 FUNDING_EXCHANGE = 'bybit'     # 💰 Funding Rate Scanner веде монети Bybit
+# 🏦 Відбір монет (вимога 07.12): за обігом 24h (як було) АБО за капіталізацією —
+# той самий принцип, що WATCHLIST бота / Tickr «🎯 Як у Watchlist»
+# (`tickr_core.WL_LIKE['mcap_universe']` = топ-150 CoinGecko).
+SELECT_MODES = ('vol', 'mcap')
+DEFAULT_SELECT = 'vol'
+DEFAULT_MCAP_TOP = 150           # фіксовано: топ-150 = рівень WATCHLIST (рішення 07.12)
+MCAP_TOP_RANGE = (20, 250)       # CoinGecko /coins/markets віддає ≤250 за запит
 
 
 def _fs():
@@ -115,6 +122,35 @@ def norm_min_vol(x) -> float:
     if v != v or v <= 0:
         return DEFAULT_MIN_VOL
     return max(MIN_VOL_FLOOR, v)
+
+
+def norm_select(x) -> str:
+    x = str(x or '').strip().lower()
+    return x if x in SELECT_MODES else DEFAULT_SELECT
+
+
+def norm_mcap_top(x) -> int:
+    try:
+        v = int(float(x))
+    except (TypeError, ValueError):
+        return DEFAULT_MCAP_TOP
+    if v <= 0:
+        return DEFAULT_MCAP_TOP
+    return max(MCAP_TOP_RANGE[0], min(MCAP_TOP_RANGE[1], v))
+
+
+def _base_variants(base: str):
+    try:
+        from detection.tickr_core import wl_base_variants
+        return wl_base_variants(base)
+    except Exception:
+        b = (base or '').upper().strip()
+        out = [b] if b else []
+        for pref in ('1000000', '100000', '10000', '1000', '1M', '1K'):
+            if b.startswith(pref) and len(b) > len(pref):
+                out.append(b[len(pref):])
+                break
+        return out
 
 
 def norm_min_charge(x) -> float:
@@ -214,16 +250,23 @@ def tg_text(symbol: str, row: Dict, hits: List[tuple]) -> str:
     ])
 
 
-def pick_symbols(tickers: Dict[str, Dict], min_vol: float, cap: int = MAX_SYMBOLS):
-    """ЧИСТА: тікери біржі → (список монет за обігом ↓, розклад відсіву).
+def pick_symbols(tickers: Dict[str, Dict], min_vol: float, cap: int = MAX_SYMBOLS,
+                 mcap_map: Optional[Dict[str, Dict]] = None):
+    """ЧИСТА: тікери біржі → (список монет, обіг {S: $}, розклад відсіву).
 
     Беремо лише `<BASE>USDT` (перпетуал; поставочні контракти з датою —
-    відсіюються), без стейблів/обгорток, з ціною > 0 і обігом ≥ порогу.
+    відсіюються), без стейблів/обгорток, з ціною > 0, і далі:
+    • `mcap_map` не задано → обіг ≥ порогу, за обігом ↓ (як було);
+    • `mcap_map` = {BASE: {rank, mcap}} (топ-N CoinGecko) → лише монети з
+      цього топу (помножені контракти 1000PEPE шукаються як PEPE), за рангом ↑.
+      Поріг обігу тут НЕ діє — відбір робить капіталізація (як у WATCHLIST).
     """
     excl = _excluded()
     total = 0
-    not_usdt = stable = low = 0
+    not_usdt = stable = low = no_mcap = 0
     keep = []
+    ranks: Dict[str, int] = {}
+    by_mcap = bool(mcap_map)
     for sym, t in (tickers or {}).items():
         total += 1
         s = str(sym or '').upper()
@@ -239,16 +282,40 @@ def pick_symbols(tickers: Dict[str, Dict], min_vol: float, cap: int = MAX_SYMBOL
             last = float((t or {}).get('last') or 0)
         except (TypeError, ValueError):
             vol, last = 0.0, 0.0
+        if by_mcap:
+            mc = None
+            for v in _base_variants(base):
+                mc = mcap_map.get(v)
+                if mc:
+                    break
+            if last <= 0 or not mc:
+                no_mcap += 1
+                continue
+            try:
+                rk = int((mc or {}).get('rank') or 0) or 10_000
+            except (TypeError, ValueError):
+                rk = 10_000
+            prev = ranks.get(s)
+            ranks[s] = rk if prev is None else min(prev, rk)
+            keep.append((s, vol))
+            continue
         if last <= 0 or vol < min_vol:
             low += 1
             continue
         keep.append((s, vol))
-    keep.sort(key=lambda x: (-x[1], x[0]))
+    if by_mcap:
+        keep.sort(key=lambda x: (ranks.get(x[0], 10_000), -x[1], x[0]))
+    else:
+        keep.sort(key=lambda x: (-x[1], x[0]))
     capped = max(0, len(keep) - cap)
     keep = keep[:cap]
-    return ([s for s, _ in keep], {s: v for s, v in keep},
-            {'total': total, 'not_usdt': not_usdt, 'stable': stable,
-             'low_vol': low, 'capped': capped, 'kept': len(keep)})
+    brk = {'total': total, 'not_usdt': not_usdt, 'stable': stable,
+           'low_vol': low, 'capped': capped, 'kept': len(keep),
+           'select': 'mcap' if by_mcap else 'vol'}
+    if by_mcap:
+        brk['no_mcap'] = no_mcap
+        brk['ranks'] = {s: ranks[s] for s, _ in keep if s in ranks}
+    return ([s for s, _ in keep], {s: v for s, v in keep}, brk)
 
 
 def _f(x):
@@ -284,6 +351,13 @@ _KLINES = {'bybit': _klines_bybit, 'binance': _klines_binance}
 def _default_tickers(exchange: str) -> Dict[str, Dict]:
     from detection import tickr_core
     return tickr_core._ACTIVITY[exchange](tickr_core.MARKET_SWAP)
+
+
+def _default_mcap(n: int) -> Dict[str, Dict]:
+    """Топ-N за капіталізацією (CoinGecko) — ТА САМА функція, що Tickr
+    «🎯 Як у Watchlist» (кеш 1 год, невдача → останній знімок або {})."""
+    from detection import tickr_core
+    return tickr_core.top_mcap_map(n)
 
 
 def _default_watchlist() -> List[str]:
@@ -358,9 +432,10 @@ class SpringScan:
     def __init__(self, db=None, tickers: Callable = None, fetch_factory: Callable = None,
                  run_queued: Callable = None, workers: int = WORKERS,
                  notify: Callable = None, clock: Callable = None,
-                 watchlist: Callable = None):
+                 watchlist: Callable = None, mcap: Callable = None):
         self._db = db
         self._watchlist = watchlist or _default_watchlist
+        self._mcap = mcap or _default_mcap
         self._tickers = tickers or _default_tickers
         self._fetch_factory = fetch_factory or _default_fetch
         self._run_queued = run_queued or _default_run
@@ -371,7 +446,8 @@ class SpringScan:
         self._settings = {'exchange': DEFAULT_EXCHANGE, 'min_vol_usd': DEFAULT_MIN_VOL,
                           'min_charge': DEFAULT_MIN_CHARGE, 'auto_on': True,
                           'auto_min': DEFAULT_AUTO_MIN, 'tg': {},
-                          'show_non_bybit': False}
+                          'show_non_bybit': False, 'select': DEFAULT_SELECT,
+                          'mcap_top': DEFAULT_MCAP_TOP}
         self._result: Dict = {}
         self._table: Dict[str, Dict] = {}      # S → рядок таблиці
         self._removed: List[Dict] = []          # хто вибув і чому
@@ -422,6 +498,10 @@ class SpringScan:
             self._settings['auto_min'] = norm_auto_min(s.get('auto_min'))
         if 'show_non_bybit' in s:
             self._settings['show_non_bybit'] = bool(s.get('show_non_bybit'))
+        if 'select' in s:
+            self._settings['select'] = norm_select(s.get('select'))
+        if 'mcap_top' in s:
+            self._settings['mcap_top'] = norm_mcap_top(s.get('mcap_top'))
         if isinstance(s.get('tg'), dict):
             self._settings['tg'] = {str(k).upper(): norm_tfs(v) for k, v in s['tg'].items()
                                     if norm_tfs(v)}
@@ -551,16 +631,20 @@ class SpringScan:
             self._prog = {'running': True, 'kind': kind, 'phase': 'queued',
                           'exchange': self._settings['exchange'],
                           'min_vol_usd': self._settings['min_vol_usd'],
+                          'select': self._settings['select'],
+                          'mcap_top': self._settings['mcap_top'],
                           'min_charge': self._settings['min_charge'],
                           'started_at': self._clock(), 'total': 0, 'done': 0,
                           'found': 0, 'errors': 0, 'short': 0, 'by_state': {},
                           'recent': [], 'found_syms': [], 'gone_syms': [], 'cur': ''}
             return True
 
-    def start(self, exchange=None, min_vol_usd=None, min_charge=None, source='ui') -> Dict:
+    def start(self, exchange=None, min_vol_usd=None, min_charge=None, source='ui',
+              select=None, mcap_top=None) -> Dict:
         """Скан біржі у фоні. Повторний клік під час роботи нічого не дублює."""
         patch = {k: v for k, v in (('exchange', exchange), ('min_vol_usd', min_vol_usd),
-                                   ('min_charge', min_charge)) if v is not None}
+                                   ('min_charge', min_charge), ('select', select),
+                                   ('mcap_top', mcap_top)) if v is not None}
         if patch:
             self.update_settings(patch)
         if not self._begin('scan'):
@@ -592,7 +676,7 @@ class SpringScan:
     def _analyze_many(self, syms: List[str], fetch, now: float):
         return analyze_many(syms, fetch, now, self._workers, self._p_coin)
 
-    def _row(self, S: str, rec: Dict, now: float, vol=None, bybit=None) -> Dict:
+    def _row(self, S: str, rec: Dict, now: float, vol=None, bybit=None, rank=None) -> Dict:
         fs = _fs()
         row = fs.shape_row(rec)
         row['symbol'] = S
@@ -602,6 +686,7 @@ class SpringScan:
         row['vol_usd'] = vol if vol is not None else old.get('vol_usd')
         row['calc_at'] = now
         row['bybit'] = old.get('bybit') if bybit is None else bybit
+        row['mcap_rank'] = rank if rank is not None else old.get('mcap_rank')
         for k in ('src', 'src_at'):        # 💰 монета прийшла з «Funding — Пружина»
             if old.get(k) is not None:
                 row[k] = old[k]
@@ -625,7 +710,22 @@ class SpringScan:
         t0 = self._clock()
         self._p(phase='tickers', scan_started=t0)
         tickers = self._tickers(exchange) or {}
-        syms, vols, brk = pick_symbols(tickers, min_vol)
+        sel, top = self._settings.get('select', DEFAULT_SELECT), self._settings.get('mcap_top', DEFAULT_MCAP_TOP)
+        mmap, mcap_err = None, ''
+        if sel == 'mcap':
+            try:
+                mmap = self._mcap(top) or {}
+            except Exception as e:
+                mmap, mcap_err = {}, str(e)[:120]
+            if not mmap:
+                # CoinGecko мовчить → не зупиняємо скан, а ЧЕСНО падаємо на обіг 24h
+                mcap_err = mcap_err or 'CoinGecko не віддав капіталізацію'
+        syms, vols, brk = pick_symbols(tickers, min_vol, mcap_map=mmap or None)
+        ranks = brk.pop('ranks', {}) or {}
+        if sel == 'mcap':
+            brk['mcap_top'] = top
+            if mcap_err:
+                brk['mcap_err'] = mcap_err + ' — відбір за обігом 24h'
         now = now if now is not None else self._clock()
         # 🌀 Монети WATCHLIST беруть участь у РОЗРАХУНКАХ (банер/агрегат — уся
         # біржа, вимога 11.11), але в ТАБЛИЦЮ не потрапляють: вони вже є в
@@ -656,11 +756,13 @@ class SpringScan:
                 continue
             if S in self._table:
                 if stays_in_table(rec):
-                    self._table[S] = self._row(S, rec, now, vols.get(S), flags.get(S))
+                    self._table[S] = self._row(S, rec, now, vols.get(S), flags.get(S),
+                                               rank=ranks.get(S))
                 else:
                     self._drop(S, rec, 'скан: статус уже не «🌀 заряджена»', now)
             elif takes_in_work(rec, mc):
-                self._table[S] = self._row(S, rec, now, vols.get(S), flags.get(S))
+                self._table[S] = self._row(S, rec, now, vols.get(S), flags.get(S),
+                                           rank=ranks.get(S))
                 added += 1
         by_state: Dict[str, int] = {}
         for rec in recs.values():
@@ -672,6 +774,7 @@ class SpringScan:
             agg = None
         took = round(self._clock() - t0, 1)
         res = {'ts': self._clock(), 'exchange': exchange, 'min_vol_usd': min_vol,
+               'select': brk.get('select', 'vol'), 'mcap_top': top if sel == 'mcap' else None,
                'min_charge': mc, 'agg': agg, 'breakdown': brk, 'scanned': len(syms),
                'analyzed': len(recs), 'charged': by_state.get('charged', 0),
                'added': added, 'by_state': by_state, 'errors': len(errors),
@@ -683,7 +786,8 @@ class SpringScan:
         self._auto_fail_at = 0.0
         self._save_settings()
         self._persist()
-        print(f"[SpringScan] {exchange} ≥{min_vol/1e6:.0f}M: {len(syms)} монет за {took}с, "
+        _sel_txt = f"топ-{top} капіталізації" if brk.get('select') == 'mcap' else f"≥{min_vol/1e6:.0f}M"
+        print(f"[SpringScan] {exchange} {_sel_txt}: {len(syms)} монет за {took}с, "
               f"нових у таблиці {added}, у таблиці {len(self._table)}, збоїв {len(errors)}")
         return dict(res, rows=self.rows())
 

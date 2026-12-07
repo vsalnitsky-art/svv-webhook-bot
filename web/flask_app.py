@@ -3266,21 +3266,25 @@ def register_api_routes(app):
 
     @app.route('/api/spring-scan/run', methods=['POST'])
     def api_spring_scan_run():
-        """Ручний запуск {exchange, min_vol_usd} — у фоні, через спільну чергу сканів."""
+        """Ручний запуск {exchange, min_vol_usd, select, mcap_top} — у фоні, через
+        спільну чергу сканів."""
         try:
             data = request.get_json(silent=True) or {}
             return jsonify(_spring_scan_eng().start(data.get('exchange'), data.get('min_vol_usd'),
-                                                    data.get('min_charge')))
+                                                    data.get('min_charge'),
+                                                    select=data.get('select'),
+                                                    mcap_top=data.get('mcap_top')))
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
     @app.route('/api/spring-scan/settings', methods=['POST'])
     def api_spring_scan_settings():
-        """{exchange, min_vol_usd, min_charge, auto_on, auto_min, show_non_bybit}."""
+        """{exchange, select, min_vol_usd, mcap_top, min_charge, auto_on, auto_min,
+        show_non_bybit}."""
         try:
             data = request.get_json(silent=True) or {}
             keys = ('exchange', 'min_vol_usd', 'min_charge', 'auto_on', 'auto_min',
-                    'show_non_bybit')
+                    'show_non_bybit', 'select', 'mcap_top')
             return jsonify({'ok': True, 'settings': _spring_scan_eng().update_settings(
                 {k: data[k] for k in keys if k in data})})
         except Exception as e:

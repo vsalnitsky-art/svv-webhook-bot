@@ -3154,7 +3154,10 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <div class="xs-ctrl">
                 <label title="Біржа, USDT-перпетуали якої скануються">Біржа
                     <select id="xspr-exchange" onchange="xsprSaveSettings()"><option value="bybit">Bybit</option><option value="binance">Binance</option></select></label>
-                <label title="Відбір монет за обігом за 24 год (у $). Менший поріг — більше монет і довший скан.">Обіг 24h ≥
+                <label title="Як відбирати монети для скану: за ОБІГОМ 24h (поріг у $) або за КАПІТАЛІЗАЦІЄЮ — топ-N CoinGecko, той самий принцип, що WATCHLIST бота (топ-150; стейбли й обгортки відсіюються, 1000PEPE = PEPE).">Відбір
+                    <select id="xspr-select" onchange="_xsSelSync();xsprSaveSettings()"><option value="vol" selected>Обіг 24h</option><option value="mcap">🏦 Капіталізація</option></select></label>
+                <span id="xspr-mcap-wrap" style="display:none;font-size:0.7rem;color:#93c5fd" title="Фіксовано: топ-150 монет за капіталізацією CoinGecko — той самий рівень, що WATCHLIST бота. Поріг обігу в цьому режимі не діє.">🏦 топ-150</span>
+                <label id="xspr-minvol-wrap" title="Відбір монет за обігом за 24 год (у $). Менший поріг — більше монет і довший скан.">Обіг 24h ≥
                     <select id="xspr-minvol" onchange="xsprSaveSettings()">
                         <option value="5000000">$5M</option><option value="10000000">$10M</option><option value="20000000">$20M</option>
                         <option value="50000000" selected>$50M</option><option value="100000000">$100M</option>
@@ -7272,7 +7275,8 @@ function _aipSlSync() {
 const _AI_SCEN_NM = {E1: '🔁 E1', E2: '💥 E2', E3: '↗ E3', E4: '🪤 E4'};
 const _AI_EXV_NM = {close: 'аномалії + підтвердження', reversal: 'розворот', giveback: 'віддача піку', target: 'ціль плану', time: 'час',
                     structure: '🧱 злам структури', lost: '💸 прибуток віддано', scenario: '🧩 сценарій', false_start: '🪤 хибний старт',
-                    exh_exit: '🎯 відкат від вершини', invalid: '🛑 стоп плану', combo: '🔥→🧽', all: '✅ усі групи'};
+                    exh_exit: '🎯 відкат від вершини', invalid: '🛑 стоп плану', combo: '🔥→🧽', all: '✅ усі групи',
+                    opp_vob: '📦 протилежний VOB 5m'};
 // 🧠 Супер мозок — пам'ять випадків (06.12)
 const _AIM_VERD = {override: ['знято пам\'яттю', '#4ade80'], keep: ['рятують — лишаються', '#93c5fd'],
     learning: ['збираємо дані', '#8b93a7'], protective: ['захисні — не знімаються', '#fbbf24']};
@@ -7335,7 +7339,21 @@ function _aipSelfLearnHTML(L) {
     return `<div>${head}</div>`
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
-        + (exv ? `<div>виходи (тінь 4 год): ${exv}</div>` : '');
+        + (exv ? `<div>виходи (тінь 4 год): ${exv}</div>` : '')
+        + _aipOvobHTML(L.ovob, L.last_ovob);
+}
+// 📦 Аналіз моментів «у відкритій угоді ШІ зʼявився протилежний VOB 5m» (07.12)
+function _aipOvobHTML(o, last) {
+    o = o || {};
+    if (!o.n) return '<div style="color:#6b7280">📦 протилежний VOB 5m в угодах: моментів ще немає — кожна поява ведеться в тіні 4 год</div>';
+    const pc = v => v == null ? '—' : v + '%';
+    const g = o.gain == null ? '—' : `<b style="color:${o.gain > 0 ? '#4ade80' : (o.gain < 0 ? '#f87171' : '#cbd5e1')}">${o.gain > 0 ? '+' : ''}${o.gain}%</b>`;
+    const tip = (last || []).map(r => `${String(r.S || '').replace(/USDT$/, '')} ${r.side} · угода ${r.pnl_at != null ? r.pnl_at + '%' : '—'}${r.r_at != null ? ' (' + r.r_at + 'R)' : ''} → ${r.res === 'right' ? 'блок мав рацію' : (r.res === 'false' ? 'блок помилився' : (r.res === 'flat' ? 'без руху' : 'ведеться'))}${r.trade_pnl != null ? ' · вийшли з ' + r.trade_pnl + '%' : ''}${r.acted ? ' · закрито на VOB' : ''}`).join('\n').replace(/"/g, '&quot;');
+    return `<div title="${tip}">📦 протилежний VOB 5m в угодах: моментів ${o.n} (завершено ${o.done || 0}) · блок мав рацію <b>${pc(o.right_pct)}</b>`
+        + ` (✅ ${o.right || 0} · ✗ ${o.false || 0} · — ${o.flat || 0})`
+        + (o.n_profit ? ` · коли угода в плюсі ≥0.3R: ${pc(o.right_pct_profit)} (${o.n_profit})` : '')
+        + ` · вихід на VOB проти фактичного: ${g}${o.cmp_n ? ' (' + o.cmp_n + ' угод)' : ''}`
+        + (o.acted ? ` · закрито на VOB ${o.acted}` : '') + '</div>';
 }
 function _aipDisStatsHTML(sh) {
     const st = (sh || {}).stats || {};
@@ -19196,7 +19214,7 @@ function xsprVizPaint() {
             + _xsKpi('швидкість', `${speed.toFixed(1)}<span style="color:#6b7280;font-size:0.7rem"> мон/с</span>`)
             + _xsKpi('минуло', _xsDur(spent))
             + _xsKpi('залишилось', eta != null ? '~' + _xsDur(eta) : '—')
-            + (rc ? _xsKpi('у таблиці', `${_xsRows.length}`) : _xsKpi('відібрано', brk.kept != null ? `${brk.kept}<span style="color:#6b7280;font-size:0.7rem"> з ${brk.total}</span>` : '—', false, `Обіг 24h ≥ $${_xsVol(p.min_vol_usd)} · відсіяно: низький обіг ${brk.low_vol || 0} · стейбли/обгортки ${brk.stable || 0} · не USDT-перп ${brk.not_usdt || 0}`))
+            + (rc ? _xsKpi('у таблиці', `${_xsRows.length}`) : _xsKpi('відібрано', brk.kept != null ? `${brk.kept}<span style="color:#6b7280;font-size:0.7rem"> з ${brk.total}</span>` : '—', false, `${_xsSelTxt(p)} · відсіяно: ${brk.select === 'mcap' ? 'поза топом ' + (brk.no_mcap || 0) : 'низький обіг ' + (brk.low_vol || 0)}${brk.mcap_err ? ' · ⚠ ' + brk.mcap_err : ''} · стейбли/обгортки ${brk.stable || 0} · не USDT-перп ${brk.not_usdt || 0}`))
             + '</div>'
             + _xsMix(p.by_state || {}, tot)
             + `<div class="spr-k" style="margin-bottom:4px">щойно перевірені</div>`
@@ -19220,8 +19238,9 @@ function xsprVizPaint() {
         + '<div class="xs-kpis">'
         + _xsKpi('скан', _xsHM(r.ts) + (r.restored ? ' ↻' : ''), false, r.restored ? 'Результат минулого запуску бота — це знімок на момент скану' : 'Знімок на момент скану')
         + _xsKpi('біржа', String(r.exchange || '').toUpperCase())
-        + _xsKpi('обіг 24h ≥', '$' + _xsVol(r.min_vol_usd))
-        + _xsKpi('перевірено', `${r.analyzed || 0}<span style="color:#6b7280;font-size:0.7rem"> / ${r.scanned || 0}</span>`, false, `Відібрано ${brk.kept || 0} з ${brk.total || 0} контрактів · відсіяно: низький обіг ${brk.low_vol || 0} · стейбли/обгортки ${brk.stable || 0} · не USDT-перп ${brk.not_usdt || 0}${brk.capped ? ' · понад стелю ' + brk.capped : ''}${brk.in_wl ? ' · уже в 🌀 Пружині (WATCHLIST) ' + brk.in_wl : ''}${brk.not_bybit ? ' · немає на Bybit ' + brk.not_bybit : ''}${brk.bybit_check === false ? ' · ⚠ перевірити Bybit не вдалось — нічого не відсіяно' : ''}`)
+        + (r.select === 'mcap' ? _xsKpi('відбір', `🏦 топ-${r.mcap_top || 150}`, false, `Капіталізація CoinGecko (рівень WATCHLIST) · немає в топі ${brk.no_mcap || 0}`)
+                                : _xsKpi('обіг 24h ≥', '$' + _xsVol(r.min_vol_usd)))
+        + _xsKpi('перевірено', `${r.analyzed || 0}<span style="color:#6b7280;font-size:0.7rem"> / ${r.scanned || 0}</span>`, false, `Відібрано ${brk.kept || 0} з ${brk.total || 0} контрактів · відсіяно: ${brk.select === 'mcap' ? 'поза топом капіталізації ' + (brk.no_mcap || 0) : 'низький обіг ' + (brk.low_vol || 0)}${brk.mcap_err ? ' · ⚠ ' + brk.mcap_err : ''} · стейбли/обгортки ${brk.stable || 0} · не USDT-перп ${brk.not_usdt || 0}${brk.capped ? ' · понад стелю ' + brk.capped : ''}${brk.in_wl ? ' · уже в 🌀 Пружині (WATCHLIST) ' + brk.in_wl : ''}${brk.not_bybit ? ' · немає на Bybit ' + brk.not_bybit : ''}${brk.bybit_check === false ? ' · ⚠ перевірити Bybit не вдалось — нічого не відсіяно' : ''}`)
         + _xsKpi('🌀 заряджені', `${r.charged || 0}`, false, 'Усі заряджені на момент скану (без фільтра заряду)')
         + _xsKpi('➕ нових у таблиці', `${r.added || 0}`, (Number(r.added) || 0) > 0, `Додано цим сканом: заряд ≥ ${r.min_charge != null ? r.min_charge : 80}`)
         + _xsKpi('у таблиці', `${_xsRows.length}`)
@@ -19365,7 +19384,8 @@ async function xsprSaveSettings() {
                   auto_min: num('xspr-auto-min', 30),
                   show_non_bybit: !!(document.getElementById('xspr-nonbybit') || {}).checked,
                   exchange: (document.getElementById('xspr-exchange') || {}).value || 'bybit',
-                  min_vol_usd: Number((document.getElementById('xspr-minvol') || {}).value) || 50e6};
+                  min_vol_usd: Number((document.getElementById('xspr-minvol') || {}).value) || 50e6,
+                  select: (document.getElementById('xspr-select') || {}).value || 'vol'};
     try {
         const r = await fetch('/api/spring-scan/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -19375,6 +19395,19 @@ async function xsprSaveSettings() {
         _xsApplyControls(true);
     } catch (e) { alert('Налаштування не збережено: ' + (e && e.message || e)); }
     xsprLoad(true);
+}
+// 🏦 Відбір монет скану: за обігом 24h або за капіталізацією (07.12). Поле, що
+// для обраного режиму ні на що не впливає, ховаємо (не вводимо в оману).
+function _xsSelSync() {
+    const m = ((document.getElementById('xspr-select') || {}).value) === 'mcap';
+    const a = document.getElementById('xspr-mcap-wrap'), b = document.getElementById('xspr-minvol-wrap');
+    if (a) a.style.display = m ? '' : 'none';
+    if (b) b.style.display = m ? 'none' : '';
+    try { _xsCostHint(); } catch (e) {}
+}
+function _xsSelTxt(o) {
+    o = o || {};
+    return o.select === 'mcap' ? `🏦 топ-${o.mcap_top || 150} капіталізації` : `обіг 24h ≥ $${_xsVol(o.min_vol_usd)}`;
 }
 function _xsApplyControls(force) {
     const s = _xsSet || {};
@@ -19393,7 +19426,7 @@ function xsprRender(force) {
     const sumEl = document.getElementById('xspr-sum');
     const r = _xsRes || {};
     if (sumEl) sumEl.textContent = _xsProg.running ? `${_xsProg.kind === 'recalc' ? '🔄' : '⏳'} ${_xsProg.done || 0}/${_xsProg.total || '…'}`
-        : (r.ts ? `🌀 у таблиці ${_xsRows.length} · заряд ≥ ${Math.round((_xsSet || {}).min_charge != null ? _xsSet.min_charge : 80)} · ${String(r.exchange || '').toUpperCase()} · ${_xsHM(r.ts)}${(_xsSet || {}).auto_on ? ' · 🔁' : ''}` : '');
+        : (r.ts ? `🌀 у таблиці ${_xsRows.length} · заряд ≥ ${Math.round((_xsSet || {}).min_charge != null ? _xsSet.min_charge : 80)} · ${String(r.exchange || '').toUpperCase()}${r.select === 'mcap' ? ' · 🏦 топ-' + (r.mcap_top || 150) : ''} · ${_xsHM(r.ts)}${(_xsSet || {}).auto_on ? ' · 🔁' : ''}` : '');
     const cnt = {all: 0, LONG: 0, SHORT: 0};
     _xsRows.forEach(x => { Object.keys(cnt).forEach(k => { if (_sprFilter(x, k)) cnt[k]++; }); });
     const tabs = document.getElementById('xspr-tabs');
@@ -19413,7 +19446,7 @@ function xsprRender(force) {
         const ar = th.querySelector('.ff-sort-arrow');
         if (ar) ar.textContent = th.getAttribute('data-sprsort') === _xsSortCol ? (_xsSortDir > 0 ? ' ▲' : ' ▼') : '';
     });
-    const sig = JSON.stringify([_xsDir, _xsSortCol, _xsSortDir, r.ts, rows.map(x => [x.symbol, x.charge, x.state, x.dir, x.calc_at, (x.tg || []).join(','), x.trade_side, (x.queues || []).join(','), x.bybit, x.vol_usd, x.src])]);
+    const sig = JSON.stringify([_xsDir, _xsSortCol, _xsSortDir, r.ts, rows.map(x => [x.symbol, x.charge, x.state, x.dir, x.calc_at, (x.tg || []).join(','), x.trade_side, (x.queues || []).join(','), x.bybit, x.vol_usd, x.src, x.mcap_rank])]);
     if (!force && tb.dataset.sig === sig) return;
     tb.dataset.sig = sig;
     try { _sprAggPaint(r.agg || null, 'xspr-agg', String(r.exchange || 'біржа').toUpperCase()); } catch (e) {}
@@ -19422,11 +19455,15 @@ function xsprRender(force) {
         return;
     }
     tb.innerHTML = rows.map(x => _sprRowHTML(x, 101, 'off',
-        `<td style="text-align:right;font-family:monospace;color:#cbd5e1">$${_xsVol(x.vol_usd)}</td>`).replace('</td>', _xsSrcBadge(x) + _xsBybitBadge(x) + '</td>').replace(/<\/tr>$/, _xsTgCell(x) + _xsOpenCell(x) + _xsDelCell(x) + '</tr>')).join('');
+        `<td style="text-align:right;font-family:monospace;color:#cbd5e1">$${_xsVol(x.vol_usd)}${x.mcap_rank ? `<span title="Ранг капіталізації CoinGecko" style="color:#93c5fd;font-size:0.66rem;margin-left:4px">#${x.mcap_rank}</span>` : ''}</td>`).replace('</td>', _xsSrcBadge(x) + _xsBybitBadge(x) + '</td>').replace(/<\/tr>$/, _xsTgCell(x) + _xsOpenCell(x) + _xsDelCell(x) + '</tr>')).join('');
 }
 function _xsCostHint() {
     const el = document.getElementById('xspr-cost');
     const mv = Number((document.getElementById('xspr-minvol') || {}).value) || 50e6;
+    if (((document.getElementById('xspr-select') || {}).value) === 'mcap') {
+        if (el) el.textContent = '≈ 1 запит тікерів + 1 CoinGecko (кеш 1 год) + 1 запит на монету · топ-150 капіталізації → до 150 монет (мінус WATCHLIST і монети, яких немає на біржі)';
+        return;
+    }
     if (el) el.textContent = `≈ 1 запит тікерів + 1 запит на монету · $${_xsVol(mv)}+ зазвичай ${mv >= 1e8 ? '60-120' : mv >= 5e7 ? '100-200' : '200-400'} монет`;
 }
 function _xsSchedule() {
@@ -19454,6 +19491,9 @@ async function xsprLoad(force) {
             _xsSetInit = true;
             const ex = document.getElementById('xspr-exchange'), mv = document.getElementById('xspr-minvol');
             if (ex && _xsSet.exchange) ex.value = _xsSet.exchange;
+            const sl = document.getElementById('xspr-select');
+            if (sl && _xsSet.select) sl.value = _xsSet.select;
+            _xsSelSync();
             if (mv && _xsSet.min_vol_usd) {
                 const v = String(Math.round(_xsSet.min_vol_usd));
                 if (![...mv.options].some(o => o.value === v)) { const o = document.createElement('option'); o.value = v; o.textContent = '$' + _xsVol(v); mv.appendChild(o); }
@@ -19476,6 +19516,7 @@ async function xsprRun() {
     try {
         const r = await fetch('/api/spring-scan/run', {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({exchange: ex, min_vol_usd: mv,
+                                  select: (document.getElementById('xspr-select') || {}).value || 'vol',
                                   min_charge: parseFloat(String((document.getElementById('xspr-mincharge') || {}).value || '80').replace(',', '.')) || 80})});
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
@@ -19915,10 +19956,11 @@ function springTradeCellHTML(p) {
 // Три крапки = групи свідчень «аномалії · ціна · прибуток» (зелена — за вихід);
 // у підказці — вердикт і повний чек-лист.
 const _AIX_ICON = {invalid: '🛑', false_start: '🪤', structure: '🧱', lost: '💸', scenario: '🧩', all: '✅', combo: '🔥', close: '⚠', reversal: '🔀',
-                   giveback: '💸', target: '🎯', time: '⏳', hold: '⚡', watch: '👁', wait: '⏳', charged: '🌀', none: '·'};
+                   giveback: '💸', target: '🎯', time: '⏳', hold: '⚡', watch: '👁', wait: '⏳', charged: '🌀', none: '·',
+                   opp_vob: '📦'};
 const _AIX_COL = {invalid: '#f87171', false_start: '#f87171', structure: '#f87171', lost: '#f87171', scenario: '#f87171', all: '#f87171', combo: '#f87171', close: '#fb923c',
                   reversal: '#fb923c', giveback: '#fb923c', target: '#fb923c', time: '#fb923c', hold: '#4ade80',
-                  watch: '#fbbf24', wait: '#94a3b8', charged: '#4ade80', none: '#64748b'};
+                  watch: '#fbbf24', wait: '#94a3b8', charged: '#4ade80', none: '#64748b', opp_vob: '#fb923c'};
 function aiExitChipHTML(p) {
     const x = p && p.ai_exit;
     if (!x || !x.verdict) return '';
@@ -19940,6 +19982,7 @@ function aiExitChipHTML(p) {
         + (pl.stop != null ? '\nПлан' + (x.plan_src === 'ai' ? ' сигналу ШІ' : ' від ATR / структури на вході')
             + ': стоп ' + fmtPriceJS(pl.stop) + ' · ціль ' + fmtPriceJS(pl.target) + (pl.net_rr != null ? ' · R ' + pl.net_rr : '') : '')
         + (x.charge && x.charge.pot != null ? '\n🌀 Заряд у бік угоди: ' + Math.round(x.charge.pot) + (x.charge.min ? ' (тримаємо від ' + x.charge.min + ')' : '') : '')
+        + (x.opp_vob ? '\n📦 Протилежний VOB 5m (' + x.opp_vob.side + ') ' + fmtPriceJS(x.opp_vob.bottom) + '–' + fmtPriceJS(x.opp_vob.top) + (x.opp_vob.vol_pct ? ' · обсяг ' + x.opp_vob.vol_pct + '%' : '') + ' — зʼявився після входу' : '')
         + (x.data_ok === false ? '\n(графік 15m/1h/4h зараз недоступний — працюють аномалії і стоп плану)' : '')
         + '\n' + lines.join('\n') + (x.score != null ? '\nДовідково: бал аномалій ' + x.score : '')).replace(/"/g, '&quot;');
     const c = _AIX_COL[x.verdict] || '#64748b';

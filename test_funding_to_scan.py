@@ -126,7 +126,7 @@ def test_end_to_end_through_the_scan_engine():
 
 def test_page_and_log():
     assert "function _xsSrcBadge(x)" in _HTML and "_xsSrcBadge(x) + _xsBybitBadge(x)" in _HTML
-    assert "x.vol_usd, x.src]" in _HTML                  # позначка в сигнатурі таблиці
+    assert "x.vol_usd, x.src, x.mcap_rank]" in _HTML                  # позначка в сигнатурі таблиці
     assert "function _fsprHandedLine" in _HTML and "handed: d.handed || []" in _HTML
     assert "xspr_in: ['💰'" in _HTML
     assert "SOLO_EVENTS = new Set(['ob_new', 'ai_scan', 'xspr_in'])" in _HTML

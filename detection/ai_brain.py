@@ -83,6 +83,7 @@ EXIT_VERDICT_UA = {
     'none': '· свідчень за вихід немає',
     'structure': '🧱 X6: структуру зламано — значущий свінг пробито закриттям і не повернуто',
     'lost': '💸 прибуток ≥1R повністю віддано',
+    'opp_vob': '📦 зʼявився протилежний VOB 5m — фіксуємо прибуток',
 }
 # 07.12: підтверджений злам структури (X6) і повністю віддані ≥1R — теж захисні.
 PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo', 'all')
@@ -91,7 +92,14 @@ PROTECTIVE = ('invalid', 'false_start', 'structure', 'lost', 'scenario', 'combo'
 # коли структура вже розвернулась — тож завершений сценарій X1–X6 і
 # підтверджений розворот 15m/1h він більше НЕ відкладає.
 CHARGE_HOLDABLE = ('close', 'time')
-CLOSE_CONFIRMED = PROTECTIVE + ('close', 'reversal', 'giveback', 'target', 'time')
+CLOSE_CONFIRMED = PROTECTIVE + ('close', 'reversal', 'giveback', 'target', 'time', 'opp_vob')
+# 📦 Протилежний VOB 5m (вимога 07.12): САМИЙ ОСТАННІЙ блок на графіку 5m
+# (той самий детектор і параметри «📦 Volumized OB Trend», що бокс бота) —
+# проти угоди, не зламаний і з'явився ПІСЛЯ входу. Це зустрічна зона
+# інтересу великого обсягу: свідчення в групу «ціна»; САМ закриває (м'яко,
+# лише «аномалії + підтвердження») коли угода в плюсі ≥ OPP_VOB_MIN_R.
+OPP_VOB_MIN_R = 0.3
+OPP_VOB_TF_SEC = 300
 PRO_REASON = {'professional_reversal': 'reversal', 'professional_profit_giveback': 'giveback',
               'professional_time_stop': 'time', 'professional_invalidation': 'invalid',
               'professional_target': 'target'}
@@ -327,9 +335,52 @@ def structure_failure(side: str, bars: List[Dict], opened_at, size: int = X6_SWI
     return None
 
 
+def opposite_vob(side: str, obs: Optional[Dict], opened_at, swing_length: int = 10,
+                 tf_sec: int = OPP_VOB_TF_SEC) -> Optional[Dict]:
+    """📦 Протилежний VOB 5m у відкритій угоді (07.12). ЧИСТА.
+
+    `obs` — результат детектора Volumized OB над 5m-свічками З ЖИВОЮ (як на
+    графіку). Береться РІВНО `latest_ob` — самий останній блок, що бот малює;
+    старіший блок не підставляється. Протилежний = Bear для LONG / Bull для
+    SHORT, не breaker, і став ВИДИМИМ після входу: свінг-OB зʼявляється на
+    графіку через ~`swing_length` свічок після своєї свічки → видимість =
+    formation_time + swing_length·5m. Блок, що висів до входу, — не подія."""
+    sd = str(side or '').upper()
+    if sd not in ('LONG', 'SHORT') or not obs:
+        return None
+    lo = (obs or {}).get('latest_ob')
+    if not lo:
+        return None
+    vside = 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
+    if vside == sd or lo.get('breaker'):
+        return None
+    try:
+        ft = float(lo.get('formation_time') or lo.get('start_time') or 0)
+    except (TypeError, ValueError):
+        return None
+    if ft > 1e11:
+        ft /= 1000.0
+    oa = _f(opened_at)
+    if not ft or oa is None:
+        return None
+    seen = ft + max(1, int(swing_length or 1)) * tf_sec
+    if seen <= oa:
+        return None
+    try:
+        top, bot = float(lo['top']), float(lo['bottom'])
+    except (KeyError, TypeError, ValueError):
+        return None
+    vol = _f(lo.get('ob_volume')) or 0.0
+    dom = max(_f(lo.get('ob_high_volume')) or 0.0, _f(lo.get('ob_low_volume')) or 0.0)
+    return {'side': vside, 't': int(ft), 'seen_t': int(seen), 'top': top, 'bottom': bot,
+            'level': bot if vside == 'SHORT' else top, 'tf': '5m',
+            'vol': vol or None, 'vol_pct': round(100.0 * dom / vol, 1) if vol > 0 else None}
+
+
 def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str = 'confirmed',
                plan: Optional[Dict] = None, price=None, charge: Optional[Dict] = None,
-               false_start: Optional[Dict] = None, structure: Optional[Dict] = None) -> Dict:
+               false_start: Optional[Dict] = None, structure: Optional[Dict] = None,
+               opp_vob: Optional[Dict] = None) -> Dict:
     """🤖 Рішення про вихід ОДНИМ мозком: вердикт ⚠ аномалій (`exit_score`) +
     супровід за планом (`manage_position`). Повертає вердикт, групи, чек-лист."""
     sd = str(side).upper()
@@ -366,7 +417,7 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
     # виходу): віддача від піку чекала розвороту тренду, а аномалій не було.
     lost = (peak_r is not None and r_now is not None and peak_r >= GIVEBACK_PEAK_R
             and r_now <= LOST_R)
-    price_g = bool(g.get('price')) or reversal or trend_turn or bool(structure)
+    price_g = bool(g.get('price')) or reversal or trend_turn or bool(structure) or bool(opp_vob)
     profit_g = bool(g.get('profit')) or tgt_hit or giveback
     anom_g = bool(g.get('anom'))
     groups = {'anom': anom_g, 'price': price_g, 'profit': profit_g}
@@ -378,6 +429,11 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
         notes.append('🎯 ціль плану досягнуто')
     if giveback:
         notes.append(f'💸 пік {peak_r}R → зараз {r_now}R')
+    if opp_vob:
+        notes.append(f"📦 протилежний VOB 5m ({opp_vob.get('side')}) {opp_vob.get('bottom')}–{opp_vob.get('top')}"
+                     + (f" · обсяг {opp_vob.get('vol_pct')}%" if opp_vob.get('vol_pct') else '')
+                     + ' — зʼявився після входу')
+    opp_close = bool(opp_vob) and r_now is not None and r_now >= OPP_VOB_MIN_R
 
     av = anom.get('verdict') if anom.get('ready') else None
     if invalid:
@@ -401,6 +457,8 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
         verdict = 'hold'
     elif anom_g and (price_g or profit_g):
         verdict = 'close'
+    elif opp_close:
+        verdict = 'opp_vob'
     elif reversal:
         verdict = 'reversal'
     elif (giveback and trend_turn) or pr == 'giveback':
@@ -438,6 +496,8 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
          'say': 'close' if giveback else ''},
         {'k': 'structure', 'label': '🧱 X6 злам структури 15m', 'v': 1.0 if structure else 0.0,
          'say': 'close' if structure else ''},
+        {'k': 'opp_vob', 'label': f'📦 протилежний VOB 5m (у плюсі ≥ {OPP_VOB_MIN_R}R — вихід)',
+         'v': 1.0 if opp_close else (0.5 if opp_vob else 0.0), 'say': 'close' if opp_vob else ''},
     ]
     return {'side': sd, 'verdict': verdict, 'verdict_ua': EXIT_VERDICT_UA[verdict], 'close': close,
             'mode': mode, 'groups': groups, 'checklist': checklist, 'notes': notes,
@@ -466,6 +526,7 @@ RULES = {
         '🎓 Самонавчання: кожен вихід ШІ ведеться в тіні 4 год; причина, що частіше виявлялась «зарано» (ціна пішла ще на 1R у бік угоди), сама вже не закриває — потрібне ще одне свідчення. Захисні виходи не чіпаються.',
         'Захисне (обидва режими): 🛑 ціна зламала стоп плану (лише коли «SL з» ШІ увімкнено) · 🪤 хибний старт (E2: закрита 1h-свічка повернулась у коробку) · 🧱 X6 злам структури (останній значущий свінг 15m пробито закриттям на ≥0.3·ATR і наступна свічка не повернула) · 💸 прибуток ≥1R повністю віддано (R ≤ 0.1) · 🧩 сценарій виходу (X1–X5) · підтверджений 🔥→🧽 · ✅ усі три групи (аномалії · ціна · прибуток).',
         '«Аномалії + підтвердження» ще закриває: аномалії + ціна або прибуток · 🔀 підтверджений розворот 15m/1h (дві закриті свічки) · 💸 віддача ≥ ½ піку (пік ≥ 1R) · 🎯 ціль плану · ⏳ 8 год без результату, сильніший протилежний бік.',
+        f'📦 Протилежний VOB 5m (самий останній блок на графіку 5m, не зламаний, зʼявився після входу) — свідчення «ціна»; угода в плюсі ≥ {OPP_VOB_MIN_R}R → вихід (режим «аномалії + підтвердження»). Кожна така поява ведеться в тіні 4 год: чи мав блок рацію (ціна пішла проти угоди ≥1R) чи ні.',
         'Свіже ⚡/📈 продовження ЗА угодою тримає все, крім захисного. Немає даних графіка — працюють аномалії, стоп плану і далі діє.',
         '🌀 Поки заряд Пружини в бік угоди ≥ порогу (налаштування ШІ), лише м\'які причини (аномалії + підтвердження, час) — «ще зарано»; завершений сценарій X1–X6, підтверджений розворот 15m/1h, стоп плану, 🔥→🧽, усі групи, ціль і віддача від піку діють завжди (07.12: заряд по закритих 1h-барах лишається високим, коли структура вже розвернулась).',
         '🎯 Вихід на кульмінації (налаштування ШІ, деф. увімкнено): «Виснаження» угоди ≥ порогу або сплеск у бік угоди, поки угода в плюсі → стоп ведеться від вершини на N·ATR(1h), закриття на першому відкаті (пороги — з Exit Rules Trade Manager). Діє окремо від вердикту ШІ і попри заряд Пружини.',
