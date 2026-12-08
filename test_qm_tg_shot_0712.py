@@ -47,7 +47,7 @@ def test_tg_baseline_dedup_and_phases():
     new, st = ip.qm_tg_new([other], st, 400)
     assert len(new) == 1
     txt = ip.qm_tg_text(sig)
-    assert 'СИГНАЛ ВХОДУ' in txt and '#STRKUSDT' in txt and 'SL' in txt and '2R' in txt
+    assert 'СИГНАЛ ВХОДУ' in txt and '#STRKUSDT' in txt and 'SL' in txt and 'TP2' in txt
     assert 'біля зони QML' in ip.qm_tg_text(r)
 
 

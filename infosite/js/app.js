@@ -3805,17 +3805,28 @@
     return '<span class="qm-act ' + m[2] + '" title="' + esc(tip) + '">' + m[0] + " " + esc(m[1]) + "</span>" +
       '<br><small class="muted">' + qmFp(r.price) + (a.rr_now != null ? " · R:R " + a.rr_now : "") + "</small>";
   }
+  /* 08.12: Score — той самий вигляд, що VSV SIGNALS (кільце + клас), розклад у підказці */
+  var QM_PART_UA = { sweep: "Sweep ліквідності", mss: "MSS (сила зламу)", disp: "Імпульс", htf: "Старший TF", fvg: "FVG у зоні",
+    pd: "Premium / Discount", ltf: "LTF-підтвердження", vol: "Обсяг", trend: "Попередній тренд", fresh: "Свіжий ретест" };
+  function qmScoreCell(r) {
+    var v = Number(r.score);
+    if (!isFinite(v)) return '<span class="muted">—</span>';
+    var p = r.parts || {}, tip = ["QM Score " + v.toFixed(0) + " · клас " + (r.grade || "")];
+    Object.keys(QM_PART_UA).forEach(function (k) { if (p[k] != null) tip.push(QM_PART_UA[k] + ": " + p[k]); });
+    var c = recScoreCol(v), score = Math.max(0, Math.min(100, v)).toFixed(0), grade = String(r.grade || "C").toUpperCase();
+    return '<span class="rec-score g-' + esc(grade) + '" style="--score:' + score + ';--score-color:' + c + '" title="' + esc(tip.join("\n")) + '"><span class="rec-score-ring" role="img" aria-label="QM Score ' + score + '"><i></i><b>' + v.toFixed(0) + '</b></span><span class="rec-grade g-' + esc(grade) + '">' + esc(grade) + '</span><span class="rec-score-spark" aria-hidden="true"><i></i><i></i><i></i></span></span>';
+  }
   function qmRow(r) {
     var p = r.plan || {}, sd = r.side === "LONG";
     var side = '<span class="' + (sd ? "pos" : "neg") + '">' + (sd ? "▲ LONG" : "▼ SHORT") + "</span>";
-    var g = r.grade || "", sc = r.score || 0, scc = sc >= 80 ? "pos" : sc >= 65 ? "warn" : "muted";
     return '<tr class="qm-row ' + (sd ? "qm-long" : "qm-short") + '" data-qm="' + esc(r.symbol + "|" + r.side) + '" title="Подвійний клік — дорожня карта на графіку">' +
       '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span></td>" +
       "<td>" + side + "</td><td>" + qmSteps(r) + '<br><small class="muted">' + esc(r.stage_ua || "") + "</small></td>" +
-      '<td><b class="' + scc + '">' + sc + "</b> " + esc(g) + "</td>" +
+      "<td>" + qmScoreCell(r) + "</td>" +
       "<td>" + (p.planned ? '<small class="muted">план </small>' : "") + qmFp(p.entry) + '<br><small class="muted">QML ' + qmFp(r.qml) + "</small></td>" +
       '<td class="neg">' + qmFp(p.sl) + '<br><small class="muted">' + (p.risk_pct != null ? "ризик " + p.risk_pct + "%" : "") + "</small></td>" +
-      '<td class="pos">' + qmFp(p.tp1) + '<br><small>2R ' + qmFp(p.tgt) + " " + esc(qmPctTxt(p.entry, p.tgt)) + "</small></td>" +
+      '<td class="pos" title="TP1 = точка 4 (екстремум імпульсу) — закриває 50% угоди">' + qmFp(p.tp1) + '<br><small class="muted">' + esc(qmPctTxt(p.entry, p.tp1)) + (p.rr1 != null ? " · " + p.rr1 + "R" : "") + "</small></td>" +
+      '<td class="pos" title="TP2 — закриває все, що лишилось: розширення 0.618 ноги «голова → точка 4», якщо ≥ 2R, інакше 2R">' + qmFp(p.tp2 || p.tgt) + '<br><small class="muted">' + (p.tp2_kind === "ext" ? "0.618" : "2R") + " " + esc(qmPctTxt(p.entry, p.tp2 || p.tgt)) + "</small></td>" +
       "<td>" + qmAct(r) + "</td></tr>";
   }
   function qmRender() {
@@ -3829,7 +3840,7 @@
     var tb = $("#qm-body"); if (!tb) return;
     var m = QM.meta || {};
     tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
-      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, у які ще можна входити з поточної ціни") + "</td></tr>";
+      '<tr><td colspan="9" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, у які ще можна входити з поточної ціни") + "</td></tr>";
     var note = $("#qm-note");
     if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
   }
@@ -3880,11 +3891,13 @@
     if (hd) txt(hd.t, hd.p, "💧 sweep · голова · " + locHM(hd.t), "#2962ff", up);
     if (ms) txt(ms.t, ms.p, "⚡ MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "🎯 ретест · " + locHM(times.retest), "#e040fb", up);
-    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 — екстремум імпульсу", dir: dn });
+    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 · 50% — точка 4", dir: dn });
+    var tp2 = p.tp2 || p.tgt;
+    if (tp2) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: tp2, color: "#00e676", label: "TP2 · " + (p.tp2_kind === "ext" ? "0.618" : "2R") + " — решта", dir: dn });
     var pos = null;
-    if (p.entry && p.sl && p.tgt) {
+    if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
-      pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: p.tgt, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
+      pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: tp2, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
     }
     return { items: items, pos: pos };
   }

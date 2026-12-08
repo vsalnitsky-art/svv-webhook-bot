@@ -684,12 +684,73 @@ def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, 
     return True, ''
 
 
+def pick_targets(side: str, entry, risk, tp1, ext) -> Dict:
+    """ЄДИНЕ правило цілей угоди QM (08.12). TP-1 (частковий, `pilot_tp1_close_pct`
+    = 50%) = точка 4; TP-2 (повний вихід решти) = розширення 0.618 ноги «голова →
+    точка 4», якщо воно дає ≥ 2R, інакше 2R. TP-2 ЗАВЖДИ далі за TP-1: точка 4
+    сама вже за 2R → TP-2 = розширення; TP-1 не попереду входу → лише TP-2. ЧИСТА."""
+    try:
+        entry, risk = float(entry), float(risk)
+    except (TypeError, ValueError):
+        return {}
+    if risk <= 0:
+        return {}
+    sg = 1 if side == 'LONG' else -1
+    rr = lambda p: None if p is None else round((float(p) - entry) * sg / risk, 2)
+    tgt = entry + sg * TARGET_R * risk
+    t1 = float(tp1) if tp1 is not None and (float(tp1) - entry) * sg > 0 else None
+    ex = float(ext) if ext is not None and (float(ext) - entry) * sg > 0 else None
+    if ex is not None and rr(ex) >= TARGET_R:
+        tp2, kind = ex, 'ext'
+    else:
+        tp2, kind = tgt, '2r'
+    if t1 is not None and (tp2 - t1) * sg <= 0:
+        if ex is not None and (ex - t1) * sg > 0:
+            tp2, kind = ex, 'ext'
+        else:
+            tp2, kind, t1 = t1, 'p4', None
+    return {'tp1': t1, 'tp2': tp2, 'tp2_kind': kind, 'tgt': tgt,
+            'rr1': rr(t1), 'rr2': rr(tp2)}
+
+
+def plan_levels(d: Dict) -> Optional[Dict]:
+    """План угоди сетапу — ЄДИНЕ джерело для таблиць бота й сайту, графіка, воріт і
+    угоди. Сигнал → рівні детектора; MSS / ретест → ПЛАНОВІ: вхід = QML, SL =
+    голова ± 0.1·ATR (не ближче 1·ATR). До MSS плану немає. ЧИСТА."""
+    if not d or d.get('stage') not in ('mss', 'retest', 'signal'):
+        return None
+    side = d.get('side')
+    sg = 1 if side == 'LONG' else -1
+    head = d.get('head')
+    head = head.get('p') if isinstance(head, dict) else head
+    a = float(d.get('atr') or 0)
+    planned = False
+    if d.get('stage') == 'signal' and d.get('entry') and d.get('sl'):
+        entry, sl = float(d['entry']), float(d['sl'])
+    else:
+        if not (d.get('qml') and head):
+            return None
+        entry = float(d['qml'])
+        sl = float(d.get('sl_plan') or (float(head) - sg * SL_BUF_ATR * a))
+        if (entry - sl) * sg < SL_MIN_ATR * a:
+            sl = entry - sg * SL_MIN_ATR * a
+        planned = True
+    risk = (entry - sl) * sg
+    if risk <= 0:
+        return None
+    tp1 = d.get('tp1')
+    ext = d.get('tgt_ext')
+    if ext is None and tp1 is not None and head is not None:
+        ext = float(tp1) + sg * EXT_K * abs(float(tp1) - float(head))
+    tg = pick_targets(side, entry, risk, tp1, ext)
+    return dict(tg, entry=entry, sl=sl, risk=risk, planned=planned,
+                risk_pct=round(risk / abs(entry) * 100, 2))
+
+
 def trade_targets(d: Dict) -> Dict:
-    """Цілі угоди (Quantum Algo): TP-1 (частковий) = точка 4, TP-2 = розширення
-    0.618 ноги «голова → точка 4», якщо воно дає ≥ 2R, інакше 2R. ЧИСТА."""
-    use_ext = d.get('tgt_ext') is not None and (d.get('rr_ext') or 0) >= TARGET_R
-    return {'tp1': d.get('tp1'), 'tp2': d.get('tgt_ext') if use_ext else d.get('tgt'),
-            'tp2_kind': 'ext' if use_ext else '2r'}
+    """Цілі угоди (Quantum Algo) — через `pick_targets` (одне правило). ЧИСТА."""
+    lv = plan_levels(d) or {}
+    return {'tp1': lv.get('tp1'), 'tp2': lv.get('tp2'), 'tp2_kind': lv.get('tp2_kind') or '2r'}
 
 
 def last_swing(bars: List[Dict], side: str, after: float, n: int = TRAIL_PIVOT) -> Optional[float]:
@@ -771,7 +832,7 @@ DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
             'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
-            'paper': True, 'paper_min_score': 50,
+            'paper': True, 'paper_min_score': 50, 'paper_min_rr': 1.0,
             # 08.12 професійні ворота і супровід
             'min_rr': 1.5,            # R:R від входу до точки 4 (Quantum Algo)
             'btc_gate': True,         # ₿ BTC на старшому TF не проти угоди
@@ -816,7 +877,7 @@ def settings_norm(raw: Optional[Dict]) -> Dict:
         s['paper_min_score'] = max(0, min(100, int(float(s['paper_min_score']))))
     except (TypeError, ValueError):
         s['paper_min_score'] = DEFAULTS['paper_min_score']
-    for k, lo, hi in (('min_rr', 0.0, 10.0), ('min_vol_usd', 0.0, 1e10), ('max_hold_bars', 0, 500)):
+    for k, lo, hi in (('min_rr', 0.0, 10.0), ('paper_min_rr', 0.0, 10.0), ('min_vol_usd', 0.0, 1e10), ('max_hold_bars', 0, 500)):
         try:
             s[k] = max(lo, min(hi, float(s[k])))
         except (TypeError, ValueError):
@@ -966,6 +1027,12 @@ class QmEngine:
                                  'gate': d.get('gate'), 'why': d.get('why'), 'why_ua': d.get('why_ua'),
                                  'sl_plan': d.get('sl_plan'), 'dist_atr': d.get('dist_atr'),
                                  'history': history_of(d), 'seen': d.get('seen'), 'key': d.get('key')})
+                    lv = plan_levels(d)
+                    rows[-1]['lv'] = lv
+                    if lv:          # 08.12: ворота угоди — і для планових рівнів (одне правило з угодою)
+                        g_ok, g_why = trade_gate(dict(d, rr1=lv.get('rr1')), self._settings,
+                                                 self._btc_bias if S != 'BTCUSDT' else 0)
+                        rows[-1]['gate'] = 'ok' if g_ok else g_why
             done = list(self._done[-60:])
         rows.sort(key=lambda r: (-(STAGES.index(r['stage']) if r['stage'] in STAGES else -1),
                                  -(r.get('score') or 0)))
@@ -1189,6 +1256,7 @@ class QmEngine:
             self._log_act(S, 'rejected', f'🔱 Quasimodo: угоди не буде — {g_why}', side)
             if rec is not None:
                 rec['acted'] = 'gate'
+            self._paper_try(S, side, d, rec)       # 08.12: тест має свій (нижчий) поріг R:R
             return
         if not s.get('trade'):
             self._paper_try(S, side, d, rec)
@@ -1218,8 +1286,17 @@ class QmEngine:
         s = self._settings
         if not s.get('paper') or (d.get('score') or 0) < s.get('paper_min_score', 50):
             return 'skip'
+        # 08.12: тест — ті самі ворота, але СВІЙ поріг R:R (`paper_min_rr`, деф. 1.0 < 1.5
+        # реальних): тест збирає статистику і з тих сетапів, які реальна угода відсікає.
+        g_ok, g_why = trade_gate(d, dict(s, min_rr=s.get('paper_min_rr', 1.0)),
+                                 self._btc_bias if S != 'BTCUSDT' else 0)
+        d = dict(d, gate='ok' if g_ok else g_why)
         if d.get('gate') not in (None, 'ok'):
-            return 'skip'          # тест повторює реальну стратегію: ворота угоди діють і тут
+            self._log_act(S, 'rejected', f"🧪 QM: тестову угоду не відкрито — ворота: {d.get('gate')}", side)
+            if rec is not None:
+                rec['paper'] = 'gate'
+            self._stat['paper_gate'] = self._stat.get('paper_gate', 0) + 1
+            return 'gate'
         try:
             r = self._paper(S, side, d) if self._paper else self._paper_default(S, side, d)
         except Exception as e:
@@ -1297,12 +1374,23 @@ class QmEngine:
         with self._lock:
             self._trades[f"{S}|{'S' if shadow else 'R'}"] = plan
             self._dirty = True
+        # 08.12: усі три рівні угоди — у полях таблиці відкритих угод, з позначкою 🤖 бота:
+        # Manual SL = стоп патерну · Manual TP-1 = точка 4 (закриває `pilot_tp1_close_pct`
+        # = 50%) · Manual TP-2 = TP2 (закриває ВСЕ, що лишилось).
+        lv = {}
+        if d.get('sl') is not None:
+            lv['manual_sl'] = d['sl']
+        if tg.get('tp2') is not None:
+            lv['manual_tp'] = tg['tp2']
         if tg.get('tp1') is not None and tg.get('tp2') is not None and tg['tp1'] != tg['tp2']:
+            lv['manual_tp1'] = tg['tp1']
+        if lv:
             try:
-                tm.update_manual_sl_tp(S, manual_tp1=tg['tp1'], is_shadow=shadow, origin='auto',
-                                       origin_label='🔱 QM · точка 4', quiet=True)
+                tm.update_manual_sl_tp(S, is_shadow=shadow, origin='auto',
+                                       origin_label='🔱 QM · ' + ('TP2 0.618' if tg.get('tp2_kind') == 'ext' else 'патерн'),
+                                       quiet=True, origin_tf=self._settings.get('tf'), **lv)
             except Exception as e:
-                self._stat['last_err'] = f'TP1 {S}: {e}'[:200]
+                self._stat['last_err'] = f'рівні {S}: {e}'[:200]
 
     def supervise(self, now: Optional[float] = None, ltf_close: bool = False, tm=None) -> int:
         """Супровід відкритих угод QM: БЗ на MPL → трейл після точки 4 (на закритті

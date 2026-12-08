@@ -3433,7 +3433,7 @@ QM_SHOW = 30
 _qm_cache = {'at': 0.0, 'data': None}
 _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
-            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr')
+            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate')
 QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
 QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
 QM_SL_MIN_ATR = 1.0             # = quasimodo.SL_MIN_ATR (підлога стопу)
@@ -3447,6 +3447,13 @@ def qm_plan(r):
     side = (r or {}).get('side')
     if (r or {}).get('stage') not in ('mss', 'retest', 'signal'):
         return None                # 08.12: до MSS плану немає — патерн ще не підтверджено
+    lv = (r or {}).get('lv')
+    if isinstance(lv, dict) and lv.get('entry') and lv.get('sl') and lv.get('tp2'):
+        # 08.12: ЄДИНЕ джерело рівнів — `quasimodo.plan_levels` (рушій кладе в рядок)
+        return {'entry': float(lv['entry']), 'sl': float(lv['sl']), 'tgt': float(lv.get('tgt') or lv['tp2']),
+                'tp1': lv.get('tp1'), 'tp2': float(lv['tp2']), 'tp2_kind': lv.get('tp2_kind'),
+                'rr1': lv.get('rr1'), 'rr2': lv.get('rr2'), 'risk': float(lv['risk']),
+                'risk_pct': lv.get('risk_pct'), 'planned': bool(lv.get('planned'))}
     sg = -1 if side == 'SHORT' else 1
     entry, sl, tgt = r.get('entry'), r.get('sl'), r.get('tgt')
     planned = False
@@ -3469,6 +3476,7 @@ def qm_plan(r):
     if risk <= 0:
         return None
     return {'entry': float(entry), 'sl': float(sl), 'tgt': float(tgt), 'tp1': r.get('tp1'),
+            'tp2': float(tgt), 'tp2_kind': '2r',
             'risk': risk, 'risk_pct': round(risk / abs(float(entry)) * 100, 2), 'planned': planned}
 
 
@@ -3480,7 +3488,8 @@ def qm_actuality(side, plan, price):
     if not plan or not price:
         return {'state': 'nodata', 'r_now': None, 'rr_now': None, 'why': 'немає ціни'}
     sg = -1 if side == 'SHORT' else 1
-    e, sl, tgt, risk = plan['entry'], plan['sl'], plan['tgt'], plan['risk']
+    e, sl, risk = plan['entry'], plan['sl'], plan['risk']
+    tgt = plan.get('tp2') or plan['tgt']          # 08.12: фінальна ціль угоди = TP2
     r_now = round((price - e) * sg / risk, 2)
     to_sl, to_tgt = (price - sl) * sg, (tgt - price) * sg
     rr_now = round(to_tgt / to_sl, 2) if to_sl > 0 else None
@@ -3488,7 +3497,7 @@ def qm_actuality(side, plan, price):
     if to_sl <= 0:
         return {'state': 'stop', 'r_now': r_now, 'rr_now': None, 'why': 'ціна за SL — сетап зламано'}
     if to_tgt <= 0:
-        return {'state': 'tgt', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже за ціллю 2R — рух відпрацьовано'}
+        return {'state': 'tgt', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже за TP2 — рух відпрацьовано'}
     if tp1 and (price - float(tp1)) * sg >= 0:
         return {'state': 'tp1', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже пройшла TP1 — рух відпрацьовано'}
     if r_now > QM_LATE_R or (rr_now is not None and rr_now < QM_MIN_RR_NOW):
@@ -3512,6 +3521,8 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
             ts = [h.get('t') for h in hist if h.get('stage') == 'signal' and h.get('t')]
             if not ts or now - float(ts[-1]) > fresh:
                 continue
+        if r.get('gate') not in (None, 'ok'):
+            continue          # 08.12: ворота угоди бота не пройдено — бот не відкриє, сайт не радить
         d = {k: r.get(k) for k in _QM_KEYS}
         d['history'] = [{'stage': h.get('stage'), 't': h.get('t')} for h in hist]
         d['times'] = {k: v for k, v in (r.get('times') or {}).items() if isinstance(v, (int, float))}
@@ -3621,8 +3632,10 @@ def qm_tg_text(r):
         lv.append(f"{'вхід' if sig else 'план'} <code>{_vsv_px(p['entry'])}</code>")
     if p.get('sl'):
         lv.append(f"🛑 SL <code>{_vsv_px(p['sl'])}</code>")
-    if p.get('tgt'):
-        lv.append(f"🎯 2R <code>{_vsv_px(p['tgt'])}</code>")
+    if p.get('tp1'):
+        lv.append(f"🎯 TP1 <code>{_vsv_px(p['tp1'])}</code>")
+    if p.get('tp2') or p.get('tgt'):
+        lv.append(f"🏁 TP2 <code>{_vsv_px(p.get('tp2') or p['tgt'])}</code>")
     if lv:
         lines.append(' · '.join(lv))
     meta = [f"Score {float(r.get('score') or 0):.0f} {_html_escape(str(r.get('grade') or ''))}".strip()]
