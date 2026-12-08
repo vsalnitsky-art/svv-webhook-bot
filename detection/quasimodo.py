@@ -50,13 +50,42 @@ DISP_FULL_ATR = 2.0         # повний бал імпульсу — рух г
 SL_BUF_ATR = 0.1            # стоп = голова + 0.1·ATR
 TARGET_R = 2.0              # тінь: ціль +2R (мін. R:R із документа)
 LOOK_HIGHS = 6              # перебираємо останні N плечей
+# ── професійні пороги (08.12, за аналітикою MQL5 / FXNX / Quantum Algo / Pineify /
+# AGPro / Malibu): пороги стартові — калібруються ЖУРНАЛОМ ПРИЧИН ЗНЯТТЯ і тінню.
+HEAD_MAX_ATR = 3.0          # голова вища за плече > 3·ATR → це імпульс тренду, не sweep
+HEAD_GOOD_ATR = (0.1, 1.5)  # «рішучий, але не надмірний» винос голови (повний бал)
+BOS_MIN_ATR = 0.05          # MSS = закриття ТІЛОМ за точкою 2 мінімум на 0.05·ATR
+BOS_FULL_ATR = 0.5          # повний бал сили зламу
+VOL_SMA = 20                # обсяг сплеску — проти SMA20
+VOL_SPIKE = 1.2             # > SMA20 × 1.2 (скрипт TV / PhenLabs)
+SL_MIN_ATR = 1.0            # підлога стопу: не ближче 1×ATR(14) від входу (MQL5)
+EXT_K = 0.618               # ціль 3: розширення 0.618 ноги «голова → точка 4»
+RR_MIN_PLAN = 1.0           # R:R від QML до точки 4 < 1 → кандидата знімаємо
+RUNAWAY_LEG = 1.0           # до ретесту ціна пройшла за точку 4 ще 1× ногу імпульсу → рух відбувся
+CONFIRM_MAX_BARS = 12       # ретест є, підтвердження немає N свічок TF → знімаємо
+NEAR_ZONE_ATR = 2.0         # 15m тягнемо лише коли ціна ближче 2·ATR до зони QML
+BE_FEE_PCT = 0.12           # беззбиток = вхід ± запас на комісії (%)
+TRAIL_PIVOT = 2             # трейл після точки 4 — за свінгами молодшого TF (N свічок)
 
 STAGES = ('potential', 'sweep', 'mss', 'retest', 'signal')
-TERMINAL = ('signal', 'broken', 'expired', 'exhausted')
+TERMINAL = ('signal', 'broken', 'expired', 'exhausted', 'runaway', 'low_rr')
+DEAD = ('broken', 'expired', 'exhausted', 'runaway', 'low_rr')
 STAGE_UA = {'potential': 'зародження', 'sweep': 'зняття ліквідності', 'mss': 'MSS · чекаємо ретест',
             'retest': 'ретест QML', 'signal': 'сигнал', 'broken': 'зламано (пройдено голову)',
-            'expired': 'без ретесту (не наздоганяємо)', 'exhausted': 'зона виснажена'}
-W = {'sweep': 20, 'mss': 20, 'disp': 15, 'htf': 15, 'fvg': 10, 'pd': 10, 'ltf': 10}
+            'expired': 'без ретесту (не наздоганяємо)', 'exhausted': 'зона виснажена',
+            'runaway': 'рух відпрацьовано без ретесту', 'low_rr': 'R:R до точки 4 < 1'}
+# Журнал причин зняття — заміна відсутнього бектесту для калібрування порогів.
+REASON_UA = {'head': 'ціна пройшла голову (тінню)', 'head_close': 'закриття за головою',
+             'shoulder': 'імпульсне закриття тілом за лівим плечем — QML втрачено',
+             'no_retest': 'немає повернення до QML за {n} свічок',
+             'no_confirm': 'ретест без підтвердження за {n} свічок',
+             'touches': '4-й дотик — зона виснажена',
+             'runaway': 'ціна пішла далеко за точку 4 без ретесту — рух відбувся',
+             'low_rr': 'R:R від QML до точки 4 < 1 — не варто',
+             'gone': 'структура змінилась (нова голова / продовження тренду / вікно)',
+             'illiquid': 'монета неліквідна (обіг 24 год нижче порогу)'}
+W = {'sweep': 15, 'mss': 15, 'disp': 10, 'htf': 15, 'fvg': 10, 'pd': 10, 'ltf': 5,
+     'vol': 10, 'trend': 5, 'fresh': 5}
 GRADES = ((80, 'A'), (65, 'B'), (50, 'C'), (0, 'D'))
 
 
@@ -79,9 +108,14 @@ def norm_bars(bars) -> List[Dict]:
             t = int(b.get('t', b.get('time')))
             t = t // 1000 if t > 10 ** 11 else t
             c = float(b.get('p', b.get('c', b.get('close'))))
+            v = b.get('v', b.get('volume'))
+            try:
+                v = float(v) if v is not None else None
+            except (TypeError, ValueError):
+                v = None
             out.append({'t': t, 'o': float(b.get('o', b.get('open'))),
                         'h': float(b.get('h', b.get('high'))),
-                        'l': float(b.get('l', b.get('low'))), 'c': c})
+                        'l': float(b.get('l', b.get('low'))), 'c': c, 'v': v})
         except (TypeError, ValueError, AttributeError):
             continue
     out.sort(key=lambda x: x['t'])
@@ -89,7 +123,26 @@ def norm_bars(bars) -> List[Dict]:
 
 
 def _mirror(bars: List[Dict]) -> List[Dict]:
-    return [{'t': b['t'], 'o': -b['o'], 'h': -b['l'], 'l': -b['h'], 'c': -b['c']} for b in bars]
+    return [{'t': b['t'], 'o': -b['o'], 'h': -b['l'], 'l': -b['h'], 'c': -b['c'], 'v': b.get('v')}
+            for b in bars]
+
+
+def vol_ratio(bars: List[Dict], i: int, n: int = VOL_SMA) -> Optional[float]:
+    """Обсяг свічки i проти SMA(n) попередніх. Немає обсягу → None. ЧИСТА."""
+    if i < 1 or i >= len(bars) or bars[i].get('v') is None:
+        return None
+    prev = [b.get('v') for b in bars[max(0, i - n):i] if b.get('v') is not None]
+    if len(prev) < 5:
+        return None
+    m = sum(prev) / len(prev)
+    return round(bars[i]['v'] / m, 2) if m > 0 else None
+
+
+def turnover_24h(bars: List[Dict], tf_sec: int = 3600) -> Optional[float]:
+    """Обіг за 24 год ($) з поля `v` барів (fetch_klines: quote turnover). ЧИСТА."""
+    k = max(1, int(86400 // max(1, tf_sec)))
+    vs = [b.get('v') for b in bars[-k:] if b.get('v') is not None]
+    return float(sum(vs)) if vs else None
 
 
 def atr(bars: List[Dict], n: int = ATR_N) -> List[float]:
@@ -153,9 +206,20 @@ def _fvg_short(bars: List[Dict], i0: int, i1: int) -> List[Tuple[float, float]]:
     return out
 
 
+def _dead(out: Dict, stage: str, reason: str, t, n=None) -> Dict:
+    out.update(stage=stage, why=reason,
+               why_ua=REASON_UA.get(reason, reason).format(n=n if n is not None else ''))
+    out['times'][stage] = t
+    return out
+
+
 def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
                   bias: int, a_i: int, sw: List[Dict], at: List[float]) -> Optional[Dict]:
-    """Bearish QM на плечі sw[a_i] (H1) і наступному L1. Ціни вже «SHORT-орієнтовані»."""
+    """Bearish QM на плечі sw[a_i] (H1) і наступному L1. Ціни вже «SHORT-орієнтовані».
+
+    Етапи інвалідації (за аналітикою 08.12): None = не QM (немає тренду / злам до
+    Sweep / продовження HL / голова-імпульс > HEAD_MAX_ATR / таймаути potential і
+    sweep); термінальні стани несуть `why` (журнал причин зняття)."""
     H1 = sw[a_i]
     if H1['kind'] != 'H' or a_i + 1 >= len(sw):
         return None
@@ -167,15 +231,17 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
     a_at = at[H1['i']] or 0
     if a_at <= 0:
         return None
-    # попередній тренд угору: HH (H1 вище попереднього плеча) або HL
+    # Етап 0 · попередній тренд угору: півоти «сходинкою» (HH і HL = 2 кроки)
     prev_h = next((s for s in reversed(sw[:a_i]) if s['kind'] == 'H'), None)
     prev_l = next((s for s in reversed(sw[:a_i]) if s['kind'] == 'L'), None)
-    if prev_h is not None and prev_l is not None and not (prev_h['p'] < H1['p'] or prev_l['p'] < L1['p']):
+    steps = int(prev_h is not None and prev_h['p'] < H1['p']) + int(prev_l is not None and prev_l['p'] < L1['p'])
+    if prev_h is not None and prev_l is not None and not steps:
         return None
     equal = any(s['kind'] == 'H' and abs(s['p'] - H1['p']) <= EQUAL_ATR * a_at
                 for s in sw[max(0, a_i - 8):a_i])
     base = {'h1': {'t': H1['t'], 'p': H1['p']}, 'l1': {'t': L1['t'], 'p': L1['p']},
-            'qml': H1['p'], 'equal': equal, 'times': {'potential': L1['t']}}
+            'qml': H1['p'], 'mpl': L1['p'], 'equal': equal, 'trend_steps': steps,
+            'times': {'potential': L1['t']}}
     # Sweep: перша свічка після L1 з high > H1; до неї структура не зламана
     j = None
     for k in range(L1['i'] + 1, n):
@@ -193,14 +259,19 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
     base['times']['sweep'] = bars[j]['t']
     k_mss, head_i = None, j
     for k in range(j, n):
+        # Етап 1: нова вершина до BOS — голова переноситься (кандидат перебудовується)
         if bars[k]['h'] > bars[head_i]['h']:
             head_i = k
-        if k > j and bars[k]['c'] < L1['p']:
+        if k > j and bars[k]['c'] < L1['p'] - BOS_MIN_ATR * (at[k] or a_at):
             k_mss = k
             break
         if k - j > SWEEP_MAX_BARS:
             return None
     head = {'t': bars[head_i]['t'], 'p': bars[head_i]['h']}
+    head_atr = (head['p'] - H1['p']) / a_at
+    if head_atr > HEAD_MAX_ATR:
+        return None                           # імпульс тренду, а не зняття ліквідності
+    base.update(head_atr=round(head_atr, 2), vol_sweep=vol_ratio(bars, j))
     if k_mss is None:
         if last - j > SWEEP_MAX_BARS:
             return None
@@ -212,6 +283,7 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
     a_m = at[k_mss] or a_at
     low = min(b['l'] for b in bars[head_i:k_mss + 1])
     disp = (head['p'] - low) / a_m if a_m > 0 else 0.0
+    bos_atr = (L1['p'] - bars[k_mss]['c']) / a_m if a_m > 0 else 0.0
     fvgs = _fvg_short(bars, head_i, min(n - 1, k_mss + 2))
     zone_lo, zone_hi = H1['p'] - ZONE_ATR * a_m, H1['p'] + ZONE_ATR * a_m * 0.5
     fvg_in = any(lo <= zone_hi and hi >= zone_lo for lo, hi in fvgs)
@@ -219,23 +291,34 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
     r_hi, r_lo = max(b['h'] for b in rng), min(b['l'] for b in rng)
     pd_pct = (H1['p'] - r_lo) / (r_hi - r_lo) * 100 if r_hi > r_lo else 50.0
     base['times']['mss'] = bars[k_mss]['t'] + tf_sec
+    sl_plan = max(head['p'] + SL_BUF_ATR * a_m, H1['p'] + SL_MIN_ATR * a_m)
+    risk_plan = sl_plan - H1['p']
     out = dict(base, stage='mss', head=head, mss={'t': bars[k_mss]['t'], 'p': bars[k_mss]['c']},
-               disp_atr=round(disp, 2), fvg=bool(fvgs), fvg_in=fvg_in, pd_pct=round(pd_pct, 1),
-               zone=[zone_lo, zone_hi], atr=a_m, tp1=low)
-    # ── ретест: свічки ПІСЛЯ закриття MSS (молодший TF, якщо є) ──
+               disp_atr=round(disp, 2), bos_atr=round(bos_atr, 2), vol_mss=vol_ratio(bars, k_mss),
+               fvg=bool(fvgs), fvg_in=fvg_in, pd_pct=round(pd_pct, 1),
+               zone=[zone_lo, zone_hi], atr=a_m, tp1=low, sl_plan=sl_plan)
+    # ── ретест: свічки ПІСЛЯ закриття MSS (ретест до BOS не рахується) ──
     t_after = bars[k_mss]['t'] + tf_sec
     seq = [b for b in (ltf or []) if b['t'] >= t_after] if ltf else bars[k_mss + 1:]
     used_ltf = bool(ltf)
     ltf_sec = (ltf[1]['t'] - ltf[0]['t']) if ltf and len(ltf) > 1 else tf_sec
-    touches, touch_bar, prev_in = 0, None, False
+    touches, touch_bar, prev_in, first_touch = 0, None, False, None
+    low0, leg0 = low, head['p'] - low
     for b in seq:
+        if b['c'] > head['p']:
+            return _dead(out, 'broken', 'head_close', b['t'])
         if b['h'] > head['p']:
-            out.update(stage='broken')
-            out['times']['broken'] = b['t']
-            return out
+            return _dead(out, 'broken', 'head', b['t'])
+        # пробій лівого плеча ІМПУЛЬСОМ: закриття тілом над зоною сильною свічкою
+        if b['c'] > zone_hi and b['c'] - b['o'] >= 0.5 * a_m:
+            return _dead(out, 'broken', 'shoulder', b['t'])
         if b['l'] < low:
             low = b['l']
             out['tp1'] = low
+        # рух відбувся без нас: до першого дотику ціна пішла ДАЛЕКО за точку 4 —
+        # ще на одну ногу «голова → точка 4» (тренд продовжився, ретесту не буде)
+        if not touches and low0 - b['l'] >= RUNAWAY_LEG * leg0:
+            return _dead(out, 'runaway', 'runaway', b['t'])
         # підтвердження: закрита свічка ПІСЛЯ дотику закрилась нижче мінімуму
         # свічки дотику (локальний злам на ретесті) — варіант B документа
         if touch_bar is not None and b['c'] < touch_bar['l'] and b['c'] < H1['p']:
@@ -248,33 +331,52 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
         if inzone and not prev_in:
             touches += 1
             out['times'].setdefault('retest', b['t'])
+            first_touch = first_touch or b['t']
             if touches > MAX_TOUCHES:
-                out.update(stage='exhausted')
-                out['times']['exhausted'] = b['t']
-                return out
+                return _dead(out, 'exhausted', 'touches', b['t'])
         if inzone:
             touch_bar = b
+        if first_touch and b['t'] - first_touch > CONFIRM_MAX_BARS * tf_sec:
+            return _dead(out, 'expired', 'no_confirm', b['t'], CONFIRM_MAX_BARS)
         prev_in = inzone
     out['touches'] = touches
+    out['rr_plan'] = round((H1['p'] - low) / risk_plan, 2) if risk_plan > 0 else None
+    out['dist_atr'] = round((zone_lo - bars[last]['c']) / a_m, 2) if a_m > 0 else None
     if touches:
         out['stage'] = 'retest'
+    elif out['rr_plan'] is not None and out['rr_plan'] < RR_MIN_PLAN and (n - 1) - k_mss >= 3:
+        # точка 4 сформована (3 свічки після MSS), а до неї від QML менше 1R
+        return _dead(out, 'low_rr', 'low_rr', bars[last]['t'])
     bars_since = (n - 1) - k_mss
     if not touches and bars_since > RETEST_MAX_BARS:
-        out['stage'] = 'expired'
-        out['times']['expired'] = bars[min(n - 1, k_mss + RETEST_MAX_BARS)]['t']
+        _dead(out, 'expired', 'no_retest', bars[min(n - 1, k_mss + RETEST_MAX_BARS)]['t'], RETEST_MAX_BARS)
     return out
 
 
 def _score(d: Dict, side_bias: int) -> Dict:
-    p = {'sweep': W['sweep'] if d.get('equal') else 14, 'mss': W['mss'] if d.get('mss') else 0,
+    ha = d.get('head_atr')
+    sweep = W['sweep'] if d.get('equal') else 10
+    if ha is not None and not (HEAD_GOOD_ATR[0] <= ha <= HEAD_GOOD_ATR[1]):
+        sweep = max(0, sweep - 5)              # ледь-ледь або задалеко
+    vs, vm = d.get('vol_sweep'), d.get('vol_mss')
+    if vs is None and vm is None:
+        vol = W['vol'] / 2                     # обсягу немає — нейтрально
+    else:
+        vol = (W['vol'] / 2) * ((vs or 0) >= VOL_SPIKE) + (W['vol'] / 2) * ((vm or 0) >= VOL_SPIKE)
+    tch = d.get('touches') or 0
+    p = {'sweep': sweep,
+         'mss': round(W['mss'] * min(1.0, max(0.0, (d.get('bos_atr') or 0) / BOS_FULL_ATR)), 1) if d.get('mss') else 0,
          'disp': round(W['disp'] * min(1.0, (d.get('disp_atr') or 0) / DISP_FULL_ATR), 1),
          'htf': W['htf'] if side_bias > 0 else (7 if side_bias == 0 else 0),
          'fvg': W['fvg'] if d.get('fvg_in') else (5 if d.get('fvg') else 0),
          'pd': W['pd'] if (d.get('pd_pct') or 0) >= 50 else 0,
          'ltf': W['ltf'] if (d.get('stage') == 'signal' and d.get('ltf')) else
-         (5 if d.get('stage') == 'signal' else 0)}
+         (2 if d.get('stage') == 'signal' else 0),
+         'vol': vol,
+         'trend': round(W['trend'] * min(2, d.get('trend_steps') or 0) / 2, 1),
+         'fresh': (W['fresh'] if tch == 1 else (2 if tch == 2 else 0)) if d.get('stage') == 'signal' else 0}
     if d.get('stage') in ('potential', 'sweep'):
-        p.update(mss=0, disp=0, fvg=0, pd=0, ltf=0)
+        p.update(mss=0, disp=0, fvg=0, pd=0, ltf=0, fresh=0)
     return p
 
 
@@ -286,7 +388,7 @@ def _unmirror(d: Dict) -> Dict:
     for k in ('h1', 'l1', 'head', 'mss'):
         if isinstance(out.get(k), dict):
             out[k] = dict(out[k], p=neg(out[k].get('p')))
-    for k in ('qml', 'tp1', 'entry'):
+    for k in ('qml', 'tp1', 'entry', 'mpl', 'sl_plan', 'sl', 'tgt', 'tgt_ext'):
         if k in out:
             out[k] = neg(out[k])
     if isinstance(out.get('zone'), list):
@@ -332,18 +434,23 @@ def detect(bars, side: str, tf_sec: int = 3600, ltf=None) -> Optional[Dict]:
     best['grade'] = grade_of(best['score'])
     if best.get('stage') == 'signal' and best.get('head'):
         a = best.get('atr') or 0
-        sl = best['head']['p'] + SL_BUF_ATR * a
+        # стоп за головою + буфер, але НЕ ближче SL_MIN_ATR·ATR від входу (підлога)
+        sl = max(best['head']['p'] + SL_BUF_ATR * a, best['entry'] + SL_MIN_ATR * a)
         risk = sl - best['entry']
         if risk > 0:
             best['sl'] = sl
             best['risk'] = risk
             best['tgt'] = best['entry'] - TARGET_R * risk
-            best['rr1'] = round((best['entry'] - best['tp1']) / risk, 2) if best.get('tp1') is not None else None
+            low = best.get('tp1')
+            if low is not None:
+                best['rr1'] = round((best['entry'] - low) / risk, 2)
+                # ціль 3: розширення 0.618 ноги «голова → точка 4»
+                best['tgt_ext'] = low - EXT_K * (best['head']['p'] - low)
+                best['rr_ext'] = round((best['entry'] - best['tgt_ext']) / risk, 2)
+            mpl = best.get('mpl')
+            best['rr_mpl'] = round((best['entry'] - mpl) / risk, 2) if mpl is not None and mpl < best['entry'] else None
     if side == 'LONG':
         best = _unmirror(best)
-        for k in ('sl', 'tgt'):
-            if k in best:
-                best[k] = -best[k]
         if best.get('pd_pct') is not None:
             best['pd_pct'] = round(100 - best['pd_pct'], 1)
     best['key'] = f"{side}|{best['h1']['t']}"
@@ -370,7 +477,13 @@ def shadow_new(d: Dict, S: str, src: str, now: float) -> Optional[Dict]:
             'touches': d.get('touches'), 'ltf': d.get('ltf'), 'htf': d.get('htf'),
             'pd_pct': d.get('pd_pct'), 'disp_atr': d.get('disp_atr'), 'equal': d.get('equal'),
             'times': d.get('times'), 'acted': None, 'res': None, 'r': None,
-            'mfe': 0.0, 'mae': 0.0, 'tp1_t': None, 'done': False, 'end_t': None}
+            'mfe': 0.0, 'mae': 0.0, 'tp1_t': None, 'done': False, 'end_t': None,
+            # 08.12: професійні ознаки — для калібрування і супер мозку
+            'mpl': d.get('mpl'), 'tgt_ext': d.get('tgt_ext'), 'rr_mpl': d.get('rr_mpl'),
+            'rr_ext': d.get('rr_ext'), 'head_atr': d.get('head_atr'), 'bos_atr': d.get('bos_atr'),
+            'vol_sweep': d.get('vol_sweep'), 'vol_mss': d.get('vol_mss'),
+            'trend_steps': d.get('trend_steps'), 'btc': d.get('btc'), 'gate': d.get('gate'),
+            'mpl_t': None, 'ext_t': None}
 
 
 def shadow_update(rec: Dict, bars, now: float) -> Dict:
@@ -391,9 +504,11 @@ def shadow_update(rec: Dict, bars, now: float) -> Dict:
         adv = (rec['entry'] - b['l']) if sgn > 0 else (b['h'] - rec['entry'])
         out['mfe'] = round(max(out['mfe'], fav / risk), 3)
         out['mae'] = round(max(out['mae'], adv / risk), 3)
-        if out.get('tp1') is not None and out.get('tp1_t') is None:
-            if (sgn > 0 and b['h'] >= out['tp1']) or (sgn < 0 and b['l'] <= out['tp1']):
-                out['tp1_t'] = b['t']
+        for lv, kt in (('tp1', 'tp1_t'), ('mpl', 'mpl_t'), ('tgt_ext', 'ext_t')):
+            v = out.get(lv)
+            if v is not None and out.get(kt) is None and (v - rec['entry']) * sgn > 0:
+                if (sgn > 0 and b['h'] >= v) or (sgn < 0 and b['l'] <= v):
+                    out[kt] = b['t']
         hit_sl = adv >= risk
         hit_tg = fav >= TARGET_R * risk
         if hit_sl:
@@ -478,7 +593,15 @@ def memory_case(rec: Dict) -> Optional[Dict]:
     feat.update({'qm_score': round(float(rec.get('score') or 0) / 100, 3),
                  'qm_pd': round(float(rec.get('pd_pct') or 50) / 100, 3),
                  'qm_disp': round(min(1.0, float(rec.get('disp_atr') or 0) / 4), 3),
-                 'qm_risk': round(min(1.0, float(rec.get('risk_pct') or 0) / 5), 3)})
+                 'qm_risk': round(min(1.0, float(rec.get('risk_pct') or 0) / 5), 3),
+                 'qm_head': round(min(1.0, float(rec.get('head_atr') or 0) / HEAD_MAX_ATR), 3),
+                 'qm_bos': round(min(1.0, float(rec.get('bos_atr') or 0) / 1.0), 3),
+                 'qm_vs': round(min(1.0, float(rec.get('vol_sweep') or 0) / 3), 3),
+                 'qm_vm': round(min(1.0, float(rec.get('vol_mss') or 0) / 3), 3),
+                 'qm_trend': round(float(rec.get('trend_steps') or 0) / 2, 3),
+                 'qm_rr1': round(min(1.0, float(rec.get('rr1') or 0) / 5), 3),
+                 'qm_btc': round((float(rec.get('btc') or 0) + 1) / 2, 3),
+                 'qm_touch': round(min(1.0, float(rec.get('touches') or 0) / MAX_TOUCHES), 3)})
     return {'key': 'q|' + str(rec['k'])[:110], 'kind': 'qm', 'symbol': rec.get('S'),
             'side': rec.get('side'), 'scen': 'QM', 'verdict': str(rec.get('grade') or '')[:24],
             'src': rec.get('src') or 'shadow', 't': rec.get('t'), 'done': True, 'res': rec.get('res'),
@@ -486,8 +609,149 @@ def memory_case(rec: Dict) -> Optional[Dict]:
             'block': '', 'block_cls': '', 'feat': feat,
             'ctx': {k: rec.get(k) for k in ('entry', 'sl', 'tgt', 'tp1', 'tp1_t', 'risk_pct', 'rr1', 'touches',
                                             'ltf', 'htf', 'pd_pct', 'disp_atr', 'equal', 'times', 'acted',
-                                            'end_t')},
+                                            'end_t', 'mpl', 'mpl_t', 'tgt_ext', 'ext_t', 'rr_mpl', 'rr_ext',
+                                            'head_atr', 'bos_atr', 'vol_sweep', 'vol_mss', 'trend_steps',
+                                            'btc', 'gate', 'paper')},
             'path': None}
+
+
+def removal_case(p: Dict) -> Optional[Dict]:
+    """Знятий кандидат, що дійшов до MSS → випадок пам'яті супер мозку (kind `qm_x`):
+    ЧОМУ і на ЯКОМУ етапі патерн помер. Це журнал причин зняття — заміна бектесту
+    для калібрування порогів. ЧИСТА."""
+    if not p or not p.get('why') or 'mss' not in (p.get('times') or {}):
+        return None
+    pt = p.get('parts') or {}
+    feat = {f'qm_{k}': round(float(pt.get(k) or 0) / W[k], 3) for k in W}
+    feat.update({'qm_head': round(min(1.0, float(p.get('head_atr') or 0) / HEAD_MAX_ATR), 3),
+                 'qm_bos': round(min(1.0, float(p.get('bos_atr') or 0) / 1.0), 3),
+                 'qm_rr': round(min(1.0, float(p.get('rr_plan') or 0) / 5), 3)})
+    reached = [s for s in STAGES if s in (p.get('times') or {})]
+    return {'key': 'qx|' + f"{p.get('S') or p.get('symbol')}|{p.get('key')}"[:110], 'kind': 'qm_x',
+            'symbol': p.get('S') or p.get('symbol'), 'side': p.get('side'), 'scen': 'QM',
+            'verdict': str(p.get('why'))[:24], 'src': p.get('src') or 'qm', 't': p.get('ended'),
+            'done': True, 'res': p.get('why'), 'r': None, 'mfe': None, 'mae': None,
+            'conf': p.get('score'), 'block': '', 'block_cls': '', 'feat': feat,
+            'ctx': {'stage': p.get('stage'), 'reached': reached, 'why_ua': p.get('why_ua'),
+                    'times': p.get('times'), 'touches': p.get('touches'), 'rr_plan': p.get('rr_plan'),
+                    'disp_atr': p.get('disp_atr'), 'pd_pct': p.get('pd_pct'), 'htf': p.get('htf')},
+            'path': None}
+
+
+def removal_stats(done: List[Dict]) -> Dict:
+    """Журнал причин зняття: {причина: {n, ua, stages: {етап досягнутий: n}}}. ЧИСТА."""
+    out: Dict = {}
+    for p in done or []:
+        why = p.get('why')
+        if not why:
+            continue
+        r = out.setdefault(why, {'n': 0, 'ua': REASON_UA.get(why, why).replace(' за {n} свічок', ''),
+                                 'long': 0, 'short': 0})
+        r['n'] += 1
+        r['long' if p.get('side') == 'LONG' else 'short'] += 1
+    return dict(sorted(out.items(), key=lambda kv: -kv[1]['n']))
+
+
+def gate_stats(recs: List[Dict]) -> Dict:
+    """Тінь: що дали сигнали, які ворота угоди ПРОПУСТИЛИ, і ті, що ВІДСІКЛИ
+    (за причиною). Видно, чи ворота рятують, чи ріжуть хороші сетапи. ЧИСТА."""
+    done = [r for r in recs or [] if r.get('done')]
+    out = {'pass': _agg([r for r in done if r.get('gate') == 'ok'])}
+    cut: Dict = {}
+    for r in done:
+        g = r.get('gate')
+        if g and g != 'ok':
+            cut.setdefault(str(g).split(' = ')[0].split(' — ')[0][:40], []).append(r)
+    out['cut'] = {k: _agg(v) for k, v in cut.items()}
+    return out
+
+
+def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, str]:
+    """Професійні ворота угоди QM (реальної і тестової — тест має повторювати
+    реальну стратегію): R:R до точки 4 ≥ `min_rr` (Quantum Algo 1.5R) · BTC на
+    старшому TF не проти (`btc_gate`) · старший TF самої монети не проти
+    (`htf_gate`). Тінь записує ВСЕ — щоб бачити, що ворота відсікли. ЧИСТА."""
+    side = d.get('side')
+    rr1 = d.get('rr1')
+    mn = float(s.get('min_rr') or 0)
+    if mn > 0 and (rr1 is None or rr1 < mn):
+        return False, f'R:R до точки 4 = {rr1 if rr1 is not None else "—"} < {mn:g}'
+    if s.get('btc_gate') and btc_bias and side in ('LONG', 'SHORT'):
+        if (btc_bias > 0 and side == 'SHORT') or (btc_bias < 0 and side == 'LONG'):
+            return False, f"₿ BTC на старшому TF {'бичачий' if btc_bias > 0 else 'ведмежий'} — проти {side}"
+    if s.get('htf_gate') and (d.get('htf') or 0) < 0:
+        return False, 'старший TF монети проти угоди'
+    return True, ''
+
+
+def trade_targets(d: Dict) -> Dict:
+    """Цілі угоди (Quantum Algo): TP-1 (частковий) = точка 4, TP-2 = розширення
+    0.618 ноги «голова → точка 4», якщо воно дає ≥ 2R, інакше 2R. ЧИСТА."""
+    use_ext = d.get('tgt_ext') is not None and (d.get('rr_ext') or 0) >= TARGET_R
+    return {'tp1': d.get('tp1'), 'tp2': d.get('tgt_ext') if use_ext else d.get('tgt'),
+            'tp2_kind': 'ext' if use_ext else '2r'}
+
+
+def last_swing(bars: List[Dict], side: str, after: float, n: int = TRAIL_PIVOT) -> Optional[float]:
+    """Останній підтверджений свінг молодшого TF ПІСЛЯ `after` для трейлу:
+    LONG — мінімум (стоп під ним), SHORT — максимум. ЧИСТА."""
+    b = norm_bars(bars)
+    want = 'L' if side == 'LONG' else 'H'
+    pts = []
+    for i in range(n, len(b) - n):
+        if b[i]['t'] < after:
+            continue
+        if want == 'L' and b[i]['l'] <= min(x['l'] for x in b[i - n:i + n + 1]):
+            pts.append(b[i]['l'])
+        if want == 'H' and b[i]['h'] >= max(x['h'] for x in b[i - n:i + n + 1]):
+            pts.append(b[i]['h'])
+    return pts[-1] if pts else None
+
+
+def manage_step(side: str, plan: Dict, price: float, cur_sl: Optional[float],
+                swing: Optional[float] = None, atr_v: float = 0.0,
+                fee_pct: float = BE_FEE_PCT) -> Dict:
+    """Супровід угоди QM (Quantum Algo / FXNX). ЧИСТА.
+    1) ціна дійшла до MPL (точка 2) → стоп у беззбиток + комісії;
+    2) ціна пройшла точку 4 → трейл за свінгами молодшого TF;
+    стоп НІКОЛИ не розширюється (лише в бік прибутку) і лишається з безпечного
+    боку від ціни. → {sl, stage, why} (sl None = не змінювати)."""
+    sg = 1 if side == 'LONG' else -1
+    entry = float(plan.get('entry') or 0)
+    stage = plan.get('m') or 'open'
+    out = {'sl': None, 'stage': stage, 'why': ''}
+    if not entry or not price:
+        return out
+
+    def better(c):
+        return c is not None and (cur_sl is None or (c - cur_sl) * sg > 1e-12) and (price - c) * sg > 0
+
+    mpl, p4 = plan.get('mpl'), plan.get('p4')
+    cand, why = None, ''
+    if mpl is not None and (mpl - entry) * sg > 0 and (price - mpl) * sg >= 0 and stage == 'open':
+        be = entry * (1 + sg * fee_pct / 100)
+        stage = 'be'
+        if better(be):
+            cand, why = be, 'MPL (точка 2) досягнуто → стоп у беззбиток + комісії'
+    if p4 is not None and (price - p4) * sg >= 0 and stage in ('open', 'be', 'trail'):
+        stage = 'trail'
+        if swing is not None:
+            c = swing - sg * SL_BUF_ATR * (atr_v or 0)
+            if better(c) and (cand is None or (c - cand) * sg > 0):
+                cand, why = c, 'точку 4 пройдено → трейл за свінгом молодшого TF'
+    out.update(sl=cand, stage=stage, why=why)
+    return out
+
+
+def time_stop_due(plan: Dict, now: float, price: float, max_hold_sec: float, min_r: float = 0.5) -> bool:
+    """Час утримання вичерпано, а угода не дала ≥ min_r R → вихід за часом. ЧИСТА."""
+    if not max_hold_sec or not plan.get('opened_at') or now - plan['opened_at'] < max_hold_sec:
+        return False
+    sg = 1 if plan.get('side') == 'LONG' else -1
+    risk = abs(float(plan.get('entry') or 0) - float(plan.get('sl0') or 0))
+    if risk <= 0:
+        return False
+    return (price - plan['entry']) * sg / risk < min_r
 
 
 def signal_text(S: str, d: Dict, src: str) -> str:
@@ -497,7 +761,8 @@ def signal_text(S: str, d: Dict, src: str) -> str:
     return (f"🔱 <b>Quasimodo</b> · {ic} <b>{side}</b> · #{S}\n"
             f"💵 Вхід: <code>{fp(d.get('entry'))}</code> · QML <code>{fp(d.get('qml'))}</code>\n"
             f"🛑 SL: <code>{fp(d.get('sl'))}</code> · 🎯 TP1: <code>{fp(d.get('tp1'))}</code>"
-            f" · 2R: <code>{fp(d.get('tgt'))}</code>\n"
+            f" · TP2: <code>{fp(trade_targets(d).get('tp2'))}</code>"
+            + (f" · R:R {d.get('rr1')}" if d.get('rr1') is not None else '') + "\n"
             f"📊 Score {d.get('score')} ({d.get('grade')}) · {SRC_UA.get(src, src)}")
 
 
@@ -506,7 +771,14 @@ DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
             'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
-            'paper': True, 'paper_min_score': 50}
+            'paper': True, 'paper_min_score': 50,
+            # 08.12 професійні ворота і супровід
+            'min_rr': 1.5,            # R:R від входу до точки 4 (Quantum Algo)
+            'btc_gate': True,         # ₿ BTC на старшому TF не проти угоди
+            'htf_gate': False,        # старший TF самої монети не проти
+            'min_vol_usd': 5_000_000,  # фільтр ліквідності: обіг 24 год ($), 0 = вимк
+            'manage': True,           # супровід: БЗ на MPL → трейл після точки 4 → час
+            'max_hold_bars': 48}      # вихід за часом: N свічок TF без ≥0.5R (0 = вимк)
 # 🧪 Тестові (paper) угоди для аналізу (вимога 07.12): мітка угоди — код сигналу
 # 🔱 `qm` + двигун `QMT` («🧪 QM»), щоб у таблицях було видно, звідки угода.
 PAPER_OPENED_BY = 'qm → QMT'
@@ -519,6 +791,9 @@ SETTLE_SEC = 4
 RETRY_SEC = 20
 WORKERS = 8
 DONE_MAX = 400
+GONE_MAX = 3000
+GONE_TTL = 7 * 86400
+SIG_KEEP_SEC = 4 * 3600       # сигнал лишається в таблиці 4 год, далі — у журнал
 SHADOW_MAX = 2000
 
 
@@ -541,9 +816,27 @@ def settings_norm(raw: Optional[Dict]) -> Dict:
         s['paper_min_score'] = max(0, min(100, int(float(s['paper_min_score']))))
     except (TypeError, ValueError):
         s['paper_min_score'] = DEFAULTS['paper_min_score']
-    for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate', 'paper'):
+    for k, lo, hi in (('min_rr', 0.0, 10.0), ('min_vol_usd', 0.0, 1e10), ('max_hold_bars', 0, 500)):
+        try:
+            s[k] = max(lo, min(hi, float(s[k])))
+        except (TypeError, ValueError):
+            s[k] = DEFAULTS[k]
+    s['max_hold_bars'] = int(s['max_hold_bars'])
+    for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate', 'paper',
+              'btc_gate', 'htf_gate', 'manage'):
         s[k] = bool(s[k])
     return s
+
+
+def is_hot(d: Dict) -> bool:
+    """Чи потрібен молодший TF кандидату (економія запитів). ЧИСТА."""
+    st = (d or {}).get('stage')
+    if st == 'retest':
+        return True
+    if st != 'mss':
+        return False
+    da = d.get('dist_atr')
+    return da is None or da <= NEAR_ZONE_ATR
 
 
 def history_of(d: Dict) -> List[Dict]:
@@ -575,6 +868,12 @@ class QmEngine:
         self._tried: Dict = {}
         self._mem_q: List[Dict] = []
         self._stat = {'last_at': 0, 'coins': 0, 'errors': 0, 'last_err': '', 'signals': 0, 'pass_s': 0}
+        self._trades: Dict = {}       # 'SYM|R|S' → план супроводу угоди QM
+        self._btc_bias = 0            # напрямок BTC на старшому TF (htf_bias), оновлюється раз на TF
+        self._illiq: Dict = {}        # SYM → обіг 24 год (монети нижче порогу ліквідності)
+        self._sup_at = 0.0
+        self._gone: Dict = {}         # 'SYM|key' → час: патерн відпрацьовано / знято — більше НЕ ведемо
+        self._sup_ltf = 0
         self._dirty = False
         self._stop = False
         self._thread = None
@@ -594,6 +893,9 @@ class QmEngine:
                 self._done = list(st.get('done') or [])[-DONE_MAX:]
                 self._shadow = list(st.get('shadow') or [])[-SHADOW_MAX:]
                 self._fired = dict(st.get('fired') or {})
+                self._trades = dict(st.get('trades') or {})
+                self._gone = dict(st.get('gone') or {})
+                self._btc_bias = int(st.get('btc') or 0)
         except Exception:
             pass
 
@@ -619,7 +921,9 @@ class QmEngine:
             with self._lock:
                 blob = {'track': self._track, 'done': self._done[-DONE_MAX:],
                         'shadow': self._shadow[-SHADOW_MAX:],
-                        'fired': dict(sorted(self._fired.items(), key=lambda kv: kv[1])[-800:])}
+                        'fired': dict(sorted(self._fired.items(), key=lambda kv: kv[1])[-800:]),
+                        'trades': self._trades, 'btc': self._btc_bias,
+                        'gone': dict(sorted(self._gone.items(), key=lambda kv: kv[1])[-GONE_MAX:])}
             self.db.set_setting(DB_STATE, blob)
             self._dirty = False
         except Exception as e:
@@ -630,8 +934,11 @@ class QmEngine:
             recs = list(self._shadow)
             pats = list(self._done) + [dict(d, src=t.get('src')) for t in self._track.values()
                                        for d in (t.get('LONG'), t.get('SHORT')) if d]
+            done = list(self._done)
         st = stats(recs)
         st['funnel'] = funnel(pats)
+        st['removed'] = removal_stats(done)
+        st['gates'] = gate_stats(recs)
         return st
 
     def state(self) -> Dict:
@@ -651,13 +958,24 @@ class QmEngine:
                                  'touches': d.get('touches'), 'pd_pct': d.get('pd_pct'),
                                  'disp_atr': d.get('disp_atr'), 'htf': d.get('htf'),
                                  'atr': d.get('atr'), 'times': d.get('times'),
+                                 'mpl': d.get('mpl'), 'tgt_ext': d.get('tgt_ext'), 'rr1': d.get('rr1'),
+                                 'rr_plan': d.get('rr_plan'), 'rr_ext': d.get('rr_ext'),
+                                 'head_atr': d.get('head_atr'), 'bos_atr': d.get('bos_atr'),
+                                 'vol_sweep': d.get('vol_sweep'), 'vol_mss': d.get('vol_mss'),
+                                 'trend_steps': d.get('trend_steps'), 'btc': d.get('btc'),
+                                 'gate': d.get('gate'), 'why': d.get('why'), 'why_ua': d.get('why_ua'),
+                                 'sl_plan': d.get('sl_plan'), 'dist_atr': d.get('dist_atr'),
                                  'history': history_of(d), 'seen': d.get('seen'), 'key': d.get('key')})
             done = list(self._done[-60:])
         rows.sort(key=lambda r: (-(STAGES.index(r['stage']) if r['stage'] in STAGES else -1),
                                  -(r.get('score') or 0)))
         st = self.stats()
-        return {'settings': self.settings(), 'stat': dict(self._stat), 'rows': rows,
+        with self._lock:
+            trades = [dict(v, key=k) for k, v in self._trades.items()]
+            illiq = len(self._illiq)
+        return {'settings': self.settings(), 'stat': dict(self._stat, illiquid=illiq), 'rows': rows,
                 'recent': done[::-1], 'stats': st, 'stage_ua': STAGE_UA, 'src_ua': SRC_UA,
+                'reason_ua': REASON_UA, 'trades': trades, 'btc': self._btc_bias,
                 'weights': W, 'server_now': time.time(),
                 'next_main': self._next_close(self._settings['tf']),
                 'next_ltf': self._next_close(self._settings['ltf'])}
@@ -728,26 +1046,83 @@ class QmEngine:
         s = self._settings
         tf, ltf = s['tf'], s['ltf']
         mb = self._closed(self._fetch(S, tf, FETCH_MAIN), tf, now)
+        # Етап 0 · фільтр ліквідності ДО пошуку патернів: неліквідну монету не
+        # ведемо зовсім (найбільша економія і захист від «шпильок»). Відкриті
+        # тіні по ній доводимо до кінця.
+        mv = float(s.get('min_vol_usd') or 0)
+        to = turnover_24h(mb, TF_SEC[tf]) if mv > 0 else None
+        if to is not None and to < mv:
+            with self._lock:
+                self._illiq[S] = round(to)
+                old = self._track.pop(S, None) or {}
+                for side in ('LONG', 'SHORT'):
+                    o = old.get(side)
+                    if o and 'mss' in (o.get('times') or {}) and o.get('stage') not in DEAD:
+                        self._end(dict(o, S=S, src=src, why='illiquid',
+                                       why_ua=REASON_UA['illiquid']), now)
+            self._apply(S, src, {'LONG': None, 'SHORT': None}, now, mb, mb, keep=False)
+            return
+        with self._lock:
+            self._illiq.pop(S, None)
         lb = self._closed(self._fetch(S, ltf, FETCH_LTF), ltf, now) if need_ltf else None
         res = detect_both(mb, TF_SEC[tf], lb)
+        for side, d in res.items():
+            if d:
+                d['btc'] = (self._btc_bias if side == 'LONG' else -self._btc_bias) if S != 'BTCUSDT' else 0
         self._apply(S, src, res, now, lb or mb, mb)
 
-    def _apply(self, S: str, src: str, res: Dict, now: float, follow_bars, main_bars=None) -> None:
+    def _end(self, p: Dict, now: float) -> None:
+        """Патерн завершено (під локом): у журнал причин зняття + пам'ять мозку."""
+        rec = dict(p, ended=now)
+        self._done.append(rec)
+        self._done = self._done[-DONE_MAX:]
+        self._mem_q.append(removal_case(rec))
+        self._dirty = True
+
+    def _apply(self, S: str, src: str, res: Dict, now: float, follow_bars, main_bars=None,
+               keep: bool = True) -> None:
         events = []
         with self._lock:
-            tr = self._track.setdefault(S, {})
+            tr = self._track.setdefault(S, {}) if keep else {}
             tr['src'], tr['ts'] = src, now
             for side in ('LONG', 'SHORT'):
                 d = res.get(side)
                 old = tr.get(side)
                 if old and (not d or d.get('key') != old.get('key')):
-                    if old.get('stage') in TERMINAL or STAGES.index(old.get('stage', 'potential')) >= 2:
-                        self._done.append(dict(old, src=src, ended=now))
-                        self._done = self._done[-DONE_MAX:]
+                    if old.get('logged'):
+                        pass
+                    elif old.get('stage') in TERMINAL or STAGES.index(old.get('stage', 'potential')) >= 2:
+                        why = old.get('why') or ('gone' if old.get('stage') not in TERMINAL else None)
+                        self._end(dict(old, S=S, src=src, why=why,
+                                       why_ua=old.get('why_ua') or REASON_UA.get(why or '', '')), now)
                     tr.pop(side, None)
                 if not d:
                     continue
-                d = dict(d, seen=(old or {}).get('seen') if old and old.get('key') == d['key'] else now)
+                gk = f"{S}|{d['key']}"
+                if gk in self._gone:
+                    # 08.12: патерн уже знято / відпрацьовано — НЕ ведемо і не показуємо
+                    # (економія сервера; причина вже в журналі)
+                    if old and old.get('key') == d['key']:
+                        tr.pop(side, None)
+                    continue
+                same = bool(old and old.get('key') == d['key'])
+                d = dict(d, seen=(old or {}).get('seen') if same else now,
+                         logged=bool(same and old.get('logged')))
+                # патерн ПОМЕР — одразу в журнал причин зняття (один раз)
+                if d.get('stage') in DEAD:
+                    if 'mss' in (d.get('times') or {}) and not d['logged']:
+                        self._end(dict(d, S=S, src=src), now)
+                    self._gone[gk] = now
+                    tr.pop(side, None)
+                    self._dirty = True
+                    continue
+                if d.get('stage') == 'signal' and now - float(d.get('sig_t') or now) > SIG_KEEP_SEC:
+                    if not same:
+                        events.append((side, d, None))   # тінь записати (рестарт), показувати — ні
+                    self._end(dict(d, S=S, src=src), now)
+                    self._gone[gk] = now
+                    tr.pop(side, None)
+                    continue
                 if not old or old.get('stage') != d.get('stage') or old.get('key') != d.get('key'):
                     events.append((side, d, (old or {}).get('stage') if old and old.get('key') == d['key'] else None))
                     self._dirty = True
@@ -789,7 +1164,11 @@ class QmEngine:
         s = self._settings
         side = d['side']
         strong = (d.get('score') or 0) >= s['min_score']
-        text = signal_text(S, d, src)
+        g_ok, g_why = trade_gate(d, s, self._btc_bias if S != 'BTCUSDT' else 0)
+        d = dict(d, gate='ok' if g_ok else g_why)
+        if rec is not None:
+            rec['gate'] = d['gate']
+        text = signal_text(S, d, src) + ('' if g_ok else f"\n⛔ Угоди не буде: {g_why}")
         plain = text.replace('<b>', '').replace('</b>', '').replace('<code>', '').replace('</code>', '')
         self._log_act(S, 'signal', plain.replace('\n', ' · ') + ('' if strong else f" · нижче порогу {s['min_score']}"),
                       side, {'qm': {k: d.get(k) for k in ('score', 'grade', 'parts', 'entry', 'sl', 'tgt', 'tp1')},
@@ -797,7 +1176,7 @@ class QmEngine:
         if not strong:
             self._paper_try(S, side, d, rec)
             return
-        if s.get('tg'):
+        if s.get('tg') and g_ok:
             try:
                 if self._notify:
                     self._notify(text)
@@ -806,6 +1185,11 @@ class QmEngine:
                     tg_bot.notify_category('sbr', text)
             except Exception as e:
                 self._stat['last_err'] = f'TG: {e}'[:200]
+        if not g_ok:
+            self._log_act(S, 'rejected', f'🔱 Quasimodo: угоди не буде — {g_why}', side)
+            if rec is not None:
+                rec['acted'] = 'gate'
+            return
         if not s.get('trade'):
             self._paper_try(S, side, d, rec)
             return
@@ -834,6 +1218,8 @@ class QmEngine:
         s = self._settings
         if not s.get('paper') or (d.get('score') or 0) < s.get('paper_min_score', 50):
             return 'skip'
+        if d.get('gate') not in (None, 'ok'):
+            return 'skip'          # тест повторює реальну стратегію: ворота угоди діють і тут
         try:
             r = self._paper(S, side, d) if self._paper else self._paper_default(S, side, d)
         except Exception as e:
@@ -849,14 +1235,16 @@ class QmEngine:
         tm = get_trade_manager()
         if tm is None:
             return 'no_tm'
+        tg = trade_targets(d)
         r = tm.manual_open(S, side, bypass_gates=True, by_hand=True, book='paper',
                            opened_by=PAPER_OPENED_BY, manual_sl=d.get('sl'),
-                           manual_tp=d.get('tgt')) or {}
+                           manual_tp=tg.get('tp2')) or {}
         if not r.get('ok'):
             self._log_act(S, 'rejected', f"🧪 QM: paper-угоду не відкрито — {r.get('reason') or '?'}", side)
             return 'rejected'
+        self._register(tm, S, side, d, True)
         self._log_act(S, 'opened', f"🧪 QM: paper-угода {side} · Score {d.get('score')} ({d.get('grade')}) "
-                                    f"· SL {d.get('sl')} · ціль 2R {d.get('tgt')}", side)
+                                    f"· SL {d.get('sl')} · TP1 {d.get('tp1')} · TP2 {tg.get('tp2')}", side)
         return 'opened'
 
     def _trade_default(self, S, side, d) -> str:
@@ -873,14 +1261,123 @@ class QmEngine:
             if tm is None:
                 return 'no_tm'
             r = tm.manual_open(S, side, bypass_gates=True, opened_by='qm',
-                               manual_sl=d.get('sl')) or {}
+                               manual_sl=d.get('sl'), manual_tp=trade_targets(d).get('tp2')) or {}
             if not r.get('ok'):
                 self._log_act(S, 'rejected', f"🔱 Quasimodo: угоду не відкрито — {r.get('reason') or '?'}", side)
                 return 'rejected'
+            self._register(tm, S, side, d, (r.get('book') or r.get('mode')) in ('paper', 'test'))
             return 'opened'
         except Exception as e:
             self._stat['last_err'] = f'угода {S}: {e}'[:200]
             return 'error'
+
+    # ── 🧭 СУПРОВІД УГОД QM (08.12) ─────────────────────────────────────
+    @staticmethod
+    def _tm_pos(tm, S, shadow):
+        try:
+            book = getattr(tm, '_shadow_positions' if shadow else '_positions', {}) or {}
+            p = book.get(S)
+            return dict(p) if p else None
+        except Exception:
+            return None
+
+    def _register(self, tm, S, side, d, shadow_hint=False):
+        """Угоду QM відкрито → план супроводу + TP-1 на точці 4 (частковий)."""
+        shadow = bool(shadow_hint)
+        pos = self._tm_pos(tm, S, shadow) or self._tm_pos(tm, S, not shadow)
+        if pos is not None and self._tm_pos(tm, S, shadow) is None:
+            shadow = not shadow
+        entry = float((pos or {}).get('entry_price') or d.get('entry') or 0)
+        tg = trade_targets(d)
+        plan = {'S': S, 'side': side, 'book': 'paper' if shadow else 'real', 'entry': entry,
+                'sl0': d.get('sl'), 'mpl': d.get('mpl'), 'p4': d.get('tp1'), 'tp2': tg.get('tp2'),
+                'tp2_kind': tg.get('tp2_kind'), 'head': (d.get('head') or {}).get('p'),
+                'atr': d.get('atr'), 'opened_at': float((pos or {}).get('opened_at') or time.time()),
+                'score': d.get('score'), 'grade': d.get('grade'), 'm': 'open', 'log': []}
+        with self._lock:
+            self._trades[f"{S}|{'S' if shadow else 'R'}"] = plan
+            self._dirty = True
+        if tg.get('tp1') is not None and tg.get('tp2') is not None and tg['tp1'] != tg['tp2']:
+            try:
+                tm.update_manual_sl_tp(S, manual_tp1=tg['tp1'], is_shadow=shadow, origin='auto',
+                                       origin_label='🔱 QM · точка 4', quiet=True)
+            except Exception as e:
+                self._stat['last_err'] = f'TP1 {S}: {e}'[:200]
+
+    def supervise(self, now: Optional[float] = None, ltf_close: bool = False, tm=None) -> int:
+        """Супровід відкритих угод QM: БЗ на MPL → трейл після точки 4 (на закритті
+        15m) → вихід за часом. Стоп ніколи не розширюється. → к-сть змін."""
+        s = self._settings
+        if not s.get('manage'):
+            return 0
+        now = time.time() if now is None else now
+        if tm is None:
+            try:
+                from detection.trade_manager import get_trade_manager
+                tm = get_trade_manager()
+            except Exception:
+                tm = None
+        if tm is None:
+            return 0
+        with self._lock:
+            plans = dict(self._trades)
+        changed = 0
+        for key, plan in plans.items():
+            S, side, shadow = plan['S'], plan['side'], plan.get('book') == 'paper'
+            pos = self._tm_pos(tm, S, shadow)
+            if not pos or pos.get('side') != side or 'qm' not in str(pos.get('opened_by') or ''):
+                with self._lock:
+                    self._trades.pop(key, None)        # угоду закрито — план більше не потрібен
+                    self._dirty = True
+                continue
+            try:
+                price = tm._get_current_price(S) or 0
+            except Exception:
+                price = 0
+            if not price:
+                continue
+            if pos.get('manual_mode'):
+                continue                                # 📌 Manual — людина веде угоду сама
+            mh = int(s.get('max_hold_bars') or 0) * TF_SEC.get(s['tf'], 3600)
+            if time_stop_due(plan, now, price, mh):
+                try:
+                    (tm.manual_close_shadow if shadow else tm.manual_close)(S, reason='qm_time')
+                    self._log_act(S, 'closed', f"🔱 QM: вихід за часом — {s.get('max_hold_bars')} свічок "
+                                                f"{s['tf'].upper()} без ≥0.5R", side)
+                except Exception as e:
+                    self._stat['last_err'] = f'час {S}: {e}'[:200]
+                continue
+            swing = None
+            if ltf_close and (plan.get('m') in ('be', 'trail') or
+                              (plan.get('p4') is not None and (price - plan['p4']) * (1 if side == 'LONG' else -1) >= 0)):
+                try:
+                    lb = self._closed(self._fetch(S, s['ltf'], 60), s['ltf'], now)
+                    swing = last_swing(lb, side, plan['opened_at'])
+                except Exception:
+                    swing = None
+            st = manage_step(side, plan, price, pos.get('manual_sl'), swing, plan.get('atr') or 0)
+            if st['stage'] != plan.get('m'):
+                with self._lock:
+                    if key in self._trades:
+                        self._trades[key]['m'] = st['stage']
+                        self._dirty = True
+            if st['sl'] is None:
+                continue
+            try:
+                r = tm.update_manual_sl_tp(S, manual_sl=st['sl'], is_shadow=shadow, origin='auto',
+                                           origin_label='🔱 QM · ' + ('беззбиток' if st['stage'] == 'be' else 'трейл'),
+                                           quiet=True) or {}
+            except Exception as e:
+                r = {'ok': False, 'reason': str(e)}
+            if r.get('ok'):
+                changed += 1
+                self._log_act(S, 'sltp', f"🔱 QM: Manual SL → {st['sl']:.6g} · {st['why']}", side)
+                with self._lock:
+                    if key in self._trades:
+                        self._trades[key]['log'] = (self._trades[key].get('log') or [])[-9:] + [
+                            {'t': now, 'sl': st['sl'], 'm': st['stage']}]
+                        self._dirty = True
+        return changed
 
     def _log_act(self, S, event, detail, side=None, extra=None):
         try:
@@ -916,13 +1413,22 @@ class QmEngine:
         if not (do_main or do_ltf):
             return 0
         uni = self.universe()
+        if do_main:
+            try:   # один запит на прохід: напрямок BTC на старшому TF для всіх монет
+                self._btc_bias = htf_bias(self._closed(self._fetch('BTCUSDT', tf, FETCH_MAIN), tf, now))
+            except Exception as e:
+                self._stat['last_err'] = f'BTC: {e}'[:200]
         with self._lock:
+            # «гарячі» (тягнемо 15m): ретест АБО MSS, коли ціна ближче NEAR_ZONE_ATR·ATR
+            # до зони QML — далекі кандидати чекають без зайвих запитів
             hot = {S for S, t in self._track.items()
-                   for d in (t.get('LONG'), t.get('SHORT')) if d and d.get('stage') in ('mss', 'retest')}
+                   for d in (t.get('LONG'), t.get('SHORT')) if d and is_hot(d)}
             hot |= {r['S'] for r in self._shadow if not r.get('done')}
             for S in list(self._track):
                 if S not in uni and S not in hot:
                     self._track.pop(S, None)
+            if do_main:
+                self._gone = {k: v for k, v in self._gone.items() if now - v < GONE_TTL}
         jobs = list(uni.items()) if do_main else [(S, uni.get(S) or self._track.get(S, {}).get('src') or 'wl')
                                                    for S in hot]
         t0 = time.time()
@@ -956,6 +1462,19 @@ class QmEngine:
                 self.tick()
             except Exception as e:
                 print(f'[QM] tick error: {e}')
+            try:
+                now = time.time()
+                lt = int(now // TF_SEC[self._settings['ltf']]) * TF_SEC[self._settings['ltf']]
+                ltf_close = self._sup_ltf < lt and now >= lt + SETTLE_SEC
+                if self._trades and (ltf_close or now - self._sup_at >= 30):
+                    self._sup_at = now
+                    if ltf_close:
+                        self._sup_ltf = lt
+                    self.supervise(now, ltf_close)
+                    if self._dirty:
+                        self._persist()
+            except Exception as e:
+                print(f'[QM] supervise error: {e}')
             time.sleep(3)
 
     def start(self):

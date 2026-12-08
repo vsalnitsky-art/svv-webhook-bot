@@ -87,7 +87,7 @@ def test_routes_and_wiring():
     fa = _src('web/flask_app.py')
     assert "_ip.qm_actuality(" in fa and "_ip.qm_plan(r)" in fa
     sm = _src('templates/smart_money.html')
-    assert '_qmActCell(r)' in sm and 'Вхід · зараз' in sm
+    assert '_qmActCell(r)' in sm and 'Поточна ціна і чи можна входити ЗАРАЗ' in sm  # 08.12: компактні колонки
     ix = _src('infosite/index.html')
     for k in ('id="qm-card"', 'id="sig-show"', 'data-sig="vsv"', 'data-sig="qm"', 'id="qm-body"'):
         assert k in ix

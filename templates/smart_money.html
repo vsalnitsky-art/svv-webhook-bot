@@ -1593,6 +1593,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .qm-term{font-size:12px}
 .qm-sc{font-family:monospace}
 .qm-hist{font-size:0.66rem;color:#94a3b8;margin-top:3px;white-space:nowrap}
+.qm-tbl td{white-space:nowrap;padding:4px 7px}
 .qm-tbl tr.qm-long td:first-child{box-shadow:inset 3px 0 0 #22c55e}
 .qm-tbl tr.qm-short td:first-child{box-shadow:inset 3px 0 0 #ef4444}
 .qm-sub{font-size:0.72rem;color:#5eead4;font-weight:600;margin:10px 0 4px}
@@ -5181,13 +5182,23 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Не відкривати угоди за групою (джерело + бік), яка в тіні має від'ємне очікування (≥15 сигналів)"><input type="checkbox" id="qm-learn" onchange="qmSave()"> 🎓 фільтр тіні</label>
             <label title="🧪 Тестові (paper) угоди для аналізу: коли реальної угоди QM не відкрито, сетап зі Score ≥ порогу відкривається в paper-книзі (потрібен Test Mode). Стоп — голова патерну, ціль — 2R. Позначка угоди: 🔱 Quasimodo → 🧪 QM."><input type="checkbox" id="qm-paper" onchange="qmSave()"> 🧪 тест (paper)</label>
             <span title="Мінімальний Score для тестової paper-угоди (50 = клас C)">тест ≥ <input type="number" id="qm-paper-min" min="0" max="100" step="5" onchange="qmSave()"></span>
+            <span title="R:R від входу до точки 4 (Quantum Algo — 1.5R). Нижче — угоди немає (тінь записує все)">R:R ≥ <input type="number" id="qm-min-rr" min="0" max="10" step="0.1" onchange="qmSave()"></span>
+            <label title="Не входити проти напрямку BTC на старшому TF"><input type="checkbox" id="qm-btc" onchange="qmSave()"> ₿ за BTC</label>
+            <label title="Не входити проти старшого TF самої монети"><input type="checkbox" id="qm-htf" onchange="qmSave()"> старший TF</label>
+            <span title="Фільтр ліквідності: обіг за 24 год нижче — монету не ведемо зовсім (економія і захист від «шпильок»). 0 = вимк">обіг ≥ $<input type="number" id="qm-minvol" min="0" step="1" style="width:46px" onchange="qmSave()">M</span>
+            <label title="Супровід угод QM: стоп у беззбиток на MPL (точка 2) → трейл за свінгами 15m після точки 4; стоп ніколи не розширюється"><input type="checkbox" id="qm-manage" onchange="qmSave()"> 🧭 супровід</label>
+            <span title="Вихід за часом: угода не дала ≥0.5R за N свічок TF (0 = вимк)">час ≤ <input type="number" id="qm-hold" min="0" max="500" step="4" onchange="qmSave()"> св.</span>
             <span style="margin-left:auto"><a class="vanom-btn" href="/api/quasimodo/export?fmt=csv" title="Тіньовий журнал сигналів (CSV)">⬇ Тінь CSV</a></span>
         </div>
         <div id="qm-st" class="qm-st">—</div>
         <div class="qm-tabs" id="qm-tabs"></div>
-        <div style="max-height:420px;overflow:auto"><table class="tm-table qm-tbl"><thead><tr><th>Монета</th><th>Бік</th><th>Етапи: зародження → сигнал</th><th>Score</th><th>QML / зона</th><th>Голова · SL</th><th>Ціль</th><th title="Вхід (QML для MSS / ретесту — плановий) · поточна ціна · чи сетап ще придатний ЗАРАЗ">Вхід · зараз</th><th>Хронологія</th></tr></thead><tbody id="qm-tbody"><tr><td colspan="9" style="color:#8b93a7">Завантаження…</td></tr></tbody></table></div>
+        <div style="max-height:420px;overflow:auto"><table class="tm-table qm-tbl"><thead><tr><th>Монета</th><th title="зародження → sweep → MSS → ретест → сигнал (час кожного — у підказці)">Етапи</th><th>Score</th><th title="Сигнал — ціна сигналу; MSS / ретест — плановий вхід = QML">Вхід</th><th>SL</th><th>TP1</th><th>TP2</th><th>R:R</th><th title="Поточна ціна і чи можна входити ЗАРАЗ">Зараз</th></tr></thead><tbody id="qm-tbody"><tr><td colspan="9" style="color:#8b93a7">Завантаження…</td></tr></tbody></table></div>
         <div class="qm-sub">🌑 Тінь сигналів (+2R раніше −1R за 48 год) — <b>який коефіцієнт дає кожне джерело і кожна монета</b></div>
         <div id="qm-stats"></div>
+        <div class="qm-sub">🧭 Супровід відкритих угод QM (беззбиток на MPL → трейл після точки 4 → вихід за часом)</div>
+        <div id="qm-trades"></div>
+        <div class="qm-sub">🗑 Журнал причин зняття — чому кандидати помирають (калібрування порогів)</div>
+        <div id="qm-removed"></div>
         <div class="qm-sub">🧭 Воронка: скільки патернів дійшло до кожного етапу</div>
         <div id="qm-funnel"></div>
     </div>
@@ -7021,43 +7032,54 @@ function vanomRows(st) {
 // ── 🔱 QUASIMODO (07.12) ────────────────────────────────────────────────
 const _QM_STAGES = ['potential', 'sweep', 'mss', 'retest', 'signal'];
 const _QM_STAGE_IC = {potential: '🌱', sweep: '💧', mss: '⚡', retest: '🎯', signal: '🔱',
-                      broken: '✕', expired: '⌛', exhausted: '🪫'};
-let _qmDir = 'all', _qmData = null, _qmOpen = {};
+                      broken: '✕', expired: '⌛', exhausted: '🪫', runaway: '🏃', low_rr: '📉'};
+let _qmDir = 'ok', _qmData = null, _qmOpen = {};
 function _qmFp(v) { return (v === null || v === undefined || !isFinite(v)) ? '—' : fmtPriceJS(Math.abs(v)); }
 function _qmPct(a, b) { return (a && b) ? ((b / a - 1) * 100) : null; }
 function _qmStagesHTML(r) {
+    // 08.12: лише кружечки етапів; назва і час кожного — у підказці (без тексту в рядку)
     const t = {}; (r.history || []).forEach(h => { t[h.stage] = h.t; });
-    const term = ['broken', 'expired', 'exhausted'].indexOf(r.stage) >= 0;
-    return '<span class="qm-steps">' + _QM_STAGES.map((st, i) => {
+    const D = {potential: 'зародження: плече H1 + L1, ціна йде до ліквідності',
+        sweep: 'Sweep: ціна зняла ліквідність за H1', mss: 'MSS: закриття тілом за L1 — QM підтверджено',
+        retest: 'ретест зони QML', signal: 'сигнал: підтвердження реакції на ретесті'};
+    return '<span class="qm-steps" title="' + (r.stage_ua || '') + '">' + _QM_STAGES.map((st, i) => {
         const on = st in t, cur = r.stage === st;
-        const tip = (on ? _pcFull(t[st]) + ' · ' : '') + ({potential: 'зародження: плече H1 + L1, ціна йде до ліквідності',
-            sweep: 'Sweep: ціна зняла ліквідність за H1', mss: 'MSS: закриття за L1 — QM підтверджено',
-            retest: 'ретест зони QML', signal: 'сигнал: підтвердження реакції на ретесті'}[st]);
-        return '<span class="qm-step' + (on ? ' on' : '') + (cur ? ' cur' : '') + '" title="' + tip + '">' + _QM_STAGE_IC[st] + '</span>' + (i < 4 ? '<i class="qm-ln' + (on ? ' on' : '') + '"></i>' : '');
-    }).join('') + (term ? ' <span class="qm-term" title="' + (r.stage_ua || '') + '">' + _QM_STAGE_IC[r.stage] + '</span>' : '') +
-        ' <small>' + (r.stage_ua || '') + '</small></span>';
+        return '<span class="qm-step' + (on ? ' on' : '') + (cur ? ' cur' : '') + '" title="' + (on ? _pcFull(t[st]) + ' · ' : '') + D[st] + '">' +
+            _QM_STAGE_IC[st] + '</span>' + (i < 4 ? '<i class="qm-ln' + (on ? ' on' : '') + '"></i>' : '');
+    }).join('') + '</span>';
 }
+const _QM_PART = {sweep: 'Sweep (рівні вершини, винос голови)', mss: 'MSS (сила зламу тілом)', disp: 'Імпульс',
+    htf: 'Старший TF', fvg: 'FVG у зоні', pd: 'Premium/Discount', ltf: 'LTF-підтвердження', vol: 'Обсяг (sweep / MSS > SMA20×1.2)',
+    trend: 'Попередній тренд (сходинка півотів)', fresh: 'Свіжий ретест (1-й дотик)'};
 function _qmScore(r) {
     const sc = r.score || 0, g = r.grade || '';
     const c = sc >= 80 ? '#4ade80' : sc >= 65 ? '#fbbf24' : sc >= 50 ? '#94a3b8' : '#64748b';
-    const tip = Object.entries(r.parts || {}).map(([k, v]) => ({sweep: 'Sweep', mss: 'MSS', disp: 'Імпульс', htf: 'Старший TF',
-        fvg: 'FVG', pd: 'Premium/Discount', ltf: 'LTF-підтвердження'}[k] || k) + ': ' + v).join('\n');
+    const x = [];
+    if (r.head_atr != null) x.push('винос голови ' + r.head_atr + '·ATR');
+    if (r.bos_atr != null) x.push('злам ' + r.bos_atr + '·ATR');
+    if (r.vol_sweep != null || r.vol_mss != null) x.push('обсяг sweep ×' + (r.vol_sweep ?? '—') + ' / MSS ×' + (r.vol_mss ?? '—'));
+    const tip = Object.entries(r.parts || {}).map(([k, v]) => (_QM_PART[k] || k) + ': ' + v).join('\n') + (x.length ? '\n' + x.join(' · ') : '');
     return '<span class="qm-sc" style="color:' + c + '" title="' + tip + '">' + sc + ' <b>' + g + '</b></span>';
 }
+const _QM_SRC_IC = {wl: '⭐', sprw: '🌀', scan: '🔭'};
 function _qmRow(r) {
-    const sd = r.side === 'LONG' ? '<span class="pos">▲ LONG</span>' : '<span class="neg">▼ SHORT</span>';
+    const sd = r.side === 'LONG' ? '<span class="pos">▲</span>' : '<span class="neg">▼</span>';
     const src = (_qmData && _qmData.src_ua || {})[r.src] || r.src || '';
-    const k = r.symbol + '|' + r.side;
-    const hist = (r.history || []).map(h => '<div>' + _pcFull(h.t) + ' · ' + (_QM_STAGE_IC[h.stage] || '') + ' ' + h.ua + '</div>').join('');
-    const z = r.zone ? _qmFp(r.zone[0]) + '–' + _qmFp(r.zone[1]) : '—';
-    return '<tr class="qm-r ' + (r.side === 'LONG' ? 'qm-long' : 'qm-short') + '"><td><b>' + tvSym(r.symbol) + '</b> <small title="Джерело">' + src + '</small></td>' +
-        '<td>' + sd + '</td><td>' + _qmStagesHTML(r) + '</td><td>' + _qmScore(r) + '</td>' +
-        '<td>' + _qmFp(r.qml) + '<br><small>' + z + '</small></td>' +
-        '<td>' + _qmFp(r.head && r.head.p) + (r.sl ? '<br><small class="neg">SL ' + _qmFp(r.sl) + '</small>' : '') + '</td>' +
-        '<td>' + (r.tp1 ? 'TP1 ' + _qmFp(r.tp1) : '—') + (r.tgt ? '<br><small class="pos">2R ' + _qmFp(r.tgt) + '</small>' : '') + '</td>' +
-        '<td>' + _qmActCell(r) + '</td>' +
-        '<td><a href="#" onclick="qmHist(\'' + k + '\');return false">' + (r.history || []).length + ' етап.</a>' +
-        (_qmOpen[k] ? '<div class="qm-hist">' + hist + '</div>' : '') + '</td></tr>';
+    const p = r.plan, live = ['mss', 'retest', 'signal'].indexOf(r.stage) >= 0;
+    const rr = r.stage === 'signal' ? r.rr1 : r.rr_plan;
+    const rrc = rr == null ? '' : (rr >= 1.5 ? 'pos' : (rr >= 1 ? '' : 'neg'));
+    const gate = r.gate && r.gate !== 'ok' ? ' <span class="neg" title="Угоди не буде: ' + r.gate + '">⛔</span>' : '';
+    const btc = r.btc ? ' <small title="₿ BTC на старшому TF ' + (r.btc > 0 ? 'за угодою' : 'ПРОТИ угоди') + '" class="' + (r.btc > 0 ? 'pos' : 'neg') + '">₿</small>' : '';
+    const tp2 = r.tgt_ext != null && (r.rr_ext || 0) >= 2 ? r.tgt_ext : r.tgt;
+    return '<tr class="qm-r ' + (r.side === 'LONG' ? 'qm-long' : 'qm-short') + '">' +
+        '<td><span title="' + src + '">' + (_QM_SRC_IC[r.src] || '') + '</span> <b>' + tvSym(r.symbol) + '</b> ' + sd + btc + '</td>' +
+        '<td>' + _qmStagesHTML(r) + '</td><td>' + _qmScore(r) + gate + '</td>' +
+        '<td title="QML ' + _qmFp(r.qml) + (r.zone ? ' · зона ' + _qmFp(r.zone[0]) + '–' + _qmFp(r.zone[1]) : '') + '">' + (live && p ? (p.planned ? '<small>план </small>' : '') + _qmFp(p.entry) : _qmFp(r.qml)) + '</td>' +
+        '<td class="neg">' + (live && p ? _qmFp(p.sl) : '—') + '</td>' +
+        '<td title="TP1 = точка 4 (частковий вихід)">' + (live && r.tp1 ? _qmFp(r.tp1) : '—') + '</td>' +
+        '<td class="pos" title="TP2 = розширення 0.618 ноги голова→точка 4 (якщо ≥2R), інакше 2R">' + (r.stage === 'signal' && tp2 ? _qmFp(tp2) : (live && p ? _qmFp(p.tgt) : '—')) + '</td>' +
+        '<td class="' + rrc + '" title="R:R від входу до точки 4">' + (live && rr != null ? rr : '—') + '</td>' +
+        '<td>' + (live ? _qmActCell(r) : '<small style="color:#64748b">формується</small>') + '</td></tr>';
 }
 // 07.12: вхід · поточна ціна · актуальність (рахує сервер — qm_plan / qm_actuality).
 const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['⏳', 'запізно', '#fbbf24'],
@@ -7067,11 +7089,10 @@ function _qmActCell(r) {
     const p = r.plan, a = r.act || {};
     if (!p) return '—';
     const m = _QM_ACT[a.state] || _QM_ACT.nodata;
-    const tip = (p.planned ? 'Плановий вхід = QML (сигналу ще немає)' : 'Вхід сигналу') + ' · ризик ' + p.risk_pct + '%' +
+    const tip = m[1] + ' · ризик ' + p.risk_pct + '%' +
         (a.r_now != null ? '\nЦіна від входу: ' + (a.r_now >= 0 ? '+' : '') + a.r_now + 'R' : '') +
         (a.rr_now != null ? '\nЯкщо входити ЗАРАЗ: до 2R лишилось ' + a.rr_now + 'R на 1R ризику' : '') + (a.why ? '\n' + a.why : '');
-    return '<span title="' + tip + '">' + (p.planned ? '<small>план </small>' : '') + _qmFp(p.entry) + '<br><small>зараз ' + _qmFp(r.price) +
-        '</small> <small style="color:' + m[2] + '">' + m[0] + ' ' + m[1] + (a.state === 'late' && a.rr_now != null ? ' · R:R ' + a.rr_now : '') + '</small></span>';
+    return '<span title="' + tip + '" style="white-space:nowrap">' + _qmFp(r.price) + ' <span style="color:' + m[2] + '">' + m[0] + '</span></span>';
 }
 function qmHist(k) { _qmOpen[k] = !_qmOpen[k]; qmRender(); }
 function qmSetDir(d) { _qmDir = d; qmRender(); }
@@ -7080,34 +7101,66 @@ function _qmAgg(a, label) {
     const c = a.coef > 0 ? 'pos' : (a.coef < 0 ? 'neg' : '');
     return '<tr><td>' + label + '</td><td>' + a.n + '</td><td>' + a.wr + '%</td><td class="' + (a.avg_r >= 0 ? 'pos' : 'neg') + '">' + (a.avg_r >= 0 ? '+' : '') + a.avg_r + 'R</td><td>' + a.tp1_pct + '%</td><td>' + a.win + ' / ' + a.loss + ' / ' + a.flat + '</td><td class="' + c + '"><b>' + (a.coef >= 0 ? '+' : '') + a.coef + '</b></td></tr>';
 }
+const _QM_DONE = ['tp1', 'tgt', 'stop'];        // відпрацьовано / зламано — не показуємо
+function _qmVisible(r) {
+    // 08.12: відпрацьовані сетапи (TP1 / ціль пройдено / за SL) у таблиці НЕ показуються;
+    // мертві патерни рушій сам знімає з відстеження (причина — у журналі нижче).
+    return !(r.act && _QM_DONE.indexOf(r.act.state) >= 0);
+}
+function _qmTabOk(r, t) {
+    const live = ['mss', 'retest', 'signal'].indexOf(r.stage) >= 0;
+    if (t === 'form') return !live;
+    if (!live) return false;
+    if (t === 'ok') return (r.act || {}).state === 'ok';
+    if (t === 'LONG' || t === 'SHORT') return r.side === t;
+    return true;
+}
 function qmRender() {
     const d = _qmData; if (!d) return;
-    const rows = (d.rows || []).filter(r => _qmDir === 'all' || (_qmDir === 'sig' ? ['retest', 'mss', 'signal'].indexOf(r.stage) >= 0 : r.side === _qmDir));
-    const cnt = x => (d.rows || []).filter(x).length;
-    const tabs = [['all', 'Усі', cnt(() => true)], ['LONG', '🟢 LONG', cnt(r => r.side === 'LONG')], ['SHORT', '🔴 SHORT', cnt(r => r.side === 'SHORT')],
-                  ['sig', '⚡ біля входу', cnt(r => ['retest', 'mss', 'signal'].indexOf(r.stage) >= 0)]];
+    const vis = (d.rows || []).filter(_qmVisible);
+    const rows = vis.filter(r => _qmTabOk(r, _qmDir));
+    const cnt = t => vis.filter(r => _qmTabOk(r, t)).length;
+    const tabs = [['ok', '✅ можна входити', cnt('ok')], ['live', '⚡ живі (MSS · ретест · сигнал)', cnt('live')],
+                  ['LONG', '🟢 LONG', cnt('LONG')], ['SHORT', '🔴 SHORT', cnt('SHORT')], ['form', '🌱 формуються', cnt('form')]];
     const te = document.getElementById('qm-tabs');
     if (te) te.innerHTML = tabs.map(t => '<button class="qm-tab' + (_qmDir === t[0] ? ' on' : '') + '" onclick="qmSetDir(\'' + t[0] + '\')">' + t[1] + ' (' + t[2] + ')</button>').join('');
     const tb = document.getElementById('qm-tbody');
-    if (tb) tb.innerHTML = rows.length ? rows.map(_qmRow).join('') : '<tr><td colspan="9" style="color:#8b93a7">Патернів зараз немає' + (d.settings && !d.settings.enabled ? ' — сканер вимкнено' : '') + '</td></tr>';
+    if (tb) tb.innerHTML = rows.length ? rows.map(_qmRow).join('') : '<tr><td colspan="9" style="color:#8b93a7">' + (d.settings && !d.settings.enabled ? 'Сканер вимкнено' : 'Немає сетапів у цій вкладці') + '</td></tr>';
     const st = d.stats || {}, su = d.src_ua || {};
     let h = '<table class="tm-table qm-agg"><thead><tr><th>Група</th><th>Сигналів</th><th>✅ +2R</th><th>Сер. R</th><th>TP1</th><th>✅ / ❌ / ⏳</th><th title="Коефіцієнт = середній R, усушений до малої вибірки (n / (n+10))">Коеф.</th></tr></thead><tbody>';
     h += _qmAgg(st.all, '<b>Усі</b>');
     Object.entries(st.src || {}).forEach(([k, a]) => { h += _qmAgg(a, su[k] || k); });
     Object.entries(st.side || {}).forEach(([k, a]) => { h += _qmAgg(a, k === 'LONG' ? '🟢 LONG' : '🔴 SHORT'); });
     Object.entries(st.grade || {}).forEach(([k, a]) => { h += _qmAgg(a, 'Клас ' + k); });
+    const gs = st.gates || {};
+    if (gs.pass && gs.pass.n) h += _qmAgg(gs.pass, '🚦 ворота пропустили');
+    Object.entries(gs.cut || {}).forEach(([k, a]) => { h += _qmAgg(a, '⛔ ' + k); });
     h += '</tbody></table>';
     if ((st.coins || []).length) {
         h += '<div class="qm-sub">🏆 Монети за коефіцієнтом</div><table class="tm-table qm-agg"><thead><tr><th>Монета</th><th>Сигналів</th><th>✅ +2R</th><th>Сер. R</th><th>TP1</th><th>✅ / ❌ / ⏳</th><th>Коеф.</th></tr></thead><tbody>' +
             st.coins.map(c => _qmAgg(c, tvSym(c.symbol) + ' <small>' + (su[c.src] || '') + '</small>')).join('') + '</tbody></table>';
     }
     const se = document.getElementById('qm-stats'); if (se) se.innerHTML = h;
+    // 🗑 журнал причин зняття (заміна бектесту для калібрування порогів)
+    const rm = st.removed || {};
+    const re = document.getElementById('qm-removed');
+    if (re) re.innerHTML = Object.keys(rm).length ? '<table class="tm-table qm-agg"><thead><tr><th>Причина зняття</th><th>Разом</th><th>🟢 LONG</th><th>🔴 SHORT</th></tr></thead><tbody>' +
+        Object.entries(rm).map(([k, x]) => '<tr><td>' + x.ua + '</td><td>' + x.n + '</td><td>' + x.long + '</td><td>' + x.short + '</td></tr>').join('') + '</tbody></table>'
+        : '<div style="color:#64748b;font-size:0.72rem">ще немає знятих кандидатів</div>';
+    // 🧭 супровід відкритих угод QM
+    const tr = d.trades || [], te2 = document.getElementById('qm-trades');
+    const M = {open: '⏳ чекаємо MPL', be: '⚖️ беззбиток', trail: '📈 трейл після точки 4'};
+    if (te2) te2.innerHTML = tr.length ? '<table class="tm-table qm-agg"><thead><tr><th>Монета</th><th>Книга</th><th>Вхід</th><th>MPL → БЗ</th><th>Точка 4 → трейл</th><th>TP2</th><th>Стан</th></tr></thead><tbody>' +
+        tr.map(x => '<tr><td><b>' + tvSym(x.S) + '</b> ' + (x.side === 'LONG' ? '<span class="pos">▲</span>' : '<span class="neg">▼</span>') + '</td><td>' + (x.book === 'paper' ? '🧪 paper' : '🏦 real') + '</td><td>' + _qmFp(x.entry) + '</td><td>' + _qmFp(x.mpl) + '</td><td>' + _qmFp(x.p4) + '</td><td>' + _qmFp(x.tp2) + ' <small>' + (x.tp2_kind === 'ext' ? '0.618' : '2R') + '</small></td><td>' + (M[x.m] || x.m) + '</td></tr>').join('') + '</tbody></table>'
+        : '<div style="color:#64748b;font-size:0.72rem">відкритих угод QM немає</div>';
     const fu = st.funnel || {};
     const fe = document.getElementById('qm-funnel');
-    if (fe) fe.innerHTML = Object.keys(fu).length ? '<table class="tm-table qm-agg"><thead><tr><th>Джерело</th>' + _QM_STAGES.map(x => '<th>' + _QM_STAGE_IC[x] + ' ' + (d.stage_ua[x] || x) + '</th>').join('') + '<th>✕ зламано</th><th>⌛ без ретесту</th><th>🪫 виснажено</th></tr></thead><tbody>' +
-        Object.entries(fu).map(([k, f]) => '<tr><td>' + (su[k] || k) + '</td>' + _QM_STAGES.map(x => '<td>' + (f[x] || 0) + '</td>').join('') + '<td>' + (f.broken || 0) + '</td><td>' + (f.expired || 0) + '</td><td>' + (f.exhausted || 0) + '</td></tr>').join('') + '</tbody></table>' : '<div style="color:#64748b;font-size:0.72rem">ще немає даних</div>';
+    const ends = ['broken', 'expired', 'exhausted', 'runaway', 'low_rr'];
+    if (fe) fe.innerHTML = Object.keys(fu).length ? '<table class="tm-table qm-agg"><thead><tr><th>Джерело</th>' + _QM_STAGES.map(x => '<th>' + _QM_STAGE_IC[x] + ' ' + (d.stage_ua[x] || x) + '</th>').join('') + ends.map(x => '<th>' + (_QM_STAGE_IC[x] || '') + ' ' + (d.stage_ua[x] || x) + '</th>').join('') + '</tr></thead><tbody>' +
+        Object.entries(fu).map(([k, f]) => '<tr><td>' + (su[k] || k) + '</td>' + _QM_STAGES.concat(ends).map(x => '<td>' + (f[x] || 0) + '</td>').join('') + '</tr>').join('') + '</tbody></table>' : '<div style="color:#64748b;font-size:0.72rem">ще немає даних</div>';
     const sx = d.stat || {}, ee = document.getElementById('qm-st');
-    if (ee) ee.innerHTML = 'монет ' + (sx.coins || 0) + ' · сигналів ' + (sx.signals || 0) + ' · у тіні ' + (st.open || 0) + ' відкритих' +
+    if (ee) ee.innerHTML = 'монет ' + (sx.coins || 0) + (sx.illiquid ? ' (неліквідних ' + sx.illiquid + ' — не ведемо)' : '') + ' · сигналів ' + (sx.signals || 0) + ' · у тіні ' + (st.open || 0) + ' відкритих' +
+        ' · ₿ BTC ' + (d.btc > 0 ? '<span class="pos">▲</span>' : d.btc < 0 ? '<span class="neg">▼</span>' : '⚖') +
         (sx.last_at ? ' · прохід ' + _pcHM(_srvToPc(sx.last_at)) + ' (' + (sx.pass_s || 0) + 'с)' : ' · ще не було проходу') +
         ' · наступний ' + _pcHM(_srvToPc(d.next_main)) +
         ((sx.paper_opened || sx.paper_rejected) ? ' · 🧪 тест: відкрито ' + (sx.paper_opened || 0) + (sx.paper_rejected ? ', відмов ' + sx.paper_rejected : '') : '') + (sx.last_err ? ' · <span class="neg" title="' + sx.last_err + '">⚠ помилка</span>' : '');
@@ -7123,6 +7176,8 @@ async function qmLoad() {
         set('qm-enabled', s.enabled); set('qm-tf', s.tf); set('qm-ltf', s.ltf); set('qm-src-wl', s.src_wl);
         set('qm-src-sprw', s.src_sprw); set('qm-src-scan', s.src_scan); set('qm-min', s.min_score);
         set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score);
+        set('qm-min-rr', s.min_rr); set('qm-btc', s.btc_gate); set('qm-htf', s.htf_gate);
+        set('qm-minvol', Math.round((s.min_vol_usd || 0) / 1e6)); set('qm-manage', s.manage); set('qm-hold', s.max_hold_bars);
         qmRender();
     } catch (e) { console.error('qm', e); }
 }
@@ -7132,7 +7187,10 @@ async function qmSave() {
         src_wl: v('qm-src-wl').checked, src_sprw: v('qm-src-sprw').checked, src_scan: v('qm-src-scan').checked,
         min_score: parseInt(v('qm-min').value || '65', 10), tg: v('qm-tg').checked, trade: v('qm-trade').checked,
         learn_gate: v('qm-learn').checked, paper: v('qm-paper').checked,
-        paper_min_score: parseInt(v('qm-paper-min').value || '50', 10)};
+        paper_min_score: parseInt(v('qm-paper-min').value || '50', 10),
+        min_rr: parseFloat(v('qm-min-rr').value || '1.5'), btc_gate: v('qm-btc').checked, htf_gate: v('qm-htf').checked,
+        min_vol_usd: parseFloat(v('qm-minvol').value || '0') * 1e6, manage: v('qm-manage').checked,
+        max_hold_bars: parseInt(v('qm-hold').value || '0', 10)};
     if (body.trade && !(_qmData && _qmData.settings && _qmData.settings.trade)
         && !confirm('🔱 Сигнали Quasimodo відкриватимуть угоди НАПРЯМУ (самостійний сетап, без фільтрів бота, стоп за головою патерну). Увімкнути?')) {
         v('qm-trade').checked = false; return;
@@ -13244,6 +13302,7 @@ function reasonLabel(r) {
         'ai_pro_exit': '🧠 Проф. вихід ШІ',
         'exh_exit': '🎯 Відкат від вершини',
         'ai_trail_exit': '📈 Трейл прибутку ШІ',
+        'qm_time': '🔱 QM: вихід за часом',
         'sbr_trail_exit': '🔔⏳ SBR трейл',
         'signal_exit_and': '🔗 AND (усі проти)',
         'pilot_target': '🎯 Автопілот (ціль)',

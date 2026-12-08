@@ -3432,9 +3432,11 @@ QM_TTL = 5.0
 QM_SHOW = 30
 _qm_cache = {'at': 0.0, 'data': None}
 _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
-            'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history')
+            'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
+            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr')
 QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
 QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
+QM_SL_MIN_ATR = 1.0             # = quasimodo.SL_MIN_ATR (підлога стопу)
 QM_LATE_R = 0.5                 # ціна пішла у бік угоди далі за 0.5R від входу → вхід запізно
 QM_MIN_RR_NOW = 1.0             # з поточної ціни до 2R лишилось < 1R → не входити
 
@@ -3443,6 +3445,8 @@ def qm_plan(r):
     """ЧИСТА: план угоди сетапу. Сигнал → рівні детектора (вхід / SL / 2R).
     MSS / ретест → ПЛАНОВІ рівні: вхід = QML, SL = голова ± 0.1·ATR, ціль = 2R."""
     side = (r or {}).get('side')
+    if (r or {}).get('stage') not in ('mss', 'retest', 'signal'):
+        return None                # 08.12: до MSS плану немає — патерн ще не підтверджено
     sg = -1 if side == 'SHORT' else 1
     entry, sl, tgt = r.get('entry'), r.get('sl'), r.get('tgt')
     planned = False
@@ -3451,7 +3455,11 @@ def qm_plan(r):
         entry = r.get('qml')
         if not (entry and head):
             return None
-        sl = float(head) - sg * QM_SL_BUF_ATR * float(r.get('atr') or 0)
+        a = float(r.get('atr') or 0)
+        # = детектор: голова ± буфер, але не ближче QM_SL_MIN_ATR·ATR від входу
+        sl = r.get('sl_plan') or (float(head) - sg * QM_SL_BUF_ATR * a)
+        if (float(entry) - float(sl)) * sg < QM_SL_MIN_ATR * a:
+            sl = float(entry) - sg * QM_SL_MIN_ATR * a
         risk = (sl - entry) * -sg
         if risk <= 0:
             return None
