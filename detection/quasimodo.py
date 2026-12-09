@@ -841,6 +841,13 @@ VOB_TF, VOB_TF_SEC, VOB_FETCH = '5m', 300, 300
 VOB_PARAMS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5,
               'zone_count': 'Low', 'combine_obs': True}
 ENTRY_STAGES = ('signal',)    # 09.12 (уточнення): усі правила патерну відпрацьовані
+
+
+def entry_valid(en) -> bool:
+    """10.12: вхід за VOB 5m зроблено за ПОВНІСТЮ сформованим патерном (етап 'signal':
+    Sweep → MSS → ретест → закриття-підтвердження). Записи 09.12 без етапу або з MSS /
+    ретестом — вхід попередньої версії, не рахуємо."""
+    return isinstance(en, dict) and en.get('stage') in ENTRY_STAGES
 def vob_entry_check(side: str, obs: Optional[Dict], after_t, swing_length: int = 10,
                     tf_sec: int = VOB_TF_SEC) -> Dict:
     """Підтвердження входу сформованого QM: РІВНО `latest_ob` детектора Volumized
@@ -1058,7 +1065,11 @@ class QmEngine:
                 self._fired = dict(st.get('fired') or {})
                 self._trades = dict(st.get('trades') or {})
                 self._gone = dict(st.get('gone') or {})
-                self._entered = dict(st.get('entered') or {})
+                # 10.12: входи попередньої версії (09.12, вхід уже на MSS / ретесті без
+                # підтвердження) — не вважаємо входом за повністю сформованим патерном
+                ent = dict(st.get('entered') or {})
+                self._entered = {k: v for k, v in ent.items() if entry_valid(v)}
+                self._stat['legacy_entries'] = len(ent) - len(self._entered)
                 self._btc_bias = int(st.get('btc') or 0)
         except Exception:
             pass
@@ -1136,12 +1147,20 @@ class QmEngine:
                     gk = f"{S}|{d.get('key')}"
                     rows[-1]['v5'] = self._v5.get(gk)
                     rows[-1]['entered'] = self._entered.get(gk)
-                    rows[-1]['entry_ok'] = (bool(self._entered.get(gk))
-                                            if self._settings.get('entry_mode') == 'vob5'
+                    en = self._entered.get(gk)
+                    ok_en = entry_valid(en)
+                    rows[-1]['entry_ok'] = (ok_en if self._settings.get('entry_mode') == 'vob5'
                                             else d.get('stage') == 'signal')
                     lv = plan_levels(d)
-                    en = self._entered.get(gk)
-                    if isinstance(en, dict) and en.get('lv'):
+                    if ok_en:
+                        # 10.12: угоду відкрито за ПОВНІСТЮ сформованим патерном — етапи й час
+                        # беремо з моменту входу (пізніший перерахунок без 15m може «відкотити»
+                        # етап на MSS, а ретест на графіку вже був)
+                        rows[-1]['stage'] = 'signal'
+                        rows[-1]['stage_ua'] = STAGE_UA.get('signal')
+                        rows[-1]['times'] = dict(d.get('times') or {}, **(en.get('times') or {}))
+                        rows[-1]['history'] = history_of(dict(d, times=rows[-1]['times']))
+                    if ok_en and en.get('lv'):
                         lv = en['lv']          # угоду відкрито — рівні ВХОДУ (для графіка — план патерну)
                         rows[-1]['entry'] = en.get('price')
                     rows[-1]['lv'] = lv
@@ -1594,8 +1613,11 @@ class QmEngine:
         with self._lock:
             if gk in self._entered:
                 return False
+            if d.get('stage') not in ENTRY_STAGES:
+                return False          # 10.12: лише повністю сформований патерн
             self._entered[gk] = {'t': now, 'side': side, 'price': lv['entry'], 'lv': lv,
-                                 'vob': chk.get('vob')}
+                                 'vob': chk.get('vob'), 'stage': d.get('stage'),
+                                 'times': dict(d.get('times') or {}, entry=now)}
             self._dirty = True
         de = dict(d, stage='signal', entry=lv['entry'], sl=lv['sl'], risk=lv['risk'],
                   risk_pct=lv['risk_pct'], tgt=lv.get('tgt'), rr1=lv.get('rr1'), rr2=lv.get('rr2'),

@@ -116,6 +116,38 @@ def test_site_shows_only_real_entry_as_signal():
     assert [r['symbol'] for r in new] == ['YUSDT']
 
 
+def test_legacy_mss_entry_is_not_an_entry_1012():
+    """10.12 (кейс BTC LONG): вхід 09.12 зроблено вже на MSS — не «можна входити»,
+    а новий вхід дозволено, коли патерн стане повністю сформованим."""
+    assert qm.entry_valid({'t': 1, 'stage': 'signal'})
+    assert not qm.entry_valid({'t': 1, 'lv': {}}) and not qm.entry_valid({'t': 1, 'stage': 'mss'})
+    papers = []
+    eng = _engine(papers)
+    d = _d(stage='mss')
+    eng._track = {'XUSDT': {'src': 'wl', 'SHORT': d}}
+    eng._entered = {'XUSDT|SHORT|100': {'t': 15_000, 'price': 100.0, 'lv': {'entry': 100.0}}}
+    row = eng.state()['rows'][0]
+    assert row['entry_ok'] is False and row['stage'] == 'mss' and row['lv'].get('entry') != 100.0
+    # _vob_enter без повного патерну не входить
+    assert eng._vob_enter('XUSDT', 'wl', 'SHORT', d, {'vob': None}, 104.0, 20_000) is False
+
+
+def test_entered_row_keeps_retest_in_history_1012():
+    papers = []
+    eng = _engine(papers)
+    d = _d()
+    d['times'] = dict(d['times'], retest=12_000, signal=13_000)
+    eng._track = {'XUSDT': {'src': 'wl', 'SHORT': d}}
+    eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
+    eng._vob_obs = lambda S, p: (_obs('Bear', 10_000), 104.0)
+    assert eng.entry_scan(20_000) == 1
+    # наступний прохід без 15m «відкотив» етап на MSS — рядок лишається сигналом з ретестом
+    eng._track['XUSDT']['SHORT'] = dict(_d(stage='mss'))
+    row = eng.state()['rows'][0]
+    assert row['entry_ok'] is True and row['stage'] == 'signal'
+    assert 'retest' in [h['stage'] for h in row['history']]
+
+
 if __name__ == '__main__':
     import sys
     fails = 0
