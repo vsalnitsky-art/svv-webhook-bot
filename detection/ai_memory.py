@@ -229,7 +229,8 @@ def case_from_dis(rec: Dict) -> Optional[Dict]:
             'mfe': _f(rec.get('mfe')), 'mae': _f(rec.get('mae')), 'conf': None,
             'block': '', 'block_cls': '', 'feat': {},
             'ctx': _slim({k: rec.get(k) for k in ('px', 'edge', 'brk_t', 'false_t', 'false_last', 'zone',
-                                                  'risk', 'vol_pct', 'zone_t', 'zone_last', 'lead')}),
+                                                  'risk', 'vol_pct', 'zone_t', 'zone_last', 'lead',
+                                                  'pierce_side', 'with_pierce', 'wait_min')}),
             'path': None}
 
 

@@ -149,7 +149,10 @@ SL_FOLLOW_MAX = 40             # монет тіньових записів, я�
 # входу не можна (DISCHARGE_TFS не змінено).
 # «5m VOB останній» (24.11) — те саме, але точка входу — НАЙНОВІШИЙ VOB 5m у бік
 # розряду після його старту (кожен новий блок — нова точка), а не перший.
-DIS_SHADOW_TFS = DISCHARGE_TFS + ('vob', 'vobl')
+DIS_SHADOW_TFS = DISCHARGE_TFS + ('vob', 'vobl', 'vobf')
+# ⚡ 09.12 тінь «перший VOB 5m після старту розряду, напрямок = напрямок VOB»
+VOBF_WAIT_SEC = 4 * 3600        # скільки чекаємо перший VOB 5m після старту
+VOBF_START_MAX_AGE = 2 * 3600   # старт, побачений пізніше (рестарт / нова монета), — не беремо
 DIS_SHADOW_UA = dict(DISCHARGE_TF_UA, vob='5m VOB', vobl='5m VOB останній')
 DISCHARGE_STARTED = ('live', 'pending', 'confirmed')   # 1h: розряд стартував (не 'none' / 'false')
 VOB_DEFAULTS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5}
@@ -1152,6 +1155,79 @@ def discharge_state_vob_last(closed_1h: List[Dict], closed_5m: List[Dict], side:
         out.update(state='confirmed', note='розряд іде, останній VOB 5m — у бік розряду'
                    + (' (народився до старту)' if ft < start else ''))
     return out
+
+
+def discharge_start(d1: Dict) -> Optional[Dict]:
+    """⚡ 09.12 Старт розряду = ЗАКРИТТЯ 1h-свічки за межею 24-год коробки (той самий
+    пробій, що імпульс E2), у будь-який бік. ЧИСТА. `d1` — {LONG, SHORT} з
+    `discharge_state`. Обидва боки → найсвіжіший. → {t (кінець свічки пробою),
+    bar_t, side, edge, state} | None."""
+    best = None
+    for sd in ('LONG', 'SHORT'):
+        x = (d1 or {}).get(sd) or {}
+        if x.get('state') not in ('pending', 'confirmed', 'false') or not x.get('t'):
+            continue
+        try:
+            bt = int(float(x['t']))
+        except (TypeError, ValueError):
+            continue
+        if best is None or bt > best['bar_t']:
+            best = {'bar_t': bt, 't': bt + 3600, 'side': sd, 'edge': x.get('edge'),
+                    'state': x.get('state')}
+    return best
+
+
+def first_vob_after(obs: Optional[Dict], start_t: float, swing: int = 5) -> Optional[Dict]:
+    """⚡ 09.12 ПЕРШИЙ VOB 5m, що став видимим ПІСЛЯ старту розряду, — будь-якого
+    напрямку. Видимість = свічка формування + swing×5m (свінг мусить підтвердитись,
+    як у детекторі). ЧИСТА. → {side, vis_t, ft, top, bottom, zone, vol_pct} | None."""
+    best = None
+    for key, sd in (('all_bullish', 'LONG'), ('all_bearish', 'SHORT'),
+                    ('bullish_obs', 'LONG'), ('bearish_obs', 'SHORT')):
+        for ob in (obs or {}).get(key) or []:
+            ft = _bar_sec({'t': ob.get('formation_time') or ob.get('start_time')})
+            if ft is None:
+                continue
+            vis = ft + int(swing) * 300
+            if vis <= float(start_t):
+                continue
+            if best is None or vis < best['vis_t']:
+                try:
+                    top, bot = float(ob['top']), float(ob['bottom'])
+                except (TypeError, ValueError, KeyError):
+                    continue
+                vol = float(ob.get('ob_volume') or 0)
+                dom = max(float(ob.get('ob_high_volume') or 0), float(ob.get('ob_low_volume') or 0))
+                best = {'side': sd, 'vis_t': vis, 'ft': ft, 'top': top, 'bottom': bot,
+                        'zone': bot if sd == 'LONG' else top, 'breaker': bool(ob.get('breaker')),
+                        'vol_pct': round(100.0 * dom / vol, 1) if vol > 0 else None}
+    return best
+
+
+def vobf_stats(recs: List[Dict], waiting: int = 0, expired: int = 0) -> Dict:
+    """⚡ 09.12 Зведення тіні «перший VOB 5m після старту»: загалом і окремо — VOB
+    у бік пробою / проти пробою, + скільки стартів згасли без VOB. ЧИСТА."""
+    rs = [r for r in recs or [] if r.get('tf') == 'vobf']
+
+    def agg(xs):
+        n = len(xs)
+        if not n:
+            return {'n': 0}
+        def _avg(k):
+            v = [float(r[k]) for r in xs if r.get(k) is not None]
+            return round(sum(v) / len(v), 3) if v else None
+        zr = [r for r in xs if r.get('zone') is not None]
+        return {'n': n, 'done': sum(1 for r in xs if r.get('done')),
+                'win_pct': round(100.0 * sum(1 for r in xs if (r.get('last') or 0) > 0) / n, 1),
+                'avg_last': _avg('last'), 'avg_mfe': _avg('mfe'), 'avg_mae': _avg('mae'),
+                'avg_wait_min': _avg('wait_min'), 'avg_risk': _avg('risk'),
+                'zone_hit_pct': (round(100.0 * sum(1 for r in zr if r.get('zone_t')) / len(zr), 1)
+                                 if zr else None)}
+    return {'all': agg(rs), 'with': agg([r for r in rs if r.get('with_pierce')]),
+            'against': agg([r for r in rs if r.get('with_pierce') is False]),
+            'long': agg([r for r in rs if r.get('side') == 'LONG']),
+            'short': agg([r for r in rs if r.get('side') == 'SHORT']),
+            'waiting': int(waiting or 0), 'expired': int(expired or 0)}
 
 
 def dis_shadow_stats(recs: List[Dict]) -> Dict:
@@ -2824,6 +2900,8 @@ class AiEngine:
         self._eps: Dict[str, Dict] = {}
         self._live: Dict[str, tuple] = {}     # S → (ts, rec, vw)
         self._dis_shadow: List[Dict] = []     # 📊 тіньове порівняння розряду 1H / 15m
+        self._vobf_wait: Dict = {}            # ⚡ SYM → старт розряду, чекаємо перший VOB 5m
+        self._vobf_stat: Dict = {'expired': 0, 'seen': {}}
         self._view: Dict[str, Dict] = {}      # S → останні бали (для UI)
         self._pro = None                       # ProfessionalBrain, лінивий import
         self._learner = None                   # champion/challenger на архівах
@@ -3157,6 +3235,65 @@ class AiEngine:
         if len(self._dis_shadow) > DIS_SHADOW_MAX:
             self._dis_shadow = self._dis_shadow[-DIS_SHADOW_MAX:]
 
+    def _vobf_tick(self, S: str, d1: Dict, price, now: float) -> None:
+        """⚡ 09.12 Тінь «старт розряду → ПЕРШИЙ VOB 5m → вхід за напрямком VOB»:
+        угод не відкриває. Старт = закрита 1h-свічка за межею коробки (будь-який бік);
+        далі чекаємо перший блок VOB 5m, що став видимим після старту (будь-якого
+        напрямку), і ведемо тіньову угоду в ЙОГО бік 24 год (як решту тіні розряду)."""
+        try:
+            px = float(price)
+        except (TypeError, ValueError):
+            return
+        if px <= 0:
+            return
+        st = discharge_start(d1)
+        seen = self._vobf_stat.setdefault('seen', {})
+        w = self._vobf_wait.get(S)
+        if st and seen.get(S) != st['bar_t']:
+            seen[S] = st['bar_t']
+            if now - st['t'] <= VOBF_START_MAX_AGE:      # старий старт (рестарт) — не беремо
+                if w:                                    # новий старт замість старого очікування
+                    self._vobf_stat['expired'] = int(self._vobf_stat.get('expired') or 0) + 1
+                w = self._vobf_wait[S] = {'t': st['t'], 'bar_t': st['bar_t'], 'side': st['side'],
+                                          'edge': st.get('edge'), 'px': px}
+                self._dirty = True
+        if not w:
+            return
+        if now - float(w['t']) > VOBF_WAIT_SEC:
+            self._vobf_wait.pop(S, None)
+            self._vobf_stat['expired'] = int(self._vobf_stat.get('expired') or 0) + 1
+            self._dirty = True
+            return
+        vp = self._vob_params()
+        m5 = self.closed_bars(S, '5m', now)
+        if len(m5) < int(vp['swing_length']) + 5:
+            return
+        ob = first_vob_after(vob_detect(m5, vp), w['t'], int(vp['swing_length']))
+        if not ob:
+            return
+        self._vobf_wait.pop(S, None)
+        side = ob['side']
+        key = f"{S}|{side}|vobf|{int(w['bar_t'])}"
+        if any(r.get('key') == key for r in self._dis_shadow):
+            return
+        withp = side == w['side']
+        rec = {'key': key, 'S': S, 'side': side, 'tf': 'vobf', 't': int(now), 'brk_t': int(w['bar_t']),
+               'px': px, 'edge': w.get('edge') if withp else None, 'last': 0.0, 'mfe': 0.0, 'mae': 0.0,
+               'pierce_side': w['side'], 'with_pierce': withp, 'vob_t': int(ob['vis_t']),
+               'wait_min': round((now - float(w['t'])) / 60.0, 1), 'vol_pct': ob.get('vol_pct'),
+               'start_px': w.get('px')}
+        try:
+            z = float(ob['zone'])
+            if (side == 'LONG' and z < px) or (side == 'SHORT' and z > px):
+                rec['zone'] = z
+                rec['risk'] = round(abs(px - z) / px * 100.0, 3)
+        except (TypeError, ValueError):
+            pass
+        self._dis_shadow.append(rec)
+        if len(self._dis_shadow) > DIS_SHADOW_MAX:
+            self._dis_shadow = self._dis_shadow[-DIS_SHADOW_MAX:]
+        self._dirty = True
+
     def _dis_shadow_follow(self, prices: Dict, now: float) -> None:
         """Ведемо відкриті тіньові записи ціною монети (з такту) і 1h-свічками."""
         for r in self._dis_shadow:
@@ -3219,6 +3356,7 @@ class AiEngine:
     def dis_shadow_state(self) -> Dict:
         recs = list(self._dis_shadow)
         return {'stats': dis_shadow_stats(recs), 'n': len(recs),
+                'vobf': vobf_stats(recs, len(self._vobf_wait), self._vobf_stat.get('expired')),
                 'last': [{k: r.get(k) for k in ('S', 'side', 'tf', 't', 'px', 'last', 'mfe', 'mae',
                                                  'false_t', 'lead', 'done', 'zone', 'risk', 'zone_t')}
                          for r in recs[-12:]]}
@@ -3561,6 +3699,10 @@ class AiEngine:
                     ep = self._eps[S] = episode_new(S, now, rec, vw, src)
                     _ev(ep, now, 'charged', charge=rec.get('charge'), lean=rec.get('lean'))
                 _d1 = self.dis_1h(S, now, _px(vw, rec))
+                try:        # ⚡ тінь «старт розряду → перший VOB 5m» (лише аналітика)
+                    self._vobf_tick(S, _d1, _px(vw, rec), now)
+                except Exception as e:
+                    self._stat['last_err'] = f'тінь VOB-first {S}: {e}'[:200]
                 _cs = (ep or {}).get('started_at')
                 el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
                 es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
@@ -4870,7 +5012,9 @@ class AiEngine:
                                            'ai_opens': self._ai_opens[-50:],
                                            'ai_last': self._ai_last,
                                            'cleanup_at': self._cleanup_at,
-                                           'dis_shadow': self._dis_shadow[-DIS_SHADOW_MAX:]})
+                                           'dis_shadow': self._dis_shadow[-DIS_SHADOW_MAX:],
+                                           'vobf_wait': self._vobf_wait,
+                                           'vobf_stat': self._vobf_stat})
         except Exception:
             pass
         self._sl_persist()
@@ -4895,6 +5039,13 @@ class AiEngine:
             dsh = st.get('dis_shadow')
             if isinstance(dsh, list):
                 self._dis_shadow = [r for r in dsh if isinstance(r, dict) and r.get('key')][-DIS_SHADOW_MAX:]
+            vw_ = st.get('vobf_wait')
+            if isinstance(vw_, dict):
+                self._vobf_wait = {str(k).upper(): v for k, v in vw_.items() if isinstance(v, dict)}
+            vs_ = st.get('vobf_stat')
+            if isinstance(vs_, dict):
+                self._vobf_stat = {'expired': int(vs_.get('expired') or 0),
+                                   'seen': dict(vs_.get('seen') or {})}
             try:
                 self._cleanup_at = float(st.get('cleanup_at') or 0)
             except (TypeError, ValueError):
