@@ -3606,6 +3606,10 @@ def qm_tg_new(rows, st, now, keep=QM_TG_KEEP):
     first = not st.get('init')
     new = []
     for r in rows or []:
+        # 09.12: «🎯 ціна біля зони QML» (MSS / ретест) у TG більше НЕ шлемо —
+        # таких було багато, а продовження не підтверджувались. Лише сигнал входу.
+        if qm_tg_phase(r.get('stage')) != 'signal':
+            continue
         k = f"{r.get('symbol')}|{r.get('key') or r.get('side')}|{qm_tg_phase(r.get('stage'))}"
         if k in sent:
             continue

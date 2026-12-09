@@ -45,6 +45,8 @@ def test_tg_baseline_dedup_and_phases():
     assert len(new) == 1                                # нова фаза — сигнал входу
     other = dict(r, key='SHORT|200')
     new, st = ip.qm_tg_new([other], st, 400)
+    assert new == []                                    # 09.12: «біля зони QML» у TG не шлемо
+    new, st = ip.qm_tg_new([dict(other, stage='signal')], st, 500)
     assert len(new) == 1
     txt = ip.qm_tg_text(sig)
     assert 'СИГНАЛ ВХОДУ' in txt and '#STRKUSDT' in txt and 'SL' in txt and 'TP2' in txt

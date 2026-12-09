@@ -67,7 +67,7 @@ def _engine(direction=1, **settings):
         _sd: {'state': 'confirmed', 't': L.NOW - 7200, 'conf_t': L.NOW - 600, 'edge': 100.0, 'note': ''},
         ('SHORT' if _sd == 'LONG' else 'LONG'): {'state': 'none'}}
     engine.rdy_view = lambda S: None
-    engine._ai_s = L.A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'scenarios': ['E1', 'E2', 'E3', 'E4']})
+    engine._ai_s = L.A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'vob5_confirm': False, 'scenarios': ['E1', 'E2', 'E3', 'E4']})
     engine._ai_s_at = 1e15
     return engine, sc, tm
 

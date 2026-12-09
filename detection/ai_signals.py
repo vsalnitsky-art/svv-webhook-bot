@@ -98,6 +98,12 @@ AI_DEFAULTS = {
     'discharge_tf': 'v15',       # TF підтвердження розряду: '1h' | '15m' (рівень — коробка 1h)
     'discharge_bars_15m': 2,    # для 15m: закритих 15m-свічок утримали ціну за межею
     'false_start_exit': True,   # угода ШІ з E2: ціна повернулась у коробку → вихід
+    # 📦 ПІДТВЕРДЖЕННЯ ВХОДУ VOB 5m (вимога 09.12): готовий вхід не відкривається
+    # одразу — чекаємо НОВИЙ VOB 5m на графіку (САМИЙ ОСТАННІЙ блок, видимий після
+    # моменту готовності). У бік угоди → відкриваємо; проти → хибний пробій, точку
+    # відкидаємо. Нового блоку за `vob5_wait_min` — точка згасає.
+    'vob5_confirm': True,
+    'vob5_wait_min': 90,
     # 🎯 Вихід на кульмінації (Виснаження) для угод ШІ (24.11): той самий
     # алгоритм і пороги, що в Exit Rules TM (`exh_exit_*`), незалежно від
     # глобального тумблера `use_exh_exit`.
@@ -203,6 +209,54 @@ def ai_book_for_src(s: Optional[Dict], src: Optional[str]) -> Tuple[str, str]:
     return book, ''
 
 
+def vob5_gate(side: str, obs: Optional[Dict], ready_t, now, swing_length: int = 10,
+              wait_sec: float = 5400, tf_sec: int = 300) -> Dict:
+    """📦 Підтвердження готового входу НОВИМ VOB 5m (09.12). ЧИСТА.
+
+    `obs` — детектор Volumized OB над 5m-свічками з живою (як на графіку бота);
+    береться РІВНО `latest_ob` — самий останній блок. «Новий» = став ВИДИМИМ
+    (formation_time + swing_length·5m) не раніше моменту готовності входу
+    `ready_t`. → {'state': ok | against | wait | expired, 'vob', 'why'}:
+      • ok — новий блок у бік угоди (не breaker) → відкриваємо;
+      • against — новий блок ПРОТИ → хибний пробій, точку відкидаємо;
+      • wait — нового блоку ще немає (або він зламаний) → чекаємо;
+      • expired — чекали довше `wait_sec` → точка згасає."""
+    sd = str(side or '').upper()
+    rt, nw = _f(ready_t), _f(now)
+    out = {'state': 'wait', 'vob': None, 'why': ''}
+    if sd not in ('LONG', 'SHORT') or rt is None or nw is None:
+        out['why'] = 'немає даних'
+        return out
+    lo = (obs or {}).get('latest_ob') if obs else None
+    if lo:
+        try:
+            ft = float(lo.get('formation_time') or lo.get('start_time') or 0)
+        except (TypeError, ValueError):
+            ft = 0.0
+        if ft > 1e11:
+            ft /= 1000.0
+        seen = ft + max(1, int(swing_length or 1)) * tf_sec if ft else 0.0
+        if seen and seen >= rt and not lo.get('breaker'):
+            vside = 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
+            try:
+                top, bot = float(lo['top']), float(lo['bottom'])
+            except (KeyError, TypeError, ValueError):
+                top = bot = None
+            out['vob'] = {'side': vside, 't': int(ft), 'seen_t': int(seen), 'top': top, 'bottom': bot}
+            if vside == sd:
+                out.update(state='ok', why=f'📦 новий VOB 5m {vside} у бік угоди')
+            else:
+                out.update(state='against',
+                           why=f'📦 новий VOB 5m {vside} ПРОТИ входу {sd} — хибний пробій, точку відкинуто')
+            return out
+    waited = nw - rt
+    if waited > float(wait_sec or 0):
+        out.update(state='expired', why=f'📦 нового VOB 5m немає {int(waited // 60)} хв — точку відкинуто')
+    else:
+        out['why'] = f'⏳ чекаємо новий VOB 5m ({int(max(0, waited) // 60)} / {int(float(wait_sec) // 60)} хв)'
+    return out
+
+
 def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     """🤖 Налаштування ШІ з валідацією. ЧИСТА. Невідоме / биті → дефолт."""
     s = dict(AI_DEFAULTS)
@@ -211,7 +265,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
-              'loss_hard_only'):
+              'loss_hard_only', 'vob5_confirm'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -248,7 +302,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('etalon_min_p', 0.3, 0.95, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
                             ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
-                            ('struct_sl_buf_pct', 0.0, 2.0, float)):
+                            ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
@@ -3471,8 +3525,9 @@ class AiEngine:
                 live = self._fetch_live(S, now)
                 if S in cand:                 # графік 15m/1h/4h — лише кандидатам мозку
                     self._pro_market(S, now)
-                    if s.get('discharge_confirm', True):
-                        # 💥 5m-свічки для структурного підтвердження розряду (кеш 150с)
+                    if s.get('discharge_confirm', True) or s.get('vob5_confirm', True):
+                        # 💥 5m-свічки для структурного підтвердження розряду і
+                        # 📦 підтвердження входу VOB 5m (кеш 150с)
                         self._pro_fetch_bars(S, '5m', now)
                 return S, live
             except Exception as e:
@@ -3717,6 +3772,39 @@ class AiEngine:
             return None, ''
         return chosen[0], str(chosen[1] or 'OB')
 
+    def _vob5_check(self, S: str, side: str, sc_res: Dict, now: float, s: Dict) -> Dict:
+        """📦 Готовий вхід → чекаємо новий VOB 5m (09.12). Точка = монета · бік ·
+        сценарій · остання реакція; момент готовності запамʼятовується при першому
+        зверненні. Відкинута точка (проти / згасла) більше не перевіряється.
+        Результат іде і в тінь входу (`vob5`) — для аналітики правила."""
+        sc = sc_res.get('scenario') or {}
+        key = f"{S}|{side}|{sc.get('key')}|{int(float(sc.get('last_t') or now))}"
+        w = getattr(self, '_vob5_wait', None)
+        if w is None:
+            w = self._vob5_wait = {}
+        for k in [k for k, v in w.items() if now - float(v.get('t') or now) > 86400]:
+            w.pop(k, None)
+        cur = w.get(key)
+        if cur and cur.get('state') in ('against', 'expired'):
+            return dict(cur, noted=True)
+        if cur is None:
+            cur = w[key] = {'t': float(now), 'state': 'wait'}
+        vp = self._vob_params()
+        try:
+            obs = self._vob_chart(S, vp)
+        except Exception:
+            obs = None
+        res = vob5_gate(side, obs, cur['t'], now, int(vp.get('swing_length') or 10),
+                        float(s.get('vob5_wait_min', 90) or 90) * 60.0)
+        if res['state'] != 'wait':
+            cur.update(state=res['state'], why=res['why'], vob=res.get('vob'), at=float(now))
+            for r in reversed(getattr(self, '_sl_entries', []) or []):
+                if r.get('k') == key:
+                    r['vob5'] = res['state']
+                    self._sl_dirty = True
+                    break
+        return dict(res)
+
     def _try_signal(self, S, sc_res, rec, vw, ep, now, professional=None, brain=None,
                     feat=None, sim=None, anti_sim=None, eb=None, rdy=None, discharge=None,
                     kn=None, scen_note='', src=None, banner=None):
@@ -3804,6 +3892,17 @@ class AiEngine:
             self._ai_block_note(S, side, why, now)
             self._ai_block_ev(ep, side, why, now)
             return
+        # 📦 09.12: готовий вхід чекає НОВИЙ VOB 5m у бік угоди (проти → хибний пробій)
+        v5 = None
+        if s.get('vob5_confirm', True):
+            v5 = self._vob5_check(S, side, sc_res, now, s)
+            if v5.get('state') != 'ok':
+                if v5.get('state') in ('against', 'expired') and not v5.get('noted'):
+                    self._ai_log(S, 'rejected', f"🤖 ШІ {side}: {v5.get('why')}", side=side)
+                    _ev(ep, now, 'vob5_reject', side=side, state=v5.get('state'),
+                        vob=v5.get('vob'))
+                self._ai_block_note(S, side, v5.get('why') or '📦 VOB 5m', now)
+                return
         tr = ep.setdefault('ai_tries', {}).get(side) or [0, 0]
         ep['ai_tries'][side] = [tr[0] + 1, int(now)]
         px = _px(vw, rec)
@@ -3819,6 +3918,8 @@ class AiEngine:
             head += (f" · план: стоп {plan.get('stop')} (−{plan.get('risk_pct')}%, {plan.get('stop_label') or 'план'}) · ціль "
                      f"{plan.get('target')} (+{plan.get('reward_pct')}%) · R {plan.get('net_rr')}")
         head += f" · впевненість {brain.get('confidence')}"
+        if v5 and v5.get('state') == 'ok':
+            head += f" · {v5.get('why')}"
         if mem_notes:
             head += ' · ' + ' · '.join(t_ for _, t_ in mem_notes[:4])
             for c_, _t in mem_notes:
@@ -3850,7 +3951,8 @@ class AiEngine:
                                     'plan_final': plan or None,
                                     'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
                                                'knn': kn or None},
-                                    'discharge': discharge, 'rdy': rdy, 'banner': banner})
+                                    'discharge': discharge, 'rdy': rdy, 'banner': banner,
+                                    'vob5': v5})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}
             self._stat['last_err'] = f'ai_open {S}: {e}'[:200]

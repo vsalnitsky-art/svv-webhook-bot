@@ -5079,6 +5079,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="🛑 SL за структурою (07.12, деф. УВІМК): стоп ставиться на КОЖНУ угоду ШІ за тим, чим підтверджено розряд. «📦 VOB 15m у бік розряду» → за дальньою межею зони блоку VOB 15m (LONG — під низом, SHORT — над верхом) + буфер; «1H закриття» та інші → за OB 1H → 15m → 5m + буфер. Далі межі «не ближче / не далі». Стоп виконує бот (на біржу не виставляється). Паралельно — тінь стопів нижче."><input type="checkbox" id="aip-struct-sl" onchange="aipSave()"> 🛑 SL за структурою</label>
             <label title="Буфер за зоною VOB 15m, % ціни. Для OB діє буфер з налаштувань Черги-3.">буфер VOB <input type="number" id="aip-struct-buf" min="0" max="2" step="0.05" style="width:52px" onchange="aipSave()"> %</label>
             <label class="sm-checkbox" title="🛑 Угода в МІНУСІ закривається лише важливими причинами: стоп, 🪤 хибний старт, 🧱 злам структури 15m, 💸 віддача всього прибутку, 🔥→🧽 підтверджена кульмінація проти, ✅ усі групи за вихід. Мʼякі причини (аномалії + підтвердження, розворот, сценарій, час, протилежний VOB) у мінусі лише чекають — тінь веде, що дало б закриття саме там. У плюсі все як раніше."><input type="checkbox" id="aip-loss-hard" onchange="aipSave()"> у мінусі — лише важливі причини</label>
+            <label class="sm-checkbox" title="📦 Підтвердження входу VOB 5m (09.12): готовий вхід не відкривається одразу — бот чекає НОВИЙ VOB 5m на графіку (самий останній блок, що зʼявився після моменту готовності). Блок у бік угоди → відкриваємо; блок проти → хибний пробій, точку відкидаємо; нового блоку за N хв → точка згасає. Результат кожної точки пишеться в тінь («📦 вхід за VOB 5m»)."><input type="checkbox" id="aip-vob5" onchange="aipSave()"> 📦 вхід лише після VOB 5m у бік угоди</label>
+            <label class="sm-checkbox" title="Скільки хвилин чекати новий VOB 5m після готовності входу">чекати ≤ <input type="number" id="aip-vob5-wait" min="10" max="480" step="5" style="width:52px" onchange="aipSave()"> хв</label>
             <label title="📈 Трейл прибутку угоди ШІ (07.12): коли угода показала хороший результат, стоп іде за піком на задану відстань (в R — ризиках плану угоди) і закриває на відкаті; стоп ніколи не гірший за беззбиток із комісіями, тож у мінусі трейл угоду не закриває. Тінь на КОЖНІЙ угоді ШІ веде одразу 16 варіантів (активація 0.5 / 1 / 1.5 / 2R × відстань 0.3 / 0.5 / 0.75 / 1R) — статистика нижче. 🧠 мозок — супер мозок вмикає варіант, що в тіні дав стабільний плюс (≥15 угод, сер. ≥ +0.05R; спершу для того самого сценарію й боку), поки переваги немає — лише тінь. Завжди — варіант мозку, а поки його немає — варіант з поля. Вимкнено — лише тінь.">📈 трейл прибутку <select id="aip-trail" onchange="aipSave()"><option value="learn">🧠 мозок вирішує</option><option value="on">завжди</option><option value="off">лише тінь</option></select></label>
             <label title="Варіант для режиму «завжди», поки мозок не знайшов кращого: активація / відстань у R (наприклад 1/0.5 — після піку +1R стоп іде на 0.5R за піком).">варіант <input type="text" id="aip-trail-var" style="width:52px" onchange="aipSave()"> R</label>
             <label class="sm-checkbox" title="🛑 Головний вимикач «SL з» ШІ (дефолт ВИМК). Вимкнено → на угоду ШІ Manual SL НЕ ставиться, а стоп плану (структура / ATR 15m у межах мін / макс) лишається ЛИШЕ орієнтиром ризику: R до цілі (гейт ≥ 1.3) і база еталонів. Угоду закриває вихід ШІ (сценарії, 🔥→🧽, 🪤 хибний старт, розворот, ціль…). Увімкнено → Manual SL з обраного джерела і вихід на зламі стопа плану."><input type="checkbox" id="aip-sl-on" onchange="aipSave()"> 🛑</label>
@@ -7467,7 +7469,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-loss-hard', a.loss_hard_only !== false); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-vob5', a.vob5_confirm !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 90); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
@@ -7639,10 +7641,18 @@ function _aipSelfLearnHTML(L) {
     return `<div>${head}</div>`
         + (bnt ? `<div title="Усі готові точки входу (і відсічені воротами) за положенням відносно банерів у момент точки: тінь 8 год, ✅ = +1.5R раніше −1R. Так видно, чи ворота за банерами рятують від поганих входів, чи ріжуть хороші.">🧭 банери: ${bnt}</div>` : '<div style="color:#6b7280">🧭 банери: даних ще немає — кожна готова точка пишеться в тінь разом зі станом банерів</div>')
         + cft
+        + _aipVob5HTML(L.vob5)
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
         + (exv ? `<div>виходи (тінь 4 год): ${exv}</div>` : '')
         + _aipOvobHTML(L.ovob, L.last_ovob);
+}
+// 📦 Підтвердження входу VOB 5m (09.12): що дали точки за результатом очікування
+function _aipVob5HTML(v) {
+    v = v || {};
+    const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
+    if (!v.ok && !v.against && !v.expired) return '<div style="color:#6b7280">📦 вхід за VOB 5m: даних ще немає — кожна готова точка чекає новий VOB 5m, результат пишеться в тінь</div>';
+    return `<div title="Готові точки входу за результатом очікування нового VOB 5m: тінь 8 год, ✅ = +1.5R раніше −1R. Відкинуті «проти» мають давати гірший результат — тоді правило рятує від хибних пробоїв.">📦 вхід за VOB 5m: у бік ✅ ${gl(v.ok)} · проти (відкинуто) ${gl(v.against)} · без блоку (згасло) ${gl(v.expired)}</div>`;
 }
 // 📦 Аналіз моментів «у відкритій угоді ШІ зʼявився протилежний VOB 5m» (07.12)
 function _aipOvobHTML(o, last) {
@@ -7708,6 +7718,8 @@ async function aipSave() {
         sl_fallback_pct: n('aip-slfb', 2), sl_source: (g('aip-sl-src') || {}).value || 'ob',
         sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked,
         loss_hard_only: !!(g('aip-loss-hard') || {}).checked,
+        vob5_confirm: !!(g('aip-vob5') || {}).checked,
+        vob5_wait_min: parseInt((g('aip-vob5-wait') || {}).value, 10) || 90,
         profit_trail: (g('aip-trail') || {}).value || 'learn', trail_variant: ((g('aip-trail-var') || {}).value || '1/0.5').trim(), struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,
         exh_exit: !!(g('aip-exh-exit') || {}).checked,

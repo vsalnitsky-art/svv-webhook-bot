@@ -305,7 +305,7 @@ def _engine(ok=True):
         '1h': {'state': 'confirmed', 'edge': 100.0, 'tf': '1h'}, '15m': {'state': 'confirmed', 'edge': 100.0, 'tf': '15m'},
         'vob15': {'ok': True, 'side': side}}
     e.rdy_view = lambda S: None
-    e._ai_s = A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'scenarios': ['E1', 'E2', 'E3', 'E4']})
+    e._ai_s = A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'vob5_confirm': False, 'scenarios': ['E1', 'E2', 'E3', 'E4']})
     e._ai_s_at = 1e15
     return e, sc, tm
 
@@ -346,7 +346,7 @@ def test_engine_ai_opens_its_own_trade_without_gates():
 
 def test_engine_limits_of_ai_settings():
     e, sc, tm = _engine(True)
-    e._ai_s = A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'scenarios': ['E1', 'E2', 'E3', 'E4'],
+    e._ai_s = A.ai_settings_norm({'enabled': True, 'discharge_tf': '1h', 'rdy_filter': 'off', 'vob5_confirm': False, 'scenarios': ['E1', 'E2', 'E3', 'E4'],
                                   'allow_long': False})
     e.tick(NOW)
     _check(not tm.opened, 'напрямок LONG вимкнено в налаштуваннях ШІ → угоди немає')

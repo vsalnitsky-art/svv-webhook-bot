@@ -6196,7 +6196,8 @@ class TradeManager:
                 if pos.get('manual_sl'):
                     pos['manual_sl_src'] = self.SRC_AUTO
                     pos['manual_sl_by'] = slbl
-                    pos['manual_sl_tf'] = ''
+                    # 🏷 09.12: TF джерела стопу (VOB 15m → 15M, OB 1H → 1H, % → %)
+                    pos['manual_sl_tf'] = sl_tf_tag(slbl)
         try:
             (self._persist_shadow_positions if is_shadow else self._persist_positions)()
         except Exception:
@@ -10460,7 +10461,9 @@ class TradeManager:
         sls = _seq('manual_sl_hist', 'manual_sl')
         tps = _seq('manual_tp_hist', 'manual_tp')
         if sls:
-            parts.append('Manual SL: ' + ' → '.join(self._fmt_sltp(v) for v in sls))
+            _tf = str(pos.get('manual_sl_tf') or '').strip()
+            parts.append('Manual SL: ' + ' → '.join(self._fmt_sltp(v) for v in sls)
+                         + (f' ({_tf})' if _tf else ''))
         if tps:
             parts.append('Manual TP: ' + ' → '.join(self._fmt_sltp(v) for v in tps))
         return ' · '.join(parts)

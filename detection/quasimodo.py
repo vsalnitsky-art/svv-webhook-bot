@@ -672,10 +672,16 @@ def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, 
     старшому TF не проти (`btc_gate`) · старший TF самої монети не проти
     (`htf_gate`). Тінь записує ВСЕ — щоб бачити, що ворота відсікли. ЧИСТА."""
     side = d.get('side')
-    rr1 = d.get('rr1')
     mn = float(s.get('min_rr') or 0)
-    if mn > 0 and (rr1 is None or rr1 < mn):
-        return False, f'R:R до точки 4 = {rr1 if rr1 is not None else "—"} < {mn:g}'
+    if s.get('rr_basis') == 'plan':
+        # 09.12: R:R ВСЬОГО плану (50% на TP-1 + решта на TP-2) — для 🧪 тесту
+        rp = d.get('rr_plan')
+        if mn > 0 and (rp is None or rp < mn):
+            return False, f'R:R плану (½ TP1 + ½ TP2) = {rp if rp is not None else "—"} < {mn:g}'
+    else:
+        rr1 = d.get('rr1')
+        if mn > 0 and (rr1 is None or rr1 < mn):
+            return False, f'R:R до точки 4 = {rr1 if rr1 is not None else "—"} < {mn:g}'
     if s.get('btc_gate') and btc_bias and side in ('LONG', 'SHORT'):
         if (btc_bias > 0 and side == 'SHORT') or (btc_bias < 0 and side == 'LONG'):
             return False, f"₿ BTC на старшому TF {'бичачий' if btc_bias > 0 else 'ведмежий'} — проти {side}"
@@ -1288,7 +1294,18 @@ class QmEngine:
             return 'skip'
         # 08.12: тест — ті самі ворота, але СВІЙ поріг R:R (`paper_min_rr`, деф. 1.0 < 1.5
         # реальних): тест збирає статистику і з тих сетапів, які реальна угода відсікає.
-        g_ok, g_why = trade_gate(d, dict(s, min_rr=s.get('paper_min_rr', 1.0)),
+        # 09.12: тест судить R:R ВСЬОГО плану (½ на TP-1 = точка 4, решта на TP-2):
+        # точка 4 у QM лежить близько (на проді 0.54 / 0.57 / 0.81R), і ворота «до
+        # точки 4» не пропускали в тест ЖОДНОГО сетапу — статистики не було.
+        try:
+            lv = plan_levels(d) or {}
+        except Exception:
+            lv = {}
+        rp = None
+        if lv.get('rr2') is not None:
+            rp = round(0.5 * lv['rr1'] + 0.5 * lv['rr2'], 2) if lv.get('rr1') is not None else lv['rr2']
+        g_ok, g_why = trade_gate(dict(d, rr_plan=rp),
+                                 dict(s, min_rr=s.get('paper_min_rr', 1.0), rr_basis='plan'),
                                  self._btc_bias if S != 'BTCUSDT' else 0)
         d = dict(d, gate='ok' if g_ok else g_why)
         if d.get('gate') not in (None, 'ok'):

@@ -505,6 +505,13 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         rs = [r for r in done if bool(r.get('conflict')) is cond and 'conflict' in r]
         if rs:
             cf[key] = _grp(rs)
+    # 📦 09.12: підтвердження входу VOB 5m — що дали точки, підтверджені блоком
+    # у бік угоди, відкинуті блоком проти і ті, що згасли без блоку
+    v5 = {}
+    for a in ('ok', 'against', 'expired'):
+        rs = [r for r in done if r.get('vob5') == a]
+        if rs:
+            v5[a] = _grp(rs)
     ex: Dict[str, Dict] = {}
     xd = [r for r in exits or [] if r.get('done') and r.get('res')]
     for v in sorted({r.get('verdict') or '?' for r in xd}):
@@ -533,7 +540,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
-            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf,
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5,
             'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},
