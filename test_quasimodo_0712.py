@@ -8,6 +8,14 @@ spec = importlib.util.spec_from_file_location('qm', os.path.join(ROOT, 'detectio
 qm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qm)
 
+
+class SigEngine(qm.QmEngine):
+    """Стара тактика входу (ретест + закриття LTF): ці тести писались під неї;
+    з 09.12 за замовчуванням вхід за VOB 5m (test_qm_vob_entry_0912)."""
+    def __init__(self, *a, **k):
+        super().__init__(*a, **k)
+        self._settings['entry_mode'] = 'signal'
+
 T0 = 1_700_000_000
 
 
@@ -125,7 +133,7 @@ def test_engine_signal_once_with_shadow_log_and_trade():
     b = _first_signal_bars()
     now = b[-1]['t'] / 1000 + 3600 + 5          # прохід одразу після закриття свічки підтвердження
     logs, notes, trades = [], [], []
-    eng = qm.QmEngine(db=None, md=_MD(b), get_universe=lambda: {'BTCUSDT': 'sprw'},
+    eng = SigEngine(db=None, md=_MD(b), get_universe=lambda: {'BTCUSDT': 'sprw'},
                       notify=notes.append, trade=lambda S, side, d: trades.append((S, side)) or 'sent',
                       log=lambda *a: logs.append(a))
     eng.update_settings({'trade': True, 'learn_gate': True, 'min_score': 50})
@@ -142,7 +150,7 @@ def test_old_signal_after_restart_is_silent():
     b = _bars(QM_SHORT)
     now = b[-1]['t'] / 1000 + 3 * 86400
     notes = []
-    eng = qm.QmEngine(db=None, md=_MD(b), get_universe=lambda: {'X': 'wl'}, notify=notes.append,
+    eng = SigEngine(db=None, md=_MD(b), get_universe=lambda: {'X': 'wl'}, notify=notes.append,
                       trade=lambda *a: 'sent', log=lambda *a: None)
     eng.process('X', 'wl', now, need_ltf=False)
     assert notes == [] and len(eng.shadow_rows()) == 1       # тінь — так, сповіщення — ні

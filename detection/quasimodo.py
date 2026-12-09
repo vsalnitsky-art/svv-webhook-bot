@@ -673,7 +673,9 @@ def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, 
     (`htf_gate`). Тінь записує ВСЕ — щоб бачити, що ворота відсікли. ЧИСТА."""
     side = d.get('side')
     mn = float(s.get('min_rr') or 0)
-    if s.get('rr_basis') == 'plan':
+    if s.get('rr_basis') == 'none':
+        pass                     # 09.12: вхід за VOB — R:R не вирішує, лише рахується
+    elif s.get('rr_basis') == 'plan':
         # 09.12: R:R ВСЬОГО плану (50% на TP-1 + решта на TP-2) — для 🧪 тесту
         rp = d.get('rr_plan')
         if mn > 0 and (rp is None or rp < mn):
@@ -833,12 +835,100 @@ def signal_text(S: str, d: Dict, src: str) -> str:
             f"📊 Score {d.get('score')} ({d.get('grade')}) · {SRC_UA.get(src, src)}")
 
 
+# ── 📦 ВХІД ЗА VOB 5m (09.12) ───────────────────────────────────────────
+ENTRY_MODES = ('vob5', 'signal')
+VOB_TF, VOB_TF_SEC, VOB_FETCH = '5m', 300, 300
+VOB_PARAMS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5,
+              'zone_count': 'Low', 'combine_obs': True}
+ENTRY_STAGES = ('mss', 'retest', 'signal')
+def vob_entry_check(side: str, obs: Optional[Dict], after_t, swing_length: int = 10,
+                    tf_sec: int = VOB_TF_SEC) -> Dict:
+    """Підтвердження входу сформованого QM: РІВНО `latest_ob` детектора Volumized
+    OB над 5m-свічками з живою (той самий бокс, що на графіку бота), що став
+    ВИДИМИМ (formation_time + swing·5m) ПІСЛЯ MSS патерну. ЧИСТА.
+    → {'state': ok | against | wait, 'vob', 'why'}:
+      • ok — блок у бік угоди, не breaker → відкриваємо;
+      • against — блок проти: це звичайний відкат до зони QML, патерн живий →
+        чекаємо наступного блоку (не відкидаємо);
+      • wait — нового блоку після MSS ще немає / він зламаний."""
+    sd = str(side or '').upper()
+    out = {'state': 'wait', 'vob': None, 'why': 'чекаємо VOB 5m після MSS'}
+    lo = (obs or {}).get('latest_ob') if obs else None
+    try:
+        at = float(after_t or 0)
+    except (TypeError, ValueError):
+        at = 0.0
+    if not lo or sd not in ('LONG', 'SHORT') or at <= 0:
+        return out
+    try:
+        ft = float(lo.get('formation_time') or lo.get('start_time') or 0)
+    except (TypeError, ValueError):
+        ft = 0.0
+    if ft > 1e11:
+        ft /= 1000.0
+    seen = ft + max(1, int(swing_length or 1)) * tf_sec if ft else 0.0
+    if not seen or seen < at or lo.get('breaker'):
+        return out
+    vside = 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
+    try:
+        top, bot = float(lo['top']), float(lo['bottom'])
+    except (KeyError, TypeError, ValueError):
+        top = bot = None
+    out['vob'] = {'side': vside, 't': int(ft), 'seen_t': int(seen), 'top': top, 'bottom': bot}
+    if vside == sd:
+        out.update(state='ok', why=f'📦 VOB 5m {vside} у бік угоди')
+    else:
+        out.update(state='against', why=f'📦 VOB 5m {vside} проти — відкат, чекаємо наступний блок')
+    return out
+
+
+def entry_levels(d: Dict, price) -> Optional[Dict]:
+    """Рівні угоди на ВХОДІ за VOB (ЧИСТА): вхід = поточна ціна, SL = стоп патерну
+    (голова ± 0.1·ATR, не ближче 1·ATR від входу), цілі — те саме правило
+    `pick_targets` (TP-1 точка 4, TP-2 0.618 / 2R). R:R лише рахується."""
+    try:
+        price = float(price)
+    except (TypeError, ValueError):
+        return None
+    side = (d or {}).get('side')
+    if price <= 0 or side not in ('LONG', 'SHORT'):
+        return None
+    sg = 1 if side == 'LONG' else -1
+    head = d.get('head')
+    head = head.get('p') if isinstance(head, dict) else head
+    a = float(d.get('atr') or 0)
+    sl = d.get('sl_plan')
+    if sl is None:
+        if head is None:
+            return None
+        sl = float(head) - sg * SL_BUF_ATR * a
+    sl = float(sl)
+    if head is not None and (price - float(head)) * sg <= 0:
+        return None                     # ціна за головою — патерн зламано
+    if (price - sl) * sg < SL_MIN_ATR * a:
+        sl = price - sg * SL_MIN_ATR * a
+    risk = (price - sl) * sg
+    if risk <= 0:
+        return None
+    tp1 = d.get('tp1')
+    ext = d.get('tgt_ext')
+    if ext is None and tp1 is not None and head is not None:
+        ext = float(tp1) + sg * EXT_K * abs(float(tp1) - float(head))
+    tg = pick_targets(side, price, risk, tp1, ext)
+    return dict(tg, entry=price, sl=sl, risk=risk, planned=False,
+                risk_pct=round(risk / price * 100, 2))
+
+
 # ── рушій ─────────────────────────────────────────────────────────────────
 DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
             'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
             'paper': True, 'paper_min_score': 50, 'paper_min_rr': 1.0,
+            # 09.12: вхід = сформований патерн (MSS) + новий VOB 5m у бік угоди;
+            # R:R до входу НЕ вирішує (рахується вже на вході, для плану й статистики).
+            # 'signal' — стара тактика (ретест + закриття LTF + ворота R:R).
+            'entry_mode': 'vob5',
             # 08.12 професійні ворота і супровід
             'min_rr': 1.5,            # R:R від входу до точки 4 (Quantum Algo)
             'btc_gate': True,         # ₿ BTC на старшому TF не проти угоди
@@ -889,6 +979,8 @@ def settings_norm(raw: Optional[Dict]) -> Dict:
         except (TypeError, ValueError):
             s[k] = DEFAULTS[k]
     s['max_hold_bars'] = int(s['max_hold_bars'])
+    if s.get('entry_mode') not in ENTRY_MODES:
+        s['entry_mode'] = DEFAULTS['entry_mode']
     for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate', 'paper',
               'btc_gate', 'htf_gate', 'manage'):
         s[k] = bool(s[k])
@@ -941,6 +1033,9 @@ class QmEngine:
         self._sup_at = 0.0
         self._gone: Dict = {}         # 'SYM|key' → час: патерн відпрацьовано / знято — більше НЕ ведемо
         self._sup_ltf = 0
+        self._entered: Dict = {}      # 'SYM|key' → час входу за VOB (один вхід на патерн)
+        self._v5: Dict = {}           # 'SYM|key' → останній стан перевірки VOB 5m (показ)
+        self._v5_done = 0
         self._dirty = False
         self._stop = False
         self._thread = None
@@ -962,6 +1057,7 @@ class QmEngine:
                 self._fired = dict(st.get('fired') or {})
                 self._trades = dict(st.get('trades') or {})
                 self._gone = dict(st.get('gone') or {})
+                self._entered = dict(st.get('entered') or {})
                 self._btc_bias = int(st.get('btc') or 0)
         except Exception:
             pass
@@ -990,6 +1086,9 @@ class QmEngine:
                         'shadow': self._shadow[-SHADOW_MAX:],
                         'fired': dict(sorted(self._fired.items(), key=lambda kv: kv[1])[-800:]),
                         'trades': self._trades, 'btc': self._btc_bias,
+                        'entered': dict(sorted(self._entered.items(),
+                                               key=lambda kv: (kv[1] or {}).get('t', 0)
+                                               if isinstance(kv[1], dict) else kv[1])[-GONE_MAX:]),
                         'gone': dict(sorted(self._gone.items(), key=lambda kv: kv[1])[-GONE_MAX:])}
             self.db.set_setting(DB_STATE, blob)
             self._dirty = False
@@ -1033,9 +1132,23 @@ class QmEngine:
                                  'gate': d.get('gate'), 'why': d.get('why'), 'why_ua': d.get('why_ua'),
                                  'sl_plan': d.get('sl_plan'), 'dist_atr': d.get('dist_atr'),
                                  'history': history_of(d), 'seen': d.get('seen'), 'key': d.get('key')})
+                    gk = f"{S}|{d.get('key')}"
+                    rows[-1]['v5'] = self._v5.get(gk)
+                    rows[-1]['entered'] = self._entered.get(gk)
+                    rows[-1]['entry_ok'] = (bool(self._entered.get(gk))
+                                            if self._settings.get('entry_mode') == 'vob5'
+                                            else d.get('stage') == 'signal')
                     lv = plan_levels(d)
+                    en = self._entered.get(gk)
+                    if isinstance(en, dict) and en.get('lv'):
+                        lv = en['lv']          # угоду відкрито — рівні ВХОДУ (для графіка — план патерну)
+                        rows[-1]['entry'] = en.get('price')
                     rows[-1]['lv'] = lv
-                    if lv:          # 08.12: ворота угоди — і для планових рівнів (одне правило з угодою)
+                    if lv and self._settings.get('entry_mode') == 'vob5':
+                        g_ok, g_why = trade_gate(d, dict(self._settings, rr_basis='none'),
+                                                 self._btc_bias if S != 'BTCUSDT' else 0)
+                        rows[-1]['gate'] = 'ok' if g_ok else g_why
+                    elif lv:          # 08.12: ворота угоди — і для планових рівнів (одне правило з угодою)
                         g_ok, g_why = trade_gate(dict(d, rr1=lv.get('rr1')), self._settings,
                                                  self._btc_bias if S != 'BTCUSDT' else 0)
                         rows[-1]['gate'] = 'ok' if g_ok else g_why
@@ -1213,6 +1326,8 @@ class QmEngine:
     def _on_stage(self, S, src, side, d, prev, now, bars=None):
         if d.get('stage') != 'signal':
             return
+        if self._settings.get('entry_mode') == 'vob5':
+            return       # 09.12: вхід — лише за VOB 5m (`entry_scan`), тінь пишеться там
         k = f"{S}|{d['key']}|{d.get('sig_t')}"
         if k in self._fired:
             return
@@ -1237,7 +1352,9 @@ class QmEngine:
         s = self._settings
         side = d['side']
         strong = (d.get('score') or 0) >= s['min_score']
-        g_ok, g_why = trade_gate(d, s, self._btc_bias if S != 'BTCUSDT' else 0)
+        vob = s.get('entry_mode') == 'vob5'
+        g_ok, g_why = trade_gate(d, dict(s, rr_basis='none') if vob else s,
+                                 self._btc_bias if S != 'BTCUSDT' else 0)
         d = dict(d, gate='ok' if g_ok else g_why)
         if rec is not None:
             rec['gate'] = d['gate']
@@ -1290,7 +1407,25 @@ class QmEngine:
         `qm → QMT` = «🔱 Quasimodo → 🧪 QM». Learn-gate тут НЕ діє:
         тест і є спосіб назбирати статистику."""
         s = self._settings
-        if not s.get('paper') or (d.get('score') or 0) < s.get('paper_min_score', 50):
+        if not s.get('paper'):
+            return 'skip'
+        if s.get('entry_mode') == 'vob5':
+            # 09.12: «знайшли патерн → відкрили угоду → статистика»: тест відкривається
+            # на КОЖНОМУ підтвердженому VOB патерні, без Score / R:R / BTC-воріт —
+            # результат воріт лише пишеться в тінь для аналізу.
+            g_ok, g_why = trade_gate(d, dict(s, rr_basis='none'), self._btc_bias if S != 'BTCUSDT' else 0)
+            if rec is not None:
+                rec['gate_paper'] = 'ok' if g_ok else g_why
+            try:
+                r = self._paper(S, side, d) if self._paper else self._paper_default(S, side, d)
+            except Exception as e:
+                self._stat['last_err'] = f'paper {S}: {e}'[:200]
+                r = 'error'
+            self._stat['paper_' + r] = self._stat.get('paper_' + r, 0) + 1
+            if rec is not None:
+                rec['paper'] = r
+            return r
+        if (d.get('score') or 0) < s.get('paper_min_score', 50):
             return 'skip'
         # 08.12: тест — ті самі ворота, але СВІЙ поріг R:R (`paper_min_rr`, деф. 1.0 < 1.5
         # реальних): тест збирає статистику і з тих сетапів, які реальна угода відсікає.
@@ -1364,6 +1499,120 @@ class QmEngine:
         except Exception as e:
             self._stat['last_err'] = f'угода {S}: {e}'[:200]
             return 'error'
+
+    # ── 📦 ВХІД ЗА VOB 5m (09.12) ───────────────────────────────────────
+    def _vob_params(self) -> Dict:
+        """Параметри детектора = блок «📦 Volumized OB Trend» сканера (одне джерело)."""
+        p = dict(VOB_PARAMS)
+        try:
+            from detection.smc_scanner import get_smc_scanner
+            st = (get_smc_scanner().get_settings() or {})
+            p['swing_length'] = max(3, min(50, int(st.get('volumized_swing_length') or p['swing_length'])))
+            if st.get('volumized_ob_end_method') in ('Wick', 'Close'):
+                p['ob_end_method'] = st['volumized_ob_end_method']
+            p['max_atr_mult'] = float(st.get('volumized_max_atr_mult') or p['max_atr_mult'])
+            if st.get('volumized_zone_count') in ('Low', 'Medium', 'High', 'One'):
+                p['zone_count'] = st['volumized_zone_count']
+            if 'volumized_combine_obs' in st:
+                p['combine_obs'] = bool(st['volumized_combine_obs'])
+        except Exception:
+            pass
+        return p
+
+    def _vob_obs(self, S: str, p: Dict):
+        bars = norm_bars(self._fetch(S, VOB_TF, VOB_FETCH))     # з ЖИВОЮ — як бокс на графіку
+        if len(bars) < int(p['swing_length']) + 5:
+            return None, None
+        try:
+            from detection.volumized_ob import detect_volumized_obs
+        except Exception:
+            return None, bars[-1]['c']
+        rows = [{'t': b['t'] * 1000, 'o': b['o'], 'h': b['h'], 'l': b['l'], 'p': b['c'],
+                 'c': b['c'], 'v': b.get('v') or 0} for b in bars]
+        obs = detect_volumized_obs(rows, swing_length=int(p['swing_length']),
+                                   ob_end_method=str(p['ob_end_method']),
+                                   max_atr_mult=float(p['max_atr_mult']),
+                                   zone_count=str(p['zone_count']), combine_obs=bool(p['combine_obs']))
+        return obs, bars[-1]['c']
+
+    def entry_candidates(self) -> List[Tuple[str, str, str, Dict]]:
+        """Сформовані патерни (MSS є, не зламані), по яких входу ще не було."""
+        out = []
+        with self._lock:
+            for S, t in self._track.items():
+                for side in ('LONG', 'SHORT'):
+                    d = t.get(side)
+                    if (d and d.get('stage') in ENTRY_STAGES and 'mss' in (d.get('times') or {})
+                            and f"{S}|{d.get('key')}" not in self._entered):
+                        out.append((S, t.get('src') or 'wl', side, dict(d)))
+        return out
+
+    def entry_scan(self, now: Optional[float] = None) -> int:
+        """На кожному закритті 5m: сформований патерн + новий VOB 5m у його бік →
+        угода (реальна за налаштуваннями, 🧪 тест — завжди). → к-сть входів."""
+        s = self._settings
+        if not s.get('enabled') or s.get('entry_mode') != 'vob5':
+            return 0
+        now = time.time() if now is None else now
+        cands = self.entry_candidates()
+        if not cands:
+            return 0
+        p = self._vob_params()
+        syms = sorted({c[0] for c in cands})
+        got: Dict = {}
+
+        def run(S):
+            try:
+                got[S] = self._vob_obs(S, p)
+            except Exception as e:
+                self._stat['last_err'] = f'VOB 5m {S}: {e}'[:200]
+
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            list(ex.map(run, syms))
+        n = 0
+        for S, src, side, d in cands:
+            obs, px = got.get(S) or (None, None)
+            gk = f"{S}|{d.get('key')}"
+            chk = vob_entry_check(side, obs, (d.get('times') or {}).get('mss'), p['swing_length'])
+            with self._lock:
+                self._v5[gk] = {'state': chk['state'], 'why': chk['why'], 'vob': chk['vob'], 't': now}
+            if chk['state'] != 'ok' or px is None:
+                continue
+            if self._vob_enter(S, src, side, d, chk, px, now):
+                n += 1
+        if n:
+            self._persist()
+        return n
+
+    def _vob_enter(self, S, src, side, d, chk, px, now) -> bool:
+        lv = entry_levels(d, px)
+        gk = f"{S}|{d.get('key')}"
+        if not lv:
+            return False
+        with self._lock:
+            if gk in self._entered:
+                return False
+            self._entered[gk] = {'t': now, 'side': side, 'price': lv['entry'], 'lv': lv,
+                                 'vob': chk.get('vob')}
+            self._dirty = True
+        de = dict(d, stage='signal', entry=lv['entry'], sl=lv['sl'], risk=lv['risk'],
+                  risk_pct=lv['risk_pct'], tgt=lv.get('tgt'), rr1=lv.get('rr1'), rr2=lv.get('rr2'),
+                  tp2=lv.get('tp2'), sig_t=now, entry_by='vob5', vob=chk.get('vob'),
+                  pattern_stage=d.get('stage'))
+        de.setdefault('times', {})
+        de['times'] = dict(de['times'], signal=now)
+        rec = shadow_new(de, S, src, now)
+        if rec:
+            rec.update(entry_by='vob5', pattern_stage=d.get('stage'), rr2=lv.get('rr2'),
+                       vob=chk.get('vob'))
+            with self._lock:
+                self._shadow.append(rec)
+                self._shadow = self._shadow[-SHADOW_MAX:]
+        self._fired[f"{S}|{d['key']}|{now}"] = now
+        self._stat['signals'] += 1
+        self._stat['vob_entries'] = self._stat.get('vob_entries', 0) + 1
+        self._signal(S, src, de, rec)
+        return True
 
     # ── 🧭 СУПРОВІД УГОД QM (08.12) ─────────────────────────────────────
     @staticmethod
@@ -1567,6 +1816,14 @@ class QmEngine:
                 self.tick()
             except Exception as e:
                 print(f'[QM] tick error: {e}')
+            try:
+                now = time.time()
+                v5 = int(now // VOB_TF_SEC) * VOB_TF_SEC
+                if self._v5_done < v5 and now >= v5 + SETTLE_SEC:
+                    self._v5_done = v5
+                    self.entry_scan(now)
+            except Exception as e:
+                print(f'[QM] entry error: {e}')
             try:
                 now = time.time()
                 lt = int(now // TF_SEC[self._settings['ltf']]) * TF_SEC[self._settings['ltf']]

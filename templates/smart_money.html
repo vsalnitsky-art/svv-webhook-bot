@@ -5173,6 +5173,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <div id="qm-body" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:10px 12px;margin-bottom:12px">
         <div class="qm-ctl">
             <span title="Таймфрейм структури патерну">TF <select id="qm-tf" onchange="qmSave()"><option value="1h">1H</option><option value="4h">4H</option></select></span>
+            <span title="Як відкривається угода. 📦 VOB 5m (09.12): патерн сформований (Sweep + MSS) → чекаємо новий VOB 5m у бік угоди → відкриваємо одразу; R:R рахується вже на вході і лише пишеться в статистику, не вирішує. 🎯 ретест + закриття — стара тактика з воротами R:R.">вхід <select id="qm-entry" onchange="qmSave()"><option value="vob5">📦 VOB 5m</option><option value="signal">🎯 ретест + закриття</option></select></span>
             <span title="Таймфрейм ретесту і підтвердження входу">ретест <select id="qm-ltf" onchange="qmSave()"><option value="15m">15m</option><option value="1h">1H</option></select></span>
             <span title="Звідки беремо монети">Монети:
                 <label><input type="checkbox" id="qm-src-wl" onchange="qmSave()"> ⭐ WATCHLIST</label>
@@ -7087,14 +7088,22 @@ function _qmRow(r) {
 const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['⏳', 'запізно', '#fbbf24'],
                  tp1: ['🎯', 'TP1 пройдено — відпрацьовано', '#94a3b8'], tgt: ['🏁', 'TP2 пройдено — відпрацьовано', '#94a3b8'], stop: ['✕', 'за SL — зламано', '#f87171'],
                  nodata: ['·', 'немає ціни', '#64748b']};
+const _QM_V5 = {wait: ['⏳ чекаємо VOB 5m', '#94a3b8'], against: ['↩ VOB 5m проти — відкат', '#fbbf24'],
+               ok: ['📦 VOB 5m у бік', '#4ade80']};
+function _qmV5HTML(r) {
+    if (r.entered) return '<div style="color:#4ade80;font-size:10px">📦 вхід за VOB 5m</div>';
+    if (!r.v5 || !(_qmData && _qmData.settings && _qmData.settings.entry_mode === 'vob5')) return '';
+    const m = _QM_V5[r.v5.state] || _QM_V5.wait;
+    return '<div style="color:' + m[1] + ';font-size:10px" title="' + (r.v5.why || '') + '">' + m[0] + '</div>';
+}
 function _qmActCell(r) {
     const p = r.plan, a = r.act || {};
-    if (!p) return '—';
+    if (!p) return '—' + _qmV5HTML(r);
     const m = _QM_ACT[a.state] || _QM_ACT.nodata;
     const tip = m[1] + ' · ризик ' + p.risk_pct + '%' +
         (a.r_now != null ? '\nЦіна від входу: ' + (a.r_now >= 0 ? '+' : '') + a.r_now + 'R' : '') +
         (a.rr_now != null ? '\nЯкщо входити ЗАРАЗ: до TP2 лишилось ' + a.rr_now + 'R на 1R ризику' : '') + (a.why ? '\n' + a.why : '');
-    return '<span title="' + tip + '" style="white-space:nowrap">' + _qmFp(r.price) + ' <span style="color:' + m[2] + '">' + m[0] + '</span></span>';
+    return '<span title="' + tip + '" style="white-space:nowrap">' + _qmFp(r.price) + ' <span style="color:' + m[2] + '">' + m[0] + '</span></span>' + _qmV5HTML(r);
 }
 function qmHist(k) { _qmOpen[k] = !_qmOpen[k]; qmRender(); }
 function qmSetDir(d) { _qmDir = d; qmRender(); }
@@ -7113,7 +7122,11 @@ function _qmTabOk(r, t) {
     const live = ['mss', 'retest', 'signal'].indexOf(r.stage) >= 0;
     if (t === 'form') return !live;
     if (!live) return false;
-    if (t === 'ok') return (r.act || {}).state === 'ok' && (!r.gate || r.gate === 'ok');   // 08.12: ворота угоди
+    if (t === 'ok') {
+        // 09.12 режим VOB 5m: «можна входити» = бот уже ввійшов за VOB
+        if (r.entry_ok === false) return false;
+        return (r.act || {}).state === 'ok' && (!r.gate || r.gate === 'ok');   // 08.12: ворота угоди
+    }
     if (t === 'LONG' || t === 'SHORT') return r.side === t;
     return true;
 }
@@ -7177,7 +7190,7 @@ async function qmLoad() {
         const set = (id, v) => { const e = document.getElementById(id); if (!e || document.activeElement === e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
         set('qm-enabled', s.enabled); set('qm-tf', s.tf); set('qm-ltf', s.ltf); set('qm-src-wl', s.src_wl);
         set('qm-src-sprw', s.src_sprw); set('qm-src-scan', s.src_scan); set('qm-min', s.min_score);
-        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score); set('qm-paper-rr', s.paper_min_rr);
+        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score); set('qm-paper-rr', s.paper_min_rr); set('qm-entry', s.entry_mode || 'vob5');
         set('qm-min-rr', s.min_rr); set('qm-btc', s.btc_gate); set('qm-htf', s.htf_gate);
         set('qm-minvol', Math.round((s.min_vol_usd || 0) / 1e6)); set('qm-manage', s.manage); set('qm-hold', s.max_hold_bars);
         qmRender();
@@ -7190,7 +7203,7 @@ async function qmSave() {
         min_score: parseInt(v('qm-min').value || '65', 10), tg: v('qm-tg').checked, trade: v('qm-trade').checked,
         learn_gate: v('qm-learn').checked, paper: v('qm-paper').checked,
         paper_min_score: parseInt(v('qm-paper-min').value || '50', 10),
-        paper_min_rr: parseFloat(v('qm-paper-rr').value || '1'),
+        paper_min_rr: parseFloat(v('qm-paper-rr').value || '1'), entry_mode: v('qm-entry').value,
         min_rr: parseFloat(v('qm-min-rr').value || '1.5'), btc_gate: v('qm-btc').checked, htf_gate: v('qm-htf').checked,
         min_vol_usd: parseFloat(v('qm-minvol').value || '0') * 1e6, manage: v('qm-manage').checked,
         max_hold_bars: parseInt(v('qm-hold').value || '0', 10)};

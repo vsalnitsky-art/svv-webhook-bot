@@ -91,7 +91,7 @@ def test_time_stop_and_last_swing():
 def test_liquidity_filter_drops_coin():
     b = [dict(x, v=1000) for x in _bars(QM_SHORT)]
     now = b[-1]['t'] / 1000 + 3600 + 5
-    eng = qm.QmEngine(db=None, md=tq._MD(b), get_universe=lambda: {'X': 'wl'}, notify=lambda *a: None,
+    eng = tq.SigEngine(db=None, md=tq._MD(b), get_universe=lambda: {'X': 'wl'}, notify=lambda *a: None,
                       trade=lambda *a: 'sent', log=lambda *a: None)
     eng.process('X', 'wl', now, need_ltf=False)
     assert 'X' not in eng._track and eng._illiq.get('X') is not None
@@ -105,7 +105,7 @@ def test_dead_pattern_logged_once_and_not_tracked():
                 (113, 96, 7), (96, 70, 10)])
     b = _bars(cs)
     now = b[-1]['t'] / 1000 + 3600 + 5
-    eng = qm.QmEngine(db=None, md=tq._MD(b), get_universe=lambda: {'X': 'wl'}, notify=lambda *a: None,
+    eng = tq.SigEngine(db=None, md=tq._MD(b), get_universe=lambda: {'X': 'wl'}, notify=lambda *a: None,
                       trade=lambda *a: 'sent', log=lambda *a: None)
     eng.update_settings({'min_vol_usd': 0})
     for _ in range(3):
@@ -122,7 +122,7 @@ def test_gate_blocks_trade_and_shadow_records_it():
     b = tq._first_signal_bars()
     now = b[-1]['t'] / 1000 + 3600 + 5
     trades = []
-    eng = qm.QmEngine(db=None, md=tq._MD(b), get_universe=lambda: {'BTCUSDT': 'wl'}, notify=lambda *a: None,
+    eng = tq.SigEngine(db=None, md=tq._MD(b), get_universe=lambda: {'BTCUSDT': 'wl'}, notify=lambda *a: None,
                       trade=lambda S, side, d: trades.append(S) or 'sent', log=lambda *a: None)
     eng.update_settings({'trade': True, 'min_score': 0, 'min_rr': 9.0, 'min_vol_usd': 0, 'paper': False})
     eng.process('BTCUSDT', 'wl', now, need_ltf=False)

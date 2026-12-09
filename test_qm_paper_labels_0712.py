@@ -14,7 +14,7 @@ def _eng(trade=None, paper_log=None):
     b = base._first_signal_bars()
     now = b[-1]['t'] / 1000 + 3600 + 5
     papers = [] if paper_log is None else paper_log
-    eng = qm.QmEngine(db=None, md=base._MD(b), get_universe=lambda: {'BTCUSDT': 'sprw'},
+    eng = base.SigEngine(db=None, md=base._MD(b), get_universe=lambda: {'BTCUSDT': 'sprw'},
                       notify=lambda t: None, trade=trade,
                       paper=lambda S, side, d: papers.append((S, side, d.get('sl'), d.get('tgt'))) or 'opened',
                       log=lambda *a: None)

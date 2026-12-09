@@ -3433,7 +3433,7 @@ QM_SHOW = 30
 _qm_cache = {'at': 0.0, 'data': None}
 _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
-            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate')
+            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok')
 QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
 QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
 QM_SL_MIN_ATR = 1.0             # = quasimodo.SL_MIN_ATR (підлога стопу)
@@ -3517,7 +3517,21 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
         if st not in QM_NEAR_STAGES:
             continue
         hist = [h for h in (r.get('history') or []) if isinstance(h, dict)]
-        if st == 'signal':
+        en = r.get('entered')
+        if r.get('entry_ok') is not None:
+            # 09.12 режим VOB 5m: «сигнал» = бот реально ввійшов за VOB; детекторний
+            # «сигнал» без VOB — ще очікування (показ як ретест)
+            if r.get('entry_ok'):
+                et = (en or {}).get('t') if isinstance(en, dict) else en
+                if not et or now - float(et) > fresh:
+                    continue
+                r = dict(r, stage='signal')
+                hist = [h for h in hist if h.get('stage') != 'signal'] + [{'stage': 'signal', 't': et}]
+            elif st == 'signal':
+                r = dict(r, stage='retest')
+                hist = [h for h in hist if h.get('stage') != 'signal']
+            st = r['stage']
+        elif st == 'signal':
             ts = [h.get('t') for h in hist if h.get('stage') == 'signal' and h.get('t')]
             if not ts or now - float(ts[-1]) > fresh:
                 continue
@@ -3608,9 +3622,12 @@ def qm_tg_new(rows, st, now, keep=QM_TG_KEEP):
     for r in rows or []:
         # 09.12: «🎯 ціна біля зони QML» (MSS / ретест) у TG більше НЕ шлемо —
         # таких було багато, а продовження не підтверджувались. Лише сигнал входу.
-        if qm_tg_phase(r.get('stage')) != 'signal':
-            continue
-        k = f"{r.get('symbol')}|{r.get('key') or r.get('side')}|{qm_tg_phase(r.get('stage'))}"
+        ok = r.get('entry_ok')
+        if ok is None:
+            ok = qm_tg_phase(r.get('stage')) == 'signal'
+        if not ok:
+            continue       # 09.12: у режимі VOB 5m — лише коли бот реально ввійшов
+        k = f"{r.get('symbol')}|{r.get('key') or r.get('side')}|signal"
         if k in sent:
             continue
         sent[k] = now
