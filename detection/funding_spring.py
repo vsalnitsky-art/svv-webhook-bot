@@ -162,12 +162,18 @@ class FundingSpring:
                 self._persist()
             elif not (self._thread and self._thread.is_alive()):
                 self.start()
+        saved = True
         if self._db:
+            # 09.12: результат запису ЧИТАЄМО — set_setting віддає False на збій БД,
+            # і тоді після рестарту тумблер повернувся б у попередній стан.
             try:
-                self._db.set_setting(DB_SETTINGS, dict(self._settings))
-            except Exception:
-                pass
-        return dict(self._settings)
+                saved = self._db.set_setting(DB_SETTINGS, dict(self._settings)) is not False
+            except Exception as e:
+                print(f"[FundSpring] settings persist error: {e}")
+                saved = False
+        out = dict(self._settings)
+        out['saved'] = saved
+        return out
 
     # ── робочий такт ─────────────────────────────────────────────────────
     def _symbols(self) -> List[str]:

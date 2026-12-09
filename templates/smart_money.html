@@ -3101,6 +3101,31 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <div class="smcf-side smcf-r" id="smcf-wl"></div>
         </div>
     </div>
+    <!-- ===== ⬇ ВИВАНТАЖЕННЯ ДАНИХ (09.12): УСІ експорти для подальшої обробки
+         в ОДНОМУ місці, з поясненням кожного пункту. Список — масив _EXPORTS
+         (ЄДИНЕ джерело); кнопки в самих блоках лишились. -->
+    <div class="tm-panel" id="exports-panel" style="margin-top:14px;padding:12px 16px;border:1px solid rgba(148,163,184,0.30);border-radius:8px;background:rgba(148,163,184,0.04)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+            <div style="font-size:0.74rem;font-weight:700;color:#cbd5e1;cursor:pointer;user-select:none" onclick="togglePanel('exports')" title="Клік — згорнути/розгорнути"><span id="exports-caret" style="display:inline-block;width:11px;color:#8b93a7">▶</span> ⬇ Вивантаження даних <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— усі журнали й архіви бота для подальшої обробки (CSV / JSON)</span></div>
+        </div>
+        <div id="exports-body" style="display:none;margin-top:8px">
+            <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:0.7rem;color:#8b93a7;margin-bottom:8px">
+                <label>Період: <select id="exp-days" onchange="expRender()" style="font-size:0.7rem">
+                    <option value="1">1 доба</option><option value="7">7 діб</option>
+                    <option value="30" selected>30 діб</option><option value="90">90 діб</option>
+                    <option value="0">усе</option></select></label>
+                <label>Книга угод: <select id="exp-book" onchange="expRender()" style="font-size:0.7rem">
+                    <option value="all" selected>усі</option><option value="real">🏦 реальні</option>
+                    <option value="paper">🧪 paper</option></select></label>
+                <span>Період і книга діють лише там, де це написано в пункті. CSV відкривається в Excel / Google Таблицях; JSON — повні дані для програмної обробки.</span>
+            </div>
+            <table class="tm-table" id="exp-table" style="width:100%;table-layout:fixed">
+                <colgroup><col style="width:24%"><col style="width:16%"><col></colgroup>
+                <thead><tr><th>Дані</th><th>Завантажити</th><th>Що всередині і для чого</th></tr></thead>
+                <tbody id="exp-tbody"></tbody>
+            </table>
+        </div>
+    </div>
     <!-- ===== 🌀 «ПРУЖИНА» — потенціал монет WATCHLIST (вимога 29.10) =====
          Заряд (стиснення волатильності/коробки/обʼєму), напрямок і вистріл по
          ЗАКРИТИХ 1h-барах, які сканер уже тримає (detection/spring_coil.py).
@@ -4943,7 +4968,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <div style="display:flex;align-items:center;gap:10px;font-size:0.7rem;color:#8b93a7">
                 <span id="fspr-sum" style="font-family:monospace"></span>
                 <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="Увімк/вимк розрахунок «Пружини» для монет 💰 Funding Rate Scanner. ВИМКНЕНО — бот не тягне 1h-бари монет поза WATCHLIST, таблиця порожня. Нічого не відкриває і не шле в Telegram — лише показ.">
-                    <input type="checkbox" id="fspr-enabled" checked onchange="fsprSaveEnabled()">
+                    <input type="checkbox" id="fspr-enabled" onchange="fsprSaveEnabled()">
                     <span class="slider"></span>
                 </label>
             </div>
@@ -7879,6 +7904,52 @@ function vanomExport(kind) {
     window.open(u, '_blank');
 }
 
+// ⬇ ВИВАНТАЖЕННЯ ДАНИХ (09.12) — ЄДИНИЙ перелік усіх експортів бота.
+// p: які параметри діють ('days' — період, 'book' — книга угод).
+const _EXPORTS = [
+ {g: '💼 Угоди', t: '📚 Архів закритих угод', p: ['book'], f: {json: b => '/api/trade-archive/export?limit=100000' + (b.book === 'all' ? '' : '&is_paper=' + (b.book === 'paper'))},
+  d: 'Кожна закрита угода (real і paper) з постійної таблиці БД: вхід/вихід, PnL, причина закриття, джерело сигналу, знімок показників на вході. Для бектесту і підрахунку результатів за весь час.'},
+ {g: '💼 Угоди', t: '🔬 Дослідження угод', p: ['days', 'book'], f: {csv: b => '/api/tm/research-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/research-export?days=' + b.days + '&book=' + b.book},
+  d: 'Шлях кожної закритої угоди: зрізи раз на 5 хв (PnL, прогрес до цілі, готовність вистрілу), події (кульмінація, вистріл, трейли), пік/дно, аномалії під час угоди і «якби вийти на першій події». CSV — підсумок рядком на угоду, JSON — повністю. Головне джерело для налаштування виходів.'},
+ {g: '🧾 Лог', t: '🧾 Лог роботи бота', p: [], f: {csv: () => '/api/activity-log/export?format=csv', json: () => '/api/activity-log/export?format=json'},
+  d: 'Усі події бота (сигнали, відмови фільтрів з розкладом, відкриття/закриття), згруповані в сесії і зшиті з угодою, яку сесія дала. CSV — плоска таблиця подій з PnL угоди; JSON — сесії з повною хронологією угоди. Щоб зрозуміти, ЧОМУ бот відкрив/не відкрив.'},
+ {g: '⚠ Аномалії і ШІ', t: '⚠ Аномалії обсягу', p: ['days'], f: {csv: b => '/api/vol-anomaly/export?fmt=csv&days=' + b.days, json: b => '/api/vol-anomaly/export?fmt=json&days=' + b.days},
+  d: 'Кожна аномалія обсягу (15m/1h) з контекстом і НАСЛІДКОМ через 1/4/8 свічок: розворот чи продовження. Для перевірки, які види аномалій справджуються.'},
+ {g: '⚠ Аномалії і ШІ', t: '🤖 Епізоди ШІ', p: ['days'], f: {csv: b => '/api/ai/episodes-export?fmt=csv&days=' + b.days, json: b => '/api/ai/episodes-export?days=' + b.days},
+  d: 'Закриті епізоди заряджених монет: від заряду до розряду, сигнали ШІ, відмови і результат (макс. вгору/вниз, найкраще/найгірше після сигналу). Датасет для калібровки входу ШІ.'},
+ {g: '🎓 Тінь ШІ', t: '📊 Тінь розряду', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=dis', json: () => '/api/ai/shadow-export?fmt=json&kind=dis'},
+  d: 'Кожна точка підтвердження розряду на КОЖНОМУ способі (1H, 15m, 5m CHoCH+BOS, VOB 15m, VOB 5m): рух за 24 год, макс. у бік/проти, хибний старт. Щоб обрати найкращий спосіб підтвердження.'},
+ {g: '🎓 Тінь ШІ', t: '🎓 Тінь входів ШІ', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=entries', json: () => '/api/ai/shadow-export?fmt=json&kind=entries'},
+  d: 'Кожна готова точка входу ШІ (і ті, що не стали угодою): сценарій, бік, впевненість, банери, VOB 5m і результат за 8 год (✅ +1.5R / ❌ −1R / без руху). Видно, які ворота рятують, а які ріжуть хороші входи.'},
+ {g: '🎓 Тінь ШІ', t: '🎓 Тінь виходів ШІ', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=exits', json: () => '/api/ai/shadow-export?fmt=json&kind=exits'},
+  d: 'Кожен вихід ШІ: вердикт, PnL і що ціна зробила 4 год після (зарано / вчасно / запізно + чому). Для налаштування правил виходу.'},
+ {g: '🎓 Тінь ШІ', t: '🛑 Тінь стопів', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=sls', json: () => '/api/ai/shadow-export?fmt=json&kind=sls'},
+  d: 'Для кожної угоди ШІ: які стопи (поставлений, зона VOB 15m, OB, 1%, 2%) зачепили б і з яким результатом; угоди, закриті стопом, — що було 4 год після. Щоб вибрати джерело і ширину SL.'},
+ {g: '🎓 Тінь ШІ', t: '📈 Тінь трейлу прибутку', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=trail', json: () => '/api/ai/shadow-export?fmt=json&kind=trail'},
+  d: '16 варіантів трейлу (активація × відстань у R) по кожній угоді ШІ: виграш проти фактичного виходу і час до активації. Щоб зрозуміти, коли вмикати трейл.'},
+ {g: '🎓 Тінь ШІ', t: '📦 Протилежний VOB 5m', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=ovob', json: () => '/api/ai/shadow-export?fmt=json&kind=ovob'},
+  d: 'Кожна поява VOB 5m проти відкритої угоди ШІ: чи мав блок рацію за 4 год і що дав би вихід у цей момент. Щоб вирішити, чи робити це правило сильнішим.'},
+ {g: '🌀 Пружина / 🔱 QM', t: '🧭 Точність напрямку Пружини', p: [], f: {csv: () => '/api/spring/dirstat-export?fmt=csv', json: () => '/api/spring/dirstat-export?fmt=json'},
+  d: 'Епізоди заряду (напрямок Пружини → куди реально пішла ціна) і вистріли (рух 4/24 год після). Чи справджується LONG/SHORT, який показує Пружина.'},
+ {g: '🌀 Пружина / 🔱 QM', t: '🔱 Сигнали Quasimodo', p: [], f: {csv: () => '/api/quasimodo/export?fmt=csv', json: () => '/api/quasimodo/export?fmt=json'},
+  d: 'Тіньовий журнал кожного сигналу QM: монета, джерело, Score і розклад, рівні, ворота, результат (+2R / −1R / без руху, TP1). Для оцінки самої стратегії QM.'},
+];
+function expRender() {
+    const tb = document.getElementById('exp-tbody');
+    if (!tb) return;
+    const b = {days: (document.getElementById('exp-days') || {}).value || '30',
+               book: (document.getElementById('exp-book') || {}).value || 'all'};
+    const pn = {days: '⏱ період', book: '📒 книга'};
+    let g0 = '';
+    tb.innerHTML = _EXPORTS.map(x => {
+        const head = x.g !== g0 ? `<tr><td colspan="3" style="font-weight:700;color:#e2e8f0;background:rgba(148,163,184,0.07)">${x.g}</td></tr>` : '';
+        g0 = x.g;
+        const links = Object.keys(x.f).map(k => `<a href="${x.f[k](b)}" target="_blank" rel="noopener" style="display:inline-block;margin-right:6px;padding:2px 9px;border:1px solid #2b2f36;border-radius:4px;color:#93c5fd;text-decoration:none;font-family:monospace">⬇ ${k.toUpperCase()}</a>`).join('');
+        const par = x.p.length ? `<div style="color:#6b7280;font-size:0.66rem;margin-top:2px">діє: ${x.p.map(k => pn[k]).join(' · ')}</div>` : '';
+        return head + `<tr><td style="white-space:normal"><b>${x.t}</b>${par}</td><td>${links}</td><td style="white-space:normal;color:#cbd5e1">${x.d}</td></tr>`;
+    }).join('');
+}
+try { if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', expRender); } catch (e) {}
 function togglePanel(pid) {
     const body = document.getElementById(pid + '-body');
     const car = document.getElementById(pid + '-caret');
@@ -7890,6 +7961,7 @@ function togglePanel(pid) {
     // ⚡ C2: важкі секції (Черга-4, 💰 Funding) сервер рахує ЛИШЕ на запит. Поки
     // гармошка була згорнута, ми їх не просили — тож на РОЗГОРТАННІ тягнемо
     // стан одразу, а не чекаємо до 30с наступного полла.
+    if (open && pid === 'exports') { try { expRender(); } catch (e) {} }
     if (open && pid === 'fund') { try { fsprLoad(true); } catch (e) {} }
     if (open && pid === 'xspr') { try { xsprLoad(true); } catch (e) {} }
     if (open && pid === 'vanom') { try { vanomLoad(); } catch (e) {} }
@@ -7920,11 +7992,11 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'fund', 'tm', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'fund', 'tm', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.
-const _PANEL_CLOSED_BY_DEFAULT = new Set(['qm', 'vanom', 'tmgen', 'mmlist', 'mmnlist', 'mmclist', 'mmflist', 'mmplist', 'mmdlist', 'mmrlist', 'mmslist']);
+const _PANEL_CLOSED_BY_DEFAULT = new Set(['exports', 'qm', 'vanom', 'tmgen', 'mmlist', 'mmnlist', 'mmclist', 'mmflist', 'mmplist', 'mmdlist', 'mmrlist', 'mmslist']);
 (() => {
     _PANEL_IDS.forEach(pid => {
         try {
@@ -19521,10 +19593,32 @@ async function fsprSaveEnabled() {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const d = await r.json();
         if (!d.ok) throw new Error(d.reason || 'відмова сервера');
+        if (d.saved === false) throw new Error('не записано в БД — після рестарту повернеться попередній стан');
     } catch (e) { alert('Не збережено: ' + (e && e.message || e)); }
+    fsprLoadEnabled();
     fsprLoad(true);
 }
-setInterval(() => { try { fsprLoad(false); } catch (e) {} }, 15000);
+// 09.12: стан тумблера читаємо з сервера ЗАВЖДИ (і при згорнутій гармошці) —
+// раніше він стояв `checked` у розмітці і, поки секція згорнута, показував
+// «увімкнено», хоча бот його вимкнув.
+async function fsprLoadEnabled() {
+    try {
+        const r = await fetch('/api/funding-spring/state?light=1');
+        if (!r.ok) return;
+        const d = await r.json();
+        if (!d || !d.ok) return;
+        _fsprMeta.enabled = d.enabled;
+        const en = document.getElementById('fspr-enabled');
+        if (en && document.activeElement !== en) en.checked = d.enabled !== false;
+        const offEl = document.getElementById('fspr-off'), liveEl = document.getElementById('fspr-live');
+        if (offEl) offEl.style.display = d.enabled === false ? '' : 'none';
+        if (liveEl) liveEl.style.display = d.enabled === false ? 'none' : '';
+        const sumEl = document.getElementById('fspr-sum');
+        if (sumEl && d.enabled === false) sumEl.textContent = '🔌 вимкнено';
+    } catch (e) {}
+}
+try { if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', fsprLoadEnabled); } catch (e) {}
+setInterval(() => { try { if (_qCollapsed('fund')) fsprLoadEnabled(); fsprLoad(false); } catch (e) {} }, 15000);
 // ═══ 🔭 «ПРУЖИНА — СКАН БІРЖІ» (08.11) ═════════════════════════════════════
 // Ручний скан усіх USDT-перпетуалів Bybit/Binance з обігом ≥ порогу; у таблиці
 // — ЛИШЕ заряджені на момент скану. Рядки — спільний `_sprRowHTML` (той самий

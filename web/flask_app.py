@@ -3180,6 +3180,9 @@ def register_api_routes(app):
             eng = get_funding_spring()
             if not eng:
                 return jsonify({'ok': False, 'reason': 'not initialized', 'rows': []})
+            if request.args.get('light'):
+                # 09.12: лише стан тумблера (сторінка читає його й при згорнутій гармошці).
+                return jsonify({'ok': True, 'enabled': eng.is_enabled()})
             st = eng.state()
             sides, queues = {}, {}
             try:
@@ -3208,8 +3211,8 @@ def register_api_routes(app):
             if not eng:
                 return jsonify({'ok': False, 'reason': 'not initialized'})
             data = request.get_json(silent=True) or {}
-            return jsonify({'ok': True, 'settings': eng.update_settings(
-                {k: data[k] for k in ('enabled',) if k in data})})
+            st = eng.update_settings({k: data[k] for k in ('enabled',) if k in data})
+            return jsonify({'ok': True, 'settings': st, 'saved': bool(st.get('saved', True))})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
