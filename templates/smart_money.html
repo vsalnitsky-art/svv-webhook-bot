@@ -14536,7 +14536,8 @@ function renderTmStats(st, label, note, book) {
              `<span class="${cls(st.worst_usd)}">${usd(st.worst_usd)}</span> · сер. рух ${(st.avg_pnl_pct || 0) >= 0 ? '+' : ''}${(st.avg_pnl_pct || 0).toFixed(2)}%`,
              '', 'Найбільший результат однієї угоди в $ і найбільший збиток. «Сер. рух» — середній рух ціни на угоду (без плеча й комісій).') +
         card(paper ? 'Комісії (оцінка)' : 'Комісії біржі', _tmAmt(`$${(st.total_fees_usd || 0).toFixed(2)}`),
-             paper ? 'вхід + вихід, тариф paper' : 'вхід + вихід, Bybit', '',
+             paper ? ('вхід + вихід' + (st.total_funding_usd ? ` · фандинг ${_tmAmt('$' + Number(st.total_funding_usd).toFixed(2))}` : ''))
+                   : 'вхід + вихід, Bybit', '',
              paper ? 'Оцінка комісій paper-угод (вхід + вихід, «Комісія / сторону, %»). Уже врахована в чистому P&L.'
                    : 'Сума комісій біржі (вхід + вихід) по угодах, звірених із Bybit. Уже враховані в чистому P&L.');
     renderEntryScoreBreakdown(st.entry_score_breakdown, book);
@@ -21366,11 +21367,28 @@ function paperClosedPnlHTML(c) {
     const usd = (typeof _tmAmt === 'function') ? _tmAmt(usdTxt) : usdTxt;
     const tip = (typeof _tmAmtShown !== 'undefined' && !_tmAmtShown)
         ? `рух ціни ${mvTxt}` + (roi !== null ? ` · нетто ROI ${roiTxt}` : '')
-        : `рух ціни ${mvTxt} · брутто $${Number(pr.gross_usd || 0).toFixed(2)} · комісії $${Number(pr.fees_usd || 0).toFixed(2)} · нетто ${usdTxt}`
+        : `рух ціни ${mvTxt} · брутто $${Number(pr.gross_usd || 0).toFixed(2)} · комісії $${Number(pr.fees_usd || 0).toFixed(2)}`
+        + (pr.funding_usd ? ` · фандинг $${Number(pr.funding_usd).toFixed(4)}` : '') + ` · нетто ${usdTxt}`
         + (roi !== null ? ` · ROI ${roiTxt}` : '')
-        + (pr.fee_fixed_from ? ` · комісію перераховано з ${pr.fee_fixed_from}% на тариф Bybit` : '');
+        + (pr.fee_fixed_from ? ` · комісію перераховано з ${pr.fee_fixed_from}% на тариф Bybit` : '')
+        + _paperPartsTip(c);
+    const pc = (c.paper_parts || []).length;
     return `<td class="${cls} tm-pnl-cell" title="${tip}">${roiTxt || usd} · ${usd}`
-        + ` <span style="color:#8b93a1;font-size:10px">рух ${mvTxt}</span></td>`;
+        + ` <span style="color:#8b93a1;font-size:10px">рух ${mvTxt}${pc ? ' · ✂️' + pc : ''}</span></td>`;
+}
+// 10.12: розклад часткових виходів (TP-1…) закритої paper-угоди — як записи closedPnl біржі.
+function _paperPartsTip(c) {
+    const parts = c.paper_parts || [];
+    if (!parts.length) return '';
+    const shown = (typeof _tmAmtShown === 'undefined') || _tmAmtShown;
+    let t = '\n✂️ часткові виходи:';
+    parts.forEach(p => {
+        t += `\n· ${Number(p.pct || 0)}% @ ${fmtPriceJS(Number(p.px))}` + (shown
+            ? ` · ${Number(p.net_usd) >= 0 ? '+' : '−'}$${Math.abs(Number(p.net_usd || 0)).toFixed(2)} (комісія $${Number(p.fee_usd || 0).toFixed(2)})` : '');
+    });
+    if (c.exit_pnl_pct != null) t += `\n· залишок @ ${fmtPriceJS(Number(c.exit_price))} · рух ${Number(c.exit_pnl_pct) >= 0 ? '+' : ''}${Number(c.exit_pnl_pct).toFixed(2)}%`;
+    if (c.exit_avg_price) t += `\nсередня ціна виходу ${fmtPriceJS(Number(c.exit_avg_price))}`;
+    return t;
 }
 
 // ┌────────────────────────────────────────────────────────────────┐

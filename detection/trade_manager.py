@@ -187,7 +187,10 @@ def closed_stats(trades) -> Dict:
     loss_usd = [v for v in pnls if v < 0]
     gp, gl = sum(win_usd), sum(loss_usd)
     fees = sum(_trade_fees(c) for c in trades)
+    # 💸 10.12: фандинг paper-угод (real — уже всередині closedPnl біржі)
+    funding = sum(float((c.get('paper_result') or {}).get('funding_usd') or 0) for c in trades)
     return {
+        'total_funding_usd': round(funding, 4),
         'total_closed': n,
         'wins': wins,
         'losses': losses,
@@ -456,8 +459,89 @@ def paper_closed_fee_fix(c) -> bool:
     return True
 
 
+def lot_floor(qty, step=0.0, min_qty=0.0) -> float:
+    """ЧИСТА (10.12): кількість ДОНИЗУ до кроку лоту біржі (`qtyStep`), як Bybit
+    приймає ордер; нижче `minOrderQty` → 0. Немає кроку → як є."""
+    import math
+    try:
+        q, st, mn = float(qty or 0), float(step or 0), float(min_qty or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if q <= 0:
+        return 0.0
+    if st > 0:
+        q = math.floor((q + st * 1e-9) / st) * st
+        dec = len(('%.10f' % st).rstrip('0').rstrip('.').partition('.')[2])
+        q = round(q, dec)
+    if mn > 0 and q < mn:
+        return 0.0
+    return q
+
+
+def paper_part_split(total_coins, remaining, pct, step=0.0, min_qty=0.0) -> Dict:
+    """ЧИСТА (10.12): часткове закриття ЯК НА БІРЖІ. Біржа закриває ЦІЛУ к-сть
+    лотів: close = floor(залишок × pct, крок); < мінімуму ордера → частину
+    закрити неможливо (`skip`); залишок після закриття < мінімуму → закривається
+    ВЕСЬ залишок (`all`, інакше лишився б «пил», який біржа не дасть закрити).
+    → {close_coins, close_frac (частка ВІД ПОЧАТКОВОЇ к-сті), rem_coins, all, skip}."""
+    try:
+        tot = float(total_coins or 0)
+        rem = max(0.0, min(1.0, float(remaining if remaining is not None else 1.0)))
+        pc = max(0.0, min(100.0, float(pct or 0)))
+    except (TypeError, ValueError):
+        return {'close_coins': 0.0, 'close_frac': 0.0, 'rem_coins': 0.0, 'all': False, 'skip': True}
+    rem_c = tot * rem
+    if tot <= 0 or rem_c <= 0 or pc <= 0:
+        return {'close_coins': 0.0, 'close_frac': 0.0, 'rem_coins': rem_c, 'all': False, 'skip': True}
+    want = rem_c * pc / 100.0
+    cc = lot_floor(want, step, 0.0) if float(step or 0) > 0 else want
+    left = rem_c - cc
+    mn = float(min_qty or 0)
+    if pc >= 100.0 or left <= max(1e-12, rem_c * 1e-6) or (mn > 0 and left < mn):
+        return {'close_coins': rem_c, 'close_frac': rem, 'rem_coins': 0.0, 'all': True, 'skip': False}
+    if cc <= 0 or (mn > 0 and cc < mn):
+        return {'close_coins': 0.0, 'close_frac': 0.0, 'rem_coins': rem_c, 'all': False, 'skip': True}
+    return {'close_coins': cc, 'close_frac': cc / tot, 'rem_coins': left, 'all': False, 'skip': False}
+
+
+def paper_funding_step(st, rate, next_t, now, opened_at):
+    """ЧИСТА (10.12): розрахунок фандингу paper-угоди як на Bybit. Біржа в момент
+    `nextFundingTime` списує / нараховує фандинг за ставкою, що стояла ПЕРЕД цим
+    моментом, для позицій, відкритих ДО нього. `st` = {next_t, rate} — що бачили
+    минулого разу. → (rate_до_розрахунку | None, момент, новий st)."""
+    st = dict(st or {})
+    pn, pr = float(st.get('next_t') or 0), st.get('rate')
+    settle = None
+    try:
+        now, oa = float(now), float(opened_at or 0)
+    except (TypeError, ValueError):
+        return None, 0.0, st
+    if pn > 0 and now >= pn and pr is not None and oa < pn:
+        settle = float(pr)
+    try:
+        nt = float(next_t or 0)
+    except (TypeError, ValueError):
+        nt = 0.0
+    if nt > 0 and rate is not None:
+        st = {'next_t': nt, 'rate': float(rate)}
+    elif settle is not None:
+        st = {}
+    return settle, pn, st
+
+
+def paper_funding_cost(side, coins, mark, rate) -> float:
+    """ЧИСТА: фандинг одного розрахунку, $ ВИТРАТ (мінус = отримали). Bybit:
+    сума = вартість позиції (к-сть × mark) × ставка; ставка > 0 — LONG платить,
+    SHORT отримує; < 0 — навпаки."""
+    try:
+        v = float(coins or 0) * float(mark or 0) * float(rate or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    return v if side == 'LONG' else -v
+
+
 def paper_position_now(side, entry, current, sz, remaining=1.0,
-                       realized_usd=0.0, realized_fees=0.0):
+                       realized_usd=0.0, realized_fees=0.0, funding_usd=0.0):
     """🧪 ЧИСТА: відкрита paper-позиція ЗАРАЗ — так, як її бачить біржа.
 
     - `remaining` — частка, що лишилась після часткових закриттів (TP-1 тощо);
@@ -478,6 +562,7 @@ def paper_position_now(side, entry, current, sz, remaining=1.0,
         fee = fee_pct_sane(sz.get('fee_pct') or 0) / 100.0
         rem = max(0.0, min(1.0, float(remaining if remaining is not None else 1.0)))
         r_usd, r_fee = float(realized_usd or 0), float(realized_fees or 0)
+        fund = float(funding_usd or 0)
     except (TypeError, ValueError):
         return None
     if e <= 0 or c <= 0 or q <= 0 or side not in ('LONG', 'SHORT'):
@@ -489,7 +574,7 @@ def paper_position_now(side, entry, current, sz, remaining=1.0,
     fee_out = qr * c * fee
     gross = r_usd + upnl
     fees = fee_in + r_fee + fee_out
-    net = gross - fees
+    net = gross - fees - fund
     margin = qr * e / lev
     margin0 = q * e / lev
     return {
@@ -497,7 +582,8 @@ def paper_position_now(side, entry, current, sz, remaining=1.0,
         'realized_usd': round(r_usd - r_fee, 4),
         'fee_in_usd': round(fee_in, 4), 'fee_out_usd': round(fee_out + r_fee, 4),
         'fees_usd': round(fees, 4), 'net_usd': round(net, 4),
-        'wallet_delta': round(r_usd - r_fee - fee_in, 4),
+        'wallet_delta': round(r_usd - r_fee - fee_in - fund, 4),
+        'funding_usd': round(fund, 4),
         'margin_usd': round(margin, 4),
         'roi_pct': round(net / margin0 * 100, 3) if margin0 > 0 else None,
         'move_pct': round((c - e) / e * 100 * dirmul, 3),
@@ -3007,7 +3093,11 @@ class TradeManager:
         current_price = self._get_current_price(symbol)
         if current_price is None:
             return
-        
+        try:
+            self._paper_funding_tick(symbol, pos)      # 💸 10.12: фандинг як на біржі
+        except Exception:
+            pass
+
         # Peak PnL high-water mark for the shadow position (mirrors the real
         # path). Without this, paper trades never accumulated a peak and the
         # close detail could show a peak below the realised PnL.
@@ -8813,10 +8903,20 @@ class TradeManager:
             return
         
         remaining = pos.get('remaining_qty', pos['qty'])
-        close_qty = remaining * (pct / 100)
+        # 10.12: біржа приймає лише цілу к-сть лотів (qtyStep) — інакше «Qty invalid»
+        # і часткового закриття НЕ буде; залишок < мінімуму → закриваємо весь.
+        _step, _mn = self._paper_lot(symbol)
+        sp = paper_part_split(float(remaining or 0), 1.0, pct, _step, _mn)
+        if sp['skip']:
+            print(f"[TM] Partial close {symbol}: {pct:g}% < min lot — skipped")
+            return
+        if sp['all']:
+            self._close_position(symbol, exit_price, reason=reason)
+            return
+        close_qty = sp['close_coins']
         if close_qty <= 0:
             return
-        
+
         bybit_side = 'Buy' if pos['side'] == 'LONG' else 'Sell'
         try:
             self.bybit.close_position(symbol=symbol, side=bybit_side, qty=close_qty)
@@ -8862,51 +8962,128 @@ class TradeManager:
         if not pos:
             return
         
-        remaining = pos.get('remaining_qty', pos.get('qty', 1.0))
-        close_qty = remaining * (pct / 100)
-        if close_qty <= 0:
+        remaining = float(pos.get('remaining_qty', 1.0) or 0)   # частка ВІД ПОЧАТКОВОЇ к-сті
+        _psz = self._paper_size_of(pos)
+        # 10.12: ЯК НА БІРЖІ — закривається ціла к-сть лотів; дрібна частина, яку
+        # біржа не прийняла б, не закривається; залишок < мінімуму → закривається весь.
+        try:
+            _tot = float((_psz or {}).get('qty') or 0)
+        except (TypeError, ValueError):
+            _tot = 0.0
+        if _tot > 0:
+            step, mn = self._paper_lot(symbol)
+            sp = paper_part_split(_tot, remaining, pct, step, mn)
+        else:
+            cf = remaining * (pct / 100.0)
+            sp = {'close_frac': cf, 'close_coins': 0.0, 'all': remaining - cf < 0.001, 'skip': cf <= 0}
+        if sp['skip']:
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'closed',
+                             f'🧪 часткове закриття {pct:g}% НЕ виконано: к-сть менша за мінімальний '
+                             f'ордер біржі (лот) — позиція лишається цілою', side=pos.get('side'),
+                             source='TM', extra={'is_shadow': True, 'reason': reason})
+            except Exception:
+                pass
             return
-        
-        new_remaining = remaining - close_qty
-        # Floor very small remainders to fully close — avoids floating-point
-        # crumbs leaving a 0.0001 ghost position open.
-        if new_remaining < 0.001:
-            # This partial actually closes the entire remaining position
+        if sp['all']:
+            # Ця «частина» насправді закриває весь залишок
             self._close_shadow(symbol, exit_price, reason=reason)
             return
-        
+        close_qty = sp['close_frac']
+        new_remaining = remaining - close_qty
+
         # 🧪 Як на біржі: частина фіксує брутто й платить комісію виходу саме зараз.
-        _psz = self._paper_size_of(pos)
+        part = None
         with self._lock:
             if _psz:
                 try:
                     _q = float(_psz.get('qty') or 0) * close_qty
                     _e = float(pos['entry_price']); _x = float(exit_price)
                     _dm = 1.0 if pos['side'] == 'LONG' else -1.0
-                    pos['paper_part_usd'] = float(pos.get('paper_part_usd') or 0) + _q * (_x - _e) * _dm
-                    pos['paper_part_fees'] = (float(pos.get('paper_part_fees') or 0)
-                                              + _q * _x * fee_pct_sane(_psz.get('fee_pct') or 0) / 100.0)
+                    _g = _q * (_x - _e) * _dm
+                    _f = _q * _x * fee_pct_sane(_psz.get('fee_pct') or 0) / 100.0
+                    pos['paper_part_usd'] = float(pos.get('paper_part_usd') or 0) + _g
+                    pos['paper_part_fees'] = float(pos.get('paper_part_fees') or 0) + _f
+                    part = {'t': time.time(), 'px': _x, 'pct': round(pct, 2),
+                            'frac': round(close_qty, 6), 'coins': round(_q, 10),
+                            'gross_usd': round(_g, 4), 'fee_usd': round(_f, 4),
+                            'net_usd': round(_g - _f, 4), 'reason': reason,
+                            'margin_free_usd': round(_q * _e / max(1.0, float(_psz.get('lev') or 1)), 4)}
+                    pos.setdefault('paper_parts', []).append(part)
                 except (TypeError, ValueError, KeyError):
-                    pass
+                    part = None
             pos['remaining_qty'] = new_remaining
         self._persist_shadow_positions()
-        
+
         entry = pos['entry_price']
         if pos['side'] == 'LONG':
             pnl_pct = (exit_price - entry) / entry * 100
         else:
             pnl_pct = (entry - exit_price) / entry * 100
-        
+        # 🧾 Лог: рівно те, що зробила б біржа — скільки закрито (лоти), реалізований
+        # PnL частини (брутто − комісія виходу), скільки маржі звільнено, що лишилось.
+        if part:
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'closed',
+                             f'🧪 ✂️ частина {pct:g}% ({part["coins"]:g} монет) @ {self._fmt_price(exit_price)} · '
+                             f'рух {pnl_pct:+.2f}% · реалізовано {part["net_usd"]:+.2f}$ '
+                             f'(брутто {part["gross_usd"]:+.2f}$ − комісія {part["fee_usd"]:.2f}$) · '
+                             f'маржа звільнено {part["margin_free_usd"]:.2f}$ · залишок {new_remaining * 100:.0f}%',
+                             side=pos['side'], source='TM',
+                             extra={'is_shadow': True, 'reason': reason, 'part': part})
+            except Exception:
+                pass
+
         side_icon = '🟢' if pos['side'] == 'LONG' else '🔴'
         # Так само: груповий топік + один рядок (мітка 🧪 замість цілого рядка
-        # «Paper trade (no real close)»).
+        # «Paper trade (no real close)»). Сум у Telegram НЕ шлемо (рішення 30.10).
         self._notify(
             f"✂️ {side_icon} <b>#{symbol}</b> 🧪 −{pct:.0f}% · "
             f"{self._fmt_price(exit_price)} · {pnl_pct:+.2f}%",
             is_test=True, category='trades')
         print(f"[TM] [TEST] Shadow partial close: {symbol} {pos['side']} "
               f"{pct:.0f}% → remaining {new_remaining * 100:.0f}%")
-    
+
+    def _paper_funding_tick(self, symbol: str, pos: Dict) -> None:
+        """💸 10.12: фандинг paper-угоди ЯК НА BYBIT — у момент `nextFundingTime`
+        позиція (залишок × mark) платить / отримує за ставкою, що діяла перед ним.
+        Дані — той самий bulk-запит тікерів стрічки цін (без нових звернень)."""
+        try:
+            from detection.price_feed import funding_of
+        except Exception:
+            return
+        f = funding_of(symbol)
+        if not f:
+            return
+        rate, nxt, mark = f
+        now = time.time()
+        with self._lock:
+            settle, at, st = paper_funding_step(pos.get('paper_fund_st'), rate, nxt, now,
+                                                pos.get('opened_at'))
+            pos['paper_fund_st'] = st
+            if settle is None:
+                return
+            sz = self._paper_size_of(pos)
+            if not sz:
+                return
+            coins = float(sz.get('qty') or 0) * float(pos.get('remaining_qty', 1.0) or 0)
+            cost = paper_funding_cost(pos.get('side'), coins, mark, settle)
+            pos['paper_funding_usd'] = round(float(pos.get('paper_funding_usd') or 0) + cost, 6)
+            pos.setdefault('paper_fundings', []).append(
+                {'t': at, 'rate': settle, 'mark': mark, 'coins': round(coins, 10), 'usd': round(cost, 6)})
+        self._persist_shadow_positions()
+        try:
+            from detection.activity_log import log_activity
+            log_activity(symbol, 'sltp',
+                         f'🧪 💸 фандинг {settle * 100:+.4f}% · '
+                         + (f'сплачено {cost:.4f}$' if cost >= 0 else f'отримано {-cost:.4f}$')
+                         + f' (позиція {coins:g} × mark {self._fmt_price(mark)})',
+                         side=pos.get('side'), source='TM', extra={'is_shadow': True, 'funding': cost})
+        except Exception:
+            pass
+
     # ============================================================
     # Shadow (paper) positions — for test_mode
     # ============================================================
@@ -8967,7 +9144,7 @@ class TradeManager:
         # 🧪 Risk-based paper sizing (needs the SL) — loss at SL == paper_risk_pct%
         # of paper_cash, using leverage; commissions applied at close. None when
         # disabled or no usable SL (then the unit model + %-only PnL stays).
-        _sz = self._paper_sizing(float(entry_price), _sl)
+        _sz = self._paper_sizing(float(entry_price), _sl, symbol)
         if _sz and _sz.get('insufficient'):
             # 🏦 Як на біржі: на ордер не вистачає вільних коштів — його не буде.
             _why = (f"🧪 недостатньо вільних коштів на тестовому рахунку: вільно "
@@ -9265,26 +9442,53 @@ class TradeManager:
             pnl_pct = (exit_price - entry) / entry * 100
         else:
             pnl_pct = (entry - exit_price) / entry * 100
-        try:
-            from detection.activity_log import log_activity
-            _mh = self._fmt_manual_hist(pos)
-            _obl = _pretty_ob(pos.get('opened_by') or '')
-            log_activity(symbol, 'closed',
-                         f'{self._reason_label(reason)} · PnL {pnl_pct:+.2f}% (paper)'
-                         + (f' · {_obl}' if _obl else '')
-                         + (f' · {_mh}' if _mh else ''),
-                         side=pos['side'], source='TM',
-                         extra={'manual_sl_hist': list(pos.get('manual_sl_hist') or []),
-                                'manual_tp_hist': list(pos.get('manual_tp_hist') or [])})
-        except Exception:
-            pass
-
         # 🧪 Net paper result WITH commissions (from the open-time risk sizing).
         _psz = self._paper_size_of(pos)
         _pp = self._paper_pnl(_psz, entry, exit_price, pos['side'],
                               remaining=pos.get('remaining_qty', 1.0),
                               part_usd=pos.get('paper_part_usd', 0.0),
-                              part_fees=pos.get('paper_part_fees', 0.0))
+                              part_fees=pos.get('paper_part_fees', 0.0),
+                              funding_usd=pos.get('paper_funding_usd', 0.0))
+        # 10.12: був частковий вихід (TP-1) → «PnL %» угоди = рух ВСІЄЇ позиції
+        # (частини + залишок), як closedPnl біржі; рух останнього виходу — окремо.
+        exit_pnl_pct = pnl_pct
+        _parts = list(pos.get('paper_parts') or [])
+        exit_avg = None
+        if _parts and _pp and _pp.get('move_pct') is not None:
+            pnl_pct = float(_pp['move_pct'])
+            try:
+                _rem = float(pos.get('remaining_qty', 1.0) or 0)
+                _fr = sum(float(x.get('frac') or 0) for x in _parts)
+                _den = _fr + _rem
+                if _den > 0:
+                    exit_avg = (sum(float(x['px']) * float(x.get('frac') or 0) for x in _parts)
+                                + float(exit_price) * _rem) / _den
+            except (TypeError, ValueError, KeyError):
+                exit_avg = None
+        try:
+            from detection.activity_log import log_activity
+            _mh = self._fmt_manual_hist(pos)
+            _obl = _pretty_ob(pos.get('opened_by') or '')
+            # 10.12: як closedPnl біржі — нетто всієї угоди (частини + залишок −
+            # усі комісії − фандинг) і розклад; рух останнього виходу окремо.
+            _pr = ''
+            if _pp:
+                _pr = (f' · нетто {_pp["net_usd"]:+.2f}$ (брутто {_pp["gross_usd"]:+.2f}$ − '
+                       f'комісії {_pp["fees_usd"]:.2f}$'
+                       + (f' − фандинг {_pp["funding_usd"]:.2f}$' if _pp.get('funding_usd') else '')
+                       + ')')
+            _pt = (f' · з них ✂️ {len(_parts)} частк. вихід(и), останній вихід {exit_pnl_pct:+.2f}%'
+                   if _parts else '')
+            log_activity(symbol, 'closed',
+                         f'{self._reason_label(reason)} · PnL {pnl_pct:+.2f}% (paper)' + _pr + _pt
+                         + (f' · {_obl}' if _obl else '')
+                         + (f' · {_mh}' if _mh else ''),
+                         side=pos['side'], source='TM',
+                         extra={'manual_sl_hist': list(pos.get('manual_sl_hist') or []),
+                                'manual_tp_hist': list(pos.get('manual_tp_hist') or []),
+                                'paper_result': _pp, 'paper_parts': _parts or None})
+        except Exception:
+            pass
         closed = {
             'symbol': symbol,
             'side': pos['side'],
@@ -9303,6 +9507,10 @@ class TradeManager:
             # 🧪 Risk-sizing snapshot (at open) + net $ result (with commissions).
             'paper_sizing': _psz,
             'paper_result': _pp,
+            'paper_parts': _parts or None,                       # ✂️ часткові виходи (TP-1…)
+            'paper_fundings': list(pos.get('paper_fundings') or []) or None,
+            'exit_pnl_pct': round(exit_pnl_pct, 4) if _parts else None,
+            'exit_avg_price': round(exit_avg, 10) if exit_avg else None,
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
             'manual_sl_hist': list(pos.get('manual_sl_hist') or []),
@@ -9378,13 +9586,44 @@ class TradeManager:
     # Position sizing
     # ============================================================
 
-    def _paper_sizing(self, entry: float, sl_price) -> Optional[Dict]:
+    def _paper_sizing(self, entry: float, sl_price, symbol: Optional[str] = None) -> Optional[Dict]:
         """🧪 Розмір paper-позиції ЯК НА БІРЖІ в цю мить (`paper_size`, ЧИСТА):
         % рахується від ВІЛЬНИХ коштів (без маржі відкритих угод і без їхнього
-        незафіксованого прибутку, вимога 11.11), маржа ними ж і обмежена."""
+        незафіксованого прибутку, вимога 11.11), маржа ними ж і обмежена.
+        10.12: к-сть ДОНИЗУ до кроку лоту монети (як ордер на біржі) — маржа,
+        нотіонал і комісія входу перераховуються від округленої к-сті."""
         led = self._paper_ledger_now()
-        return paper_size(self._settings, entry, sl_price,
-                          balance=led.get('available'), available=led.get('available'))
+        sz = paper_size(self._settings, entry, sl_price,
+                        balance=led.get('available'), available=led.get('available'))
+        if sz and symbol:
+            step, mn = self._paper_lot(symbol)
+            if step > 0:
+                q = lot_floor(sz.get('qty'), step, mn)
+                try:
+                    e, lev = float(entry), max(1.0, float(sz.get('lev') or 1))
+                    fee = fee_pct_sane(sz.get('fee_pct') or 0)
+                except (TypeError, ValueError):
+                    return sz
+                n = q * e
+                sz = dict(sz, qty=q, notional=round(n, 4), margin=round(n / lev, 4),
+                          fee_open_usd=round(n * fee / 100.0, 4), lot_step=step, lot_min=mn,
+                          insufficient=bool(sz.get('insufficient')) or q <= 0
+                          or n < PAPER_MIN_NOTIONAL)
+                if sz.get('risk_at_sl') is not None and sz.get('sl_dist_pct'):
+                    r = round(n * float(sz['sl_dist_pct']) / 100.0, 4)
+                    sz.update(risk_at_sl=r, risk_usd=r)
+        return sz
+
+    def _paper_lot(self, symbol: str):
+        """(qtyStep, minOrderQty) монети з інструментів Bybit (кеш конектора);
+        немає даних → (0, 0) — к-сть не округлюється."""
+        try:
+            lot = self.bybit.get_lot_size(symbol) if (self.bybit and hasattr(self.bybit, 'get_lot_size')) else None
+            if lot:
+                return float(lot.get('qty_step') or 0), float(lot.get('min_qty') or 0)
+        except Exception:
+            pass
+        return 0.0, 0.0
 
     def _paper_view(self, sym: str, pos: Dict, current=None) -> Optional[Dict]:
         """🧪 Стан відкритої paper-позиції зараз (`paper_position_now`)."""
@@ -9395,7 +9634,8 @@ class TradeManager:
         return paper_position_now(pos.get('side'), pos.get('entry_price'), cur, sz,
                                   remaining=pos.get('remaining_qty', 1.0),
                                   realized_usd=pos.get('paper_part_usd', 0.0),
-                                  realized_fees=pos.get('paper_part_fees', 0.0))
+                                  realized_fees=pos.get('paper_part_fees', 0.0),
+                                  funding_usd=pos.get('paper_funding_usd', 0.0))
 
     def _paper_ledger_now(self, views=None) -> Dict:
         """🧪 Віртуальний рахунок ЗАРАЗ (`paper_ledger`, ЧИСТА) — ЄДИНЕ джерело
@@ -9454,7 +9694,7 @@ class TradeManager:
 
     @staticmethod
     def _paper_pnl(sz: Optional[Dict], entry, exit_price, side: str, remaining=1.0,
-                   part_usd=0.0, part_fees=0.0) -> Optional[Dict]:
+                   part_usd=0.0, part_fees=0.0, funding_usd=0.0) -> Optional[Dict]:
         """🧪 Нетто paper-угоди ЯК НА БІРЖІ: брутто часткових закриттів + брутто
         залишку − комісія входу (уся позиція) − комісії всіх виходів.
         Returns {gross_usd, fees_usd, net_usd, net_pct_cash, roi_margin_pct} or None."""
@@ -9464,18 +9704,23 @@ class TradeManager:
             qty = float(sz['qty']); e = float(entry); x = float(exit_price)
             rem = max(0.0, min(1.0, float(remaining if remaining is not None else 1.0)))
             pu, pf = float(part_usd or 0), float(part_fees or 0)
+            fund = float(funding_usd or 0)
         except (TypeError, ValueError, KeyError):
             return None
         dirmul = 1.0 if side == 'LONG' else -1.0
         fee = fee_pct_sane(sz.get('fee_pct', 0.0)) / 100.0
         gross = qty * rem * (x - e) * dirmul + pu
         fees = qty * e * fee + qty * rem * x * fee + pf
-        net = gross - fees
+        net = gross - fees - fund
         cash = float(sz.get('cash') or 0) or None
         margin = float(sz.get('margin') or 0) or None
+        notional = qty * e
         return {
             'gross_usd': round(gross, 4), 'fees_usd': round(fees, 4),
+            'funding_usd': round(fund, 4),
             'net_usd': round(net, 4),
+            # 10.12: рух ціни ВСІЄЇ позиції (частини + залишок), як closedPnl біржі
+            'move_pct': round(gross / notional * 100, 4) if notional > 0 else None,
             'net_pct_cash': round(net / cash * 100, 3) if cash else None,
             'roi_margin_pct': round(net / margin * 100, 3) if margin else None,
         }
@@ -11086,7 +11331,7 @@ class TradeManager:
         """➕ Докинути маржу в наявну угоду (розмір — як у нової угоди)."""
         now = time.time()
         if is_shadow:
-            sz_new = self._paper_sizing(price, None)
+            sz_new = self._paper_sizing(price, None, S)
             if not sz_new or sz_new.get('insufficient'):
                 return {'ok': False, 'reason': 'недостатньо вільних коштів (paper)'}
             with self._lock:

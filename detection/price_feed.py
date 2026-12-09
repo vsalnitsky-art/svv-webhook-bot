@@ -186,6 +186,7 @@ def bybit_fetch_all(connector) -> Callable[[], Dict[str, float]]:
         if int(r.get('retCode', 0) or 0) != 0:
             raise RuntimeError(f"retCode {r.get('retCode')}: {r.get('retMsg')}")
         out = {}
+        fund = {}
         for t in (r.get('result') or {}).get('list') or []:
             s = t.get('symbol')
             try:
@@ -194,8 +195,25 @@ def bybit_fetch_all(connector) -> Callable[[], Dict[str, float]]:
                 continue
             if s and p > 0:
                 out[s] = p
+                try:   # 💸 той самий запит несе ставку фандингу і час розрахунку
+                    fund[s] = (float(t.get('fundingRate') or 0),
+                               float(t.get('nextFundingTime') or 0) / 1000.0,
+                               float(t.get('markPrice') or p))
+                except (TypeError, ValueError):
+                    pass
+        if fund:
+            _FUNDING.update(fund)
         return out
     return _fetch
+
+
+# 💸 10.12: {SYMBOL: (fundingRate, nextFundingTime сек, markPrice)} з того самого
+# bulk-запиту тікерів (без додаткових звернень до біржі).
+_FUNDING: Dict[str, Tuple[float, float, float]] = {}
+
+
+def funding_of(symbol: str) -> Optional[Tuple[float, float, float]]:
+    return _FUNDING.get(str(symbol or '').upper())
 
 
 _instance: Optional[PriceFeed] = None

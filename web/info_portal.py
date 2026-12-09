@@ -1885,7 +1885,7 @@ _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    'cab_avg_n', 'cab_tranches')
 _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at',
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
-                      'was_manual', 'cab_avg_n')
+                      'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price')
 _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
 
 
