@@ -80,6 +80,24 @@ def _fs():
         return m
 
 
+def _dirstat_note(sym, rec, src):
+    """🧭 Журнал точності напрямку Пружини (09.12) — той самий екземпляр, що в сканера."""
+    try:
+        import sys
+        m = sys.modules.get('detection.spring_dirstat')
+        if m is None:
+            import importlib.util
+            import os
+            p = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'spring_dirstat.py')
+            spec = importlib.util.spec_from_file_location('detection.spring_dirstat', p)
+            m = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(m)
+            m = sys.modules.setdefault('detection.spring_dirstat', m)
+        m.note(sym, rec, src)
+    except Exception:
+        pass
+
+
 def _spring_banner():
     """⚖ Модуль банера — ОДИН екземпляр на процес (стан таймера)."""
     import importlib
@@ -587,6 +605,8 @@ class SpringScan:
             self._prog.update(kw)
 
     def _p_coin(self, sym: str, rec: Optional[Dict], err: str = ''):
+        if rec:
+            _dirstat_note(sym, rec, 'scan')
         with self._lock:
             p = self._prog
             p['done'] = int(p.get('done') or 0) + 1

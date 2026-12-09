@@ -286,6 +286,18 @@ def _sibling_mod(name: str, cache_key: str):
     return m
 
 
+def _dirstat_mod():
+    """🧭 Журнал точності напрямку Пружини — ОДИН екземпляр на процес
+    (сканер і 🔭 скан пишуть в один журнал), тому реєструємо в sys.modules."""
+    import sys as _sys
+    m = _sys.modules.get('detection.spring_dirstat')
+    if m is not None:
+        return m
+    m = _sibling_mod('spring_dirstat', '_SPRDIR_MOD')
+    _sys.modules.setdefault('detection.spring_dirstat', m)
+    return _sys.modules['detection.spring_dirstat']
+
+
 def _oba_mod():
     """🆕 Модуль алерту «новий OB» (`ob_alert`) — чисті функції, кеш на модулі."""
     return _sibling_mod('ob_alert', '_OBA_CACHE')
@@ -1039,6 +1051,10 @@ class SMCScanner:
         self._load_vol_trends_state()
         self._load_ob_mark_state()
         self._load_derived_state()
+        try:
+            _dirstat_mod().load(self.db)
+        except Exception:
+            pass
         self._tradeable = self._load_tradeable()
         # Load signals only for symbols currently in watchlist
         self._load_all_signals()
@@ -3819,6 +3835,10 @@ class SMCScanner:
         except Exception as e:
             print(f"[SMC] derived persist error: {e}")
         try:
+            _dirstat_mod().flush(self.db)
+        except Exception as e:
+            print(f"[SMC] spring dirstat persist error: {e}")
+        try:
             from detection.forecast_engine import get_forecast_engine
             fe = get_forecast_engine()
             if fe is not None and hasattr(fe, 'persist'):
@@ -3980,6 +4000,10 @@ class SMCScanner:
             return
         rec['ts'] = time.time()
         self._spring[S] = rec
+        try:        # 🧭 точність напрямку (09.12): лише показ, нічого не блокує
+            _dirstat_mod().note(S, rec, 'wl' if _in_wl else 'scan')
+        except Exception:
+            pass
         if _t and st.get('calc_bar') != _t:
             st['calc_bar'], st['calc_n'] = _t, 0
         st['calc_n'] = int(st.get('calc_n') or 0) + 1

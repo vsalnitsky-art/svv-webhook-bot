@@ -5,7 +5,7 @@ import test_quasimodo_0712 as base
 qm = base.qm
 
 
-def _d(side='SHORT', stage='retest'):
+def _d(side='SHORT', stage='signal'):
     return {'side': side, 'stage': stage, 'key': 'SHORT|100', 'head': {'t': 1, 'p': 110.0},
             'qml': 105.0, 'sl_plan': 111.0, 'atr': 1.0, 'tp1': 95.0, 'tgt_ext': 85.0,
             'times': {'potential': 1, 'sweep': 2, 'mss': 10_000}, 'score': 30, 'grade': 'C'}
@@ -89,6 +89,16 @@ def test_engine_waits_on_against_vob_and_ignores_detector_signal():
     eng._on_stage('XUSDT', 'wl', 'SHORT', dict(_d(), stage='signal', sig_t=20_000, entry=104.0,
                                                sl=111.0, risk=7.0, tgt=90.0), None, 20_000)
     assert papers == []
+
+
+def test_only_a_fully_defined_pattern_waits_for_vob():
+    papers = []
+    eng = _engine(papers)
+    eng._track = {'XUSDT': {'src': 'wl', 'SHORT': _d(stage='retest')},
+                  'YUSDT': {'src': 'wl', 'SHORT': _d(stage='mss')}}
+    eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
+    eng._vob_obs = lambda S, p: (_obs('Bear', 10_000), 104.0)
+    assert eng.entry_candidates() == [] and eng.entry_scan(20_000) == 0 and papers == []
 
 
 def test_site_shows_only_real_entry_as_signal():

@@ -4114,9 +4114,36 @@ def register_api_routes(app):
                             'charge_gate_on': charge_gate_on, 'min_charge': min_charge,
                             'agg': (_spc.aggregate(full, total=len(full)) if _spc is not None else None),
                             'watchlist': wl, 'tf': '1h', 'ts': time.time(),
-                            'wl_scan': _wl_scan_state()})
+                            'wl_scan': _wl_scan_state(), 'dirstat': _spring_dirstat()})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e), 'rows': []})
+
+    def _spring_dirstat():
+        import sys as _sys
+        m = _sys.modules.get('detection.spring_dirstat')
+        try:
+            return m.summary() if m is not None else None
+        except Exception:
+            return None
+
+    @app.route('/api/spring/dirstat-export')
+    def api_spring_dirstat_export():
+        """🧭 Журнал точності напрямку Пружини (09.12): CSV / JSON."""
+        import sys as _sys, io, csv
+        m = _sys.modules.get('detection.spring_dirstat')
+        rows = m.rows() if m is not None else []
+        if (request.args.get('fmt') or 'csv') == 'json':
+            return jsonify({'ok': True, 'rows': rows})
+        cols = ['kind', 'sym', 'src', 'dir', 'side', 'lean', 'prob_long', 'skew', 'charge',
+                't', 'px', 'last', 'mfe', 'mae', 'm4', 'end', 'end_t', 'fire_side',
+                'fire_match', 'fire_t', 'level', 'ok']
+        buf = io.StringIO()
+        w = csv.DictWriter(buf, fieldnames=cols, extrasaction='ignore')
+        w.writeheader()
+        for r in rows:
+            w.writerow(r)
+        return Response(buf.getvalue(), mimetype='text/csv',
+                        headers={'Content-Disposition': 'attachment; filename=spring_dirstat.csv'})
 
     @app.route('/api/sbr/state')
     def api_sbr_state():

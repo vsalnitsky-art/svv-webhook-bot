@@ -3138,6 +3138,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             </div>
             <div id="sprw-viz" class="xs-viz"><span style="color:#6b7280">⏳ запит стану до бота…</span></div>
             <div id="spr-status" class="spr-status"><div class="spr-row"><span class="spr-dot idle"></span><span>⏳ запит стану «Пружини» до бота…</span></div></div>
+            <details id="spr-dir" class="spr-dir" style="margin:4px 0 6px;border:1px solid #2b2f36;border-radius:6px;padding:4px 8px"><summary style="cursor:pointer;font-size:11px;color:#cbd5e1">🧭 Точність напрямку Пружини <span id="spr-dir-sum" style="color:#94a3b8"></span></summary><div id="spr-dir-body" style="font-size:11px;padding:4px 0"></div></details>
             <div id="spr-agg" class="spr-agg" style="display:none"></div>
             <div id="spr-tabs" style="display:flex;gap:6px;margin:4px 0 6px;flex-wrap:wrap"></div>
             <div class="tm-hscroll" style="max-height:360px;overflow:auto">
@@ -5173,7 +5174,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <div id="qm-body" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:10px 12px;margin-bottom:12px">
         <div class="qm-ctl">
             <span title="Таймфрейм структури патерну">TF <select id="qm-tf" onchange="qmSave()"><option value="1h">1H</option><option value="4h">4H</option></select></span>
-            <span title="Як відкривається угода. 📦 VOB 5m (09.12): патерн сформований (Sweep + MSS) → чекаємо новий VOB 5m у бік угоди → відкриваємо одразу; R:R рахується вже на вході і лише пишеться в статистику, не вирішує. 🎯 ретест + закриття — стара тактика з воротами R:R.">вхід <select id="qm-entry" onchange="qmSave()"><option value="vob5">📦 VOB 5m</option><option value="signal">🎯 ретест + закриття</option></select></span>
+            <span title="Як відкривається угода. 📦 VOB 5m: патерн повністю визначений (Sweep → MSS → ретест → закриття-підтвердження) → чекаємо VOB 5m у бік угоди → відкриваємо одразу; R:R рахується вже на вході і лише пишеться в статистику, не вирішує. 🎯 без VOB — вхід одразу на підтвердженні патерну, з воротами R:R.">вхід <select id="qm-entry" onchange="qmSave()"><option value="vob5">📦 VOB 5m</option><option value="signal">🎯 одразу (без VOB)</option></select></span>
             <span title="Таймфрейм ретесту і підтвердження входу">ретест <select id="qm-ltf" onchange="qmSave()"><option value="15m">15m</option><option value="1h">1H</option></select></span>
             <span title="Звідки беремо монети">Монети:
                 <label><input type="checkbox" id="qm-src-wl" onchange="qmSave()"> ⭐ WATCHLIST</label>
@@ -7088,7 +7089,7 @@ function _qmRow(r) {
 const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['⏳', 'запізно', '#fbbf24'],
                  tp1: ['🎯', 'TP1 пройдено — відпрацьовано', '#94a3b8'], tgt: ['🏁', 'TP2 пройдено — відпрацьовано', '#94a3b8'], stop: ['✕', 'за SL — зламано', '#f87171'],
                  nodata: ['·', 'немає ціни', '#64748b']};
-const _QM_V5 = {wait: ['⏳ чекаємо VOB 5m', '#94a3b8'], against: ['↩ VOB 5m проти — відкат', '#fbbf24'],
+const _QM_V5 = {wait: ['⏳ патерн готовий — чекаємо VOB 5m', '#94a3b8'], against: ['↩ VOB 5m проти — відкат', '#fbbf24'],
                ok: ['📦 VOB 5m у бік', '#4ade80']};
 function _qmV5HTML(r) {
     if (r.entered) return '<div style="color:#4ade80;font-size:10px">📦 вхід за VOB 5m</div>';
@@ -19150,9 +19151,34 @@ async function sprLoad(force) {
         if (d.server_now && typeof _srvSkewNote === 'function') _srvSkewNote(d.server_now);
         _sprMeta = {enabled: d.enabled, agg: d.agg || null, stats: d.stats || {}, next_at: d.next_at, gate_on: d.gate_on, min_pot: d.min_pot, charge_gate_on: d.charge_gate_on, min_charge: d.min_charge, watchlist: d.watchlist, ts: d.ts};
         _sprW = d.wl_scan || {};
+        _sprDirPaint(d.dirstat || null);
         sprRender();
         sprwPaint();
     } catch (e) { console.error('spring load', e); fail('немає звʼязку з ботом (' + (e && e.message || e) + ')'); }
+}
+// 🧭 Журнал точності напрямку Пружини (09.12): чи справджується напрямок
+// накрученої монети і чи вистрілює вона в той бік. Лише показ.
+function _sprDirPaint(ds) {
+    const sum = document.getElementById('spr-dir-sum'), body = document.getElementById('spr-dir-body');
+    if (!sum || !body) return;
+    const pc = v => (v === null || v === undefined) ? '—' : (v + '%');
+    const mv = v => (v === null || v === undefined) ? '—' : ((v > 0 ? '+' : '') + Number(v).toFixed(2) + '%');
+    const col = v => (v === null || v === undefined) ? '#94a3b8' : (v >= 60 ? '#22c55e' : (v >= 50 ? '#fbbf24' : '#ef4444'));
+    if (!ds) { sum.textContent = '· даних ще немає'; body.innerHTML = '<span style="color:#94a3b8">Журнал наповнюється з кожним закритим 1h-баром.</span>'; return; }
+    const c = ds.charge || {}, f = ds.fire || {}, op = ds.open || {};
+    sum.innerHTML = `· напрямок справдився <b style="color:${col(c.dir_ok)}">${pc(c.dir_ok)}</b> з ${c.n || 0} · вистріл у той бік <b style="color:${col(ds.fire_match)}">${pc(ds.fire_match)}</b> з ${ds.fired_n || 0}`;
+    const line = (lbl, b, extra) => `<tr><td>${lbl}</td><td style="text-align:right">${b.n || 0}</td><td style="text-align:right;color:${col(b.dir_ok)}">${pc(b.dir_ok)}</td><td style="text-align:right">${mv(b.avg_last)}</td><td style="text-align:right;color:#22c55e">${mv(b.avg_mfe)}</td><td style="text-align:right;color:#ef4444">${mv(b.avg_mae)}</td><td style="text-align:right">${extra || ''}</td></tr>`;
+    const fm = b => (b.fired_n ? `<span style="color:${col(b.fire_match)}">${pc(b.fire_match)}</span> з ${b.fired_n}` : '—');
+    let h = '<table class="tm-table" style="width:100%;font-size:11px"><thead><tr><th>Епізоди заряду</th><th>N</th><th>напрямок вірний</th><th>сер. рух</th><th>макс у бік</th><th>макс проти</th><th>вистріл у той бік</th></tr></thead><tbody>';
+    h += line('усі', c, fm({fired_n: ds.fired_n, fire_match: ds.fire_match}));
+    for (const sd of ['LONG', 'SHORT']) { const b = (ds.by_side || {})[sd]; if (b) h += line(sd === 'LONG' ? '▲ LONG' : '▼ SHORT', b, fm(b)); }
+    for (const b of (ds.by_skew || [])) h += line(b.label, b, fm(b));
+    for (const [k, b] of Object.entries(ds.by_src || {})) h += line(k === 'wl' ? '🌀 WATCHLIST' : (k === 'scan' ? '🔭 скан біржі' : k), b, '');
+    h += '</tbody></table>';
+    h += `<div style="margin-top:4px">💥 Після вистрілу (24 год): N ${f.n || 0} · ціна пішла в бік вистрілу <b style="color:${col(f.cont)}">${pc(f.cont)}</b> (через 4 год ${pc(f.cont4)}) · сер. ${mv(f.avg_last)} · макс у бік ${mv(f.avg_mfe)} · макс проти ${mv(f.avg_mae)}</div>`;
+    const be = ds.by_end || {};
+    h += `<div style="color:#94a3b8;margin-top:2px">Як закінчились епізоди: 💥 вистріл ${be.fired || 0} · втратила заряд ${be.lost || 0} · 24 год без вистрілу ${be.timeout || 0} · зараз відкрито: епізодів ${op.charge || 0}, вистрілів ${op.fire || 0}. Ціна — закриття 1h-бару. <a href="/api/spring/dirstat-export?fmt=csv" style="color:#93c5fd">⬇ CSV</a></div>`;
+    body.innerHTML = h;
 }
 // ═══ 🌀 Ручний скан + автоскан WATCHLIST (11.11) ══════════════════════════
 // Вигляд процесу — ТІ САМІ елементи, що в 🔭 скані біржі (`_xsSteps`, `_xsKpi`,

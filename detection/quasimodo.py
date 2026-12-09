@@ -840,7 +840,7 @@ ENTRY_MODES = ('vob5', 'signal')
 VOB_TF, VOB_TF_SEC, VOB_FETCH = '5m', 300, 300
 VOB_PARAMS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5,
               'zone_count': 'Low', 'combine_obs': True}
-ENTRY_STAGES = ('mss', 'retest', 'signal')
+ENTRY_STAGES = ('signal',)    # 09.12 (уточнення): усі правила патерну відпрацьовані
 def vob_entry_check(side: str, obs: Optional[Dict], after_t, swing_length: int = 10,
                     tf_sec: int = VOB_TF_SEC) -> Dict:
     """Підтвердження входу сформованого QM: РІВНО `latest_ob` детектора Volumized
@@ -925,7 +925,8 @@ DB_STATE = 'qm_state_v1'
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
             'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
             'paper': True, 'paper_min_score': 50, 'paper_min_rr': 1.0,
-            # 09.12: вхід = сформований патерн (MSS) + новий VOB 5m у бік угоди;
+            # 09.12: вхід = повністю визначений патерн (етап «сигнал»: ретест + закриття —
+            # це правила САМОГО патерну) + VOB 5m у бік угоди;
             # R:R до входу НЕ вирішує (рахується вже на вході, для плану й статистики).
             # 'signal' — стара тактика (ретест + закриття LTF + ворота R:R).
             'entry_mode': 'vob5',
@@ -1536,7 +1537,8 @@ class QmEngine:
         return obs, bars[-1]['c']
 
     def entry_candidates(self) -> List[Tuple[str, str, str, Dict]]:
-        """Сформовані патерни (MSS є, не зламані), по яких входу ще не було."""
+        """Повністю визначені патерни (Sweep → MSS → ретест → закриття-підтвердження,
+        не зламані), по яких входу ще не було."""
         out = []
         with self._lock:
             for S, t in self._track.items():
@@ -1548,7 +1550,7 @@ class QmEngine:
         return out
 
     def entry_scan(self, now: Optional[float] = None) -> int:
-        """На кожному закритті 5m: сформований патерн + новий VOB 5m у його бік →
+        """На кожному закритті 5m: повністю визначений патерн + VOB 5m у його бік →
         угода (реальна за налаштуваннями, 🧪 тест — завжди). → к-сть входів."""
         s = self._settings
         if not s.get('enabled') or s.get('entry_mode') != 'vob5':
