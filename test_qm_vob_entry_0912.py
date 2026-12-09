@@ -83,7 +83,7 @@ def test_engine_waits_on_against_vob_and_ignores_detector_signal():
     eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
     eng._vob_obs = lambda S, p: (_obs('Bull', 10_000), 104.0)
     assert eng.entry_scan(20_000) == 0 and papers == []
-    assert eng.state()['rows'][0]['v5']['state'] == 'against'
+    assert eng.state()['rows'][0]['v5']['state'] == 'wait'           # 10.12: останній проти → чекаємо НОВИЙ
     assert eng.state()['rows'][0]['entry_ok'] is False
     # детекторний «сигнал» (ретест + закриття) у режимі VOB 5m угод не відкриває
     eng._on_stage('XUSDT', 'wl', 'SHORT', dict(_d(), stage='signal', sig_t=20_000, entry=104.0,
@@ -148,6 +148,60 @@ def test_entered_row_keeps_retest_in_history_1012():
     assert 'retest' in [h['stage'] for h in row['history']]
 
 
+# ── 10.12 (уточнення): останній VOB 5m на графіку + 15m як якість, інакше НОВИЙ VOB 5m ──
+def test_decide_last_vob_and_15m_quality_1012():
+    dc = qm.vob_entry_decide
+    # останній VOB 5m у бік — вхід одразу, навіть якщо з'явився ДО MSS
+    r = dc('SHORT', _obs('Bear', 1_000), _obs('Bear', 1_000), None, 8)
+    assert r['state'] == 'ok' and r['mode'] == 'last' and r['q15'] == 'with'
+    r = dc('SHORT', _obs('Bear', 1_000), _obs('Bull', 1_000), None, 8)
+    assert r['state'] == 'ok' and r['q15'] == 'against'          # 15m не блокує
+    r = dc('SHORT', _obs('Bear', 1_000), None, None, 8)
+    assert r['state'] == 'ok' and r['q15'] == 'none'
+    # останній 5m проти / зламаний / немає → чекаємо
+    assert dc('SHORT', _obs('Bull', 1_000), _obs('Bear', 1_000), None, 8)['state'] == 'wait'
+    assert dc('SHORT', _obs('Bear', 1_000, True), None, None, 8)['state'] == 'wait'
+    assert dc('SHORT', None, None, None, 8)['state'] == 'wait'
+    # очікування: лише НОВИЙ блок (видимий після wait_from)
+    assert dc('SHORT', _obs('Bear', 1_000), None, 10_000, 8)['state'] == 'wait'
+    assert dc('SHORT', _obs('Bull', 10_000), None, 10_000, 8)['state'] == 'against'
+    r = dc('SHORT', _obs('Bear', 10_000), None, 10_000, 8)
+    assert r['state'] == 'ok' and r['mode'] == 'new'
+
+
+def test_engine_waits_for_new_vob_then_revalidates_1012():
+    papers = []
+    eng = _engine(papers)
+    eng._track = {'XUSDT': {'src': 'wl', 'SHORT': _d()}}
+    eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
+    eng._vob_obs15 = lambda S, p: _obs('Bear', 1_000)
+    # останній 5m проти → чекаємо
+    eng._vob_obs = lambda S, p: (_obs('Bull', 1_000), 104.0)
+    assert eng.entry_scan(20_000) == 0 and eng._vwait['XUSDT|SHORT|100'] == 20_000
+    # старий блок у бік (той самий, що був) — не новий
+    eng._vob_obs = lambda S, p: (_obs('Bear', 1_000), 104.0)
+    assert eng.entry_scan(20_300) == 0
+    # новий VOB 5m у бік → вхід
+    eng._vob_obs = lambda S, p: (_obs('Bear', 20_000), 104.0)
+    assert eng.entry_scan(23_000) == 1 and len(papers) == 1
+    en = eng._entered['XUSDT|SHORT|100']
+    assert en['mode'] == 'new' and en['q15'] == 'with' and 'XUSDT|SHORT|100' not in eng._vwait
+
+
+def test_engine_drops_invalid_pattern_while_waiting_1012():
+    papers = []
+    eng = _engine(papers)
+    eng._track = {'XUSDT': {'src': 'wl', 'SHORT': _d()}}
+    eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
+    eng._vob_obs15 = lambda S, p: None
+    eng._vob_obs = lambda S, p: (_obs('Bull', 1_000), 104.0)
+    eng.entry_scan(20_000)
+    # ціна пройшла голову → патерн знято назавжди, новий VOB уже не відкриває
+    eng._vob_obs = lambda S, p: (_obs('Bear', 20_000), 112.0)
+    assert eng.entry_scan(23_000) == 0 and papers == []
+    assert 'XUSDT|SHORT|100' in eng._gone and eng.entry_candidates() == []
+
+
 if __name__ == '__main__':
     import sys
     fails = 0
@@ -158,3 +212,4 @@ if __name__ == '__main__':
             except Exception as e:
                 fails += 1; import traceback; traceback.print_exc(); print('FAIL', k)
     sys.exit(1 if fails else 0)
+

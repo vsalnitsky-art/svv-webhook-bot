@@ -551,6 +551,7 @@ def stats(recs: List[Dict]) -> Dict:
     cs = [dict(_agg(v), symbol=S, src=v[-1].get('src')) for S, v in coins.items()]
     cs.sort(key=lambda x: (-x['coef'], -x['n']))
     return {'all': _agg(done), 'src': by('src'), 'side': by('side'), 'grade': by('grade'),
+            'q15': by('q15'), 'vob_mode': by('vob_mode'),
             'coins': cs[:40], 'open': sum(1 for r in recs or [] if not r.get('done'))}
 
 
@@ -889,6 +890,79 @@ def vob_entry_check(side: str, obs: Optional[Dict], after_t, swing_length: int =
     return out
 
 
+def _latest_side(obs: Optional[Dict]) -> Tuple[Optional[str], Optional[Dict], float]:
+    """`latest_ob` детектора → (бік | None для breaker / немає, блок, момент видимості)."""
+    lo = (obs or {}).get('latest_ob') if obs else None
+    if not lo:
+        return None, None, 0.0
+    try:
+        ft = float(lo.get('formation_time') or lo.get('start_time') or 0)
+    except (TypeError, ValueError):
+        ft = 0.0
+    if ft > 1e11:
+        ft /= 1000.0
+    if lo.get('breaker'):
+        return None, lo, ft
+    return ('LONG' if lo.get('type') == 'Bull' else 'SHORT'), lo, ft
+
+
+def vob_entry_decide(side: str, obs5: Optional[Dict], obs15: Optional[Dict], wait_from=None,
+                     swing_length: int = 10) -> Dict:
+    """10.12 — правило входу сформованого QM (ЧИСТА):
+      • перший погляд (`wait_from` = None): ОСТАННІЙ VOB 5m на графіку в бік угоди
+        (не breaker) → `ok` одразу. 15m — лише уточнення якості: останній VOB 15m теж у
+        бік → `q15='with'` (повне підтвердження), інакше `against` / `none` (гірший
+        варіант, але НЕ блокує);
+      • останнього VOB 5m у бік немає → `wait`: далі чекаємо НОВИЙ VOB 5m у бік, тобто
+        блок, що став видимим (ft + swing·5m) ПІСЛЯ `wait_from`; новий блок проти →
+        `against` (відкат, чекаємо далі).
+    → {'state', 'mode': last | new, 'q15', 'vob', 'vob15', 'why'}."""
+    sd = str(side or '').upper()
+    out = {'state': 'wait', 'mode': 'last' if wait_from is None else 'new', 'q15': 'none',
+           'vob': None, 'vob15': None, 'why': ''}
+    if sd not in ('LONG', 'SHORT'):
+        out['why'] = 'немає боку'
+        return out
+    s5, lo5, ft5 = _latest_side(obs5)
+    seen5 = ft5 + max(1, int(swing_length or 1)) * VOB_TF_SEC if ft5 else 0.0
+    if lo5 is not None:
+        try:
+            top, bot = float(lo5['top']), float(lo5['bottom'])
+        except (KeyError, TypeError, ValueError):
+            top = bot = None
+        out['vob'] = {'side': s5, 't': int(ft5), 'seen_t': int(seen5), 'top': top, 'bottom': bot,
+                      'breaker': bool(lo5.get('breaker'))}
+    if wait_from is None:
+        if s5 == sd:
+            out['state'] = 'ok'
+            out['why'] = f'📦 останній VOB 5m {sd} на графіку'
+        else:
+            out['why'] = ('останній VOB 5m проти' if s5 else
+                          'останнього VOB 5m у бік немає') + ' — чекаємо НОВИЙ VOB 5m у бік'
+    else:
+        try:
+            wf = float(wait_from)
+        except (TypeError, ValueError):
+            wf = 0.0
+        if not s5 or seen5 <= wf:
+            out['why'] = 'чекаємо НОВИЙ VOB 5m у бік угоди'
+        elif s5 == sd:
+            out['state'] = 'ok'
+            out['why'] = f'📦 новий VOB 5m {sd} у бік угоди'
+        else:
+            out['state'] = 'against'
+            out['why'] = f'📦 новий VOB 5m {s5} проти — відкат, чекаємо наступний'
+    s15, lo15, ft15 = _latest_side(obs15)
+    if lo15 is not None:
+        out['vob15'] = {'side': s15, 't': int(ft15), 'breaker': bool(lo15.get('breaker'))}
+    out['q15'] = 'with' if s15 == sd else ('against' if s15 else 'none')
+    if out['state'] == 'ok':
+        out['why'] += (' · ✅ 15m теж у бік (повне підтвердження)' if out['q15'] == 'with' else
+                       ' · ⚠ 15m ' + ('проти' if out['q15'] == 'against' else 'немає') +
+                       ' (гірший варіант, не блокує)')
+    return out
+
+
 def entry_levels(d: Dict, price) -> Optional[Dict]:
     """Рівні угоди на ВХОДІ за VOB (ЧИСТА): вхід = поточна ціна, SL = стоп патерну
     (голова ± 0.1·ATR, не ближче 1·ATR від входу), цілі — те саме правило
@@ -1043,6 +1117,7 @@ class QmEngine:
         self._sup_ltf = 0
         self._entered: Dict = {}      # 'SYM|key' → час входу за VOB (один вхід на патерн)
         self._v5: Dict = {}           # 'SYM|key' → останній стан перевірки VOB 5m (показ)
+        self._vwait: Dict = {}        # 10.12: 'SYM|key' → з якого моменту чекаємо НОВИЙ VOB 5m
         self._v5_done = 0
         self._dirty = False
         self._stop = False
@@ -1071,6 +1146,8 @@ class QmEngine:
                 self._entered = {k: v for k, v in ent.items() if entry_valid(v)}
                 self._stat['legacy_entries'] = len(ent) - len(self._entered)
                 self._btc_bias = int(st.get('btc') or 0)
+                self._vwait = {k: float(v) for k, v in (st.get('vwait') or {}).items()
+                               if k not in self._entered and k not in self._gone}
         except Exception:
             pass
 
@@ -1101,7 +1178,8 @@ class QmEngine:
                         'entered': dict(sorted(self._entered.items(),
                                                key=lambda kv: (kv[1] or {}).get('t', 0)
                                                if isinstance(kv[1], dict) else kv[1])[-GONE_MAX:]),
-                        'gone': dict(sorted(self._gone.items(), key=lambda kv: kv[1])[-GONE_MAX:])}
+                        'gone': dict(sorted(self._gone.items(), key=lambda kv: kv[1])[-GONE_MAX:]),
+                        'vwait': dict(sorted(self._vwait.items(), key=lambda kv: kv[1])[-GONE_MAX:])}
             self.db.set_setting(DB_STATE, blob)
             self._dirty = False
         except Exception as e:
@@ -1540,7 +1618,15 @@ class QmEngine:
         return p
 
     def _vob_obs(self, S: str, p: Dict):
-        bars = norm_bars(self._fetch(S, VOB_TF, VOB_FETCH))     # з ЖИВОЮ — як бокс на графіку
+        return self._vob_obs_tf(S, p, VOB_TF)
+
+    def _vob_obs15(self, S: str, p: Dict):
+        """10.12: останній VOB 15m — лише уточнення якості входу."""
+        obs, _px = self._vob_obs_tf(S, p, '15m')
+        return obs
+
+    def _vob_obs_tf(self, S: str, p: Dict, tf: str):
+        bars = norm_bars(self._fetch(S, tf, VOB_FETCH))     # з ЖИВОЮ — як бокс на графіку
         if len(bars) < int(p['swing_length']) + 5:
             return None, None
         try:
@@ -1591,12 +1677,41 @@ class QmEngine:
         with ThreadPoolExecutor(max_workers=WORKERS) as ex:
             list(ex.map(run, syms))
         n = 0
+        o15: Dict = {}
         for S, src, side, d in cands:
             obs, px = got.get(S) or (None, None)
             gk = f"{S}|{d.get('key')}"
-            chk = vob_entry_check(side, obs, (d.get('times') or {}).get('mss'), p['swing_length'])
+            # 10.12: патерн ще валідний? ціна за головою → більше до нього не повертаємось
+            if px is not None and entry_levels(d, px) is None:
+                with self._lock:
+                    self._gone[gk] = now
+                    self._vwait.pop(gk, None)
+                    self._v5[gk] = {'state': 'dead', 'why': 'ціна пройшла голову — патерн невалідний', 't': now}
+                    tr = self._track.get(S) or {}
+                    if (tr.get(side) or {}).get('key') == d.get('key'):
+                        tr.pop(side, None)
+                        self._end(dict(d, S=S, src=src, stage='broken', why='head',
+                                       why_ua=REASON_UA.get('head', 'ціна пройшла голову')), now)
+                    self._dirty = True
+                continue
             with self._lock:
-                self._v5[gk] = {'state': chk['state'], 'why': chk['why'], 'vob': chk['vob'], 't': now}
+                wf = self._vwait.get(gk)
+            chk = vob_entry_decide(side, obs, None, wf, p['swing_length'])
+            if chk['state'] == 'ok':
+                if S not in o15:
+                    try:
+                        o15[S] = self._vob_obs15(S, p)
+                    except Exception as e:
+                        o15[S] = None
+                        self._stat['last_err'] = f'VOB 15m {S}: {e}'[:200]
+                chk = vob_entry_decide(side, obs, o15.get(S), wf, p['swing_length'])
+            with self._lock:
+                if wf is None and chk['state'] != 'ok':
+                    self._vwait[gk] = now          # останнього VOB у бік немає → чекаємо НОВИЙ
+                    self._dirty = True
+                self._v5[gk] = {'state': chk['state'], 'why': chk['why'], 'vob': chk['vob'],
+                                'mode': chk['mode'], 'q15': chk['q15'], 'wait_from': self._vwait.get(gk),
+                                't': now}
             if chk['state'] != 'ok' or px is None:
                 continue
             if self._vob_enter(S, src, side, d, chk, px, now):
@@ -1617,7 +1732,9 @@ class QmEngine:
                 return False          # 10.12: лише повністю сформований патерн
             self._entered[gk] = {'t': now, 'side': side, 'price': lv['entry'], 'lv': lv,
                                  'vob': chk.get('vob'), 'stage': d.get('stage'),
+                                 'mode': chk.get('mode'), 'q15': chk.get('q15'), 'vob15': chk.get('vob15'),
                                  'times': dict(d.get('times') or {}, entry=now)}
+            self._vwait.pop(gk, None)
             self._dirty = True
         de = dict(d, stage='signal', entry=lv['entry'], sl=lv['sl'], risk=lv['risk'],
                   risk_pct=lv['risk_pct'], tgt=lv.get('tgt'), rr1=lv.get('rr1'), rr2=lv.get('rr2'),
@@ -1628,7 +1745,7 @@ class QmEngine:
         rec = shadow_new(de, S, src, now)
         if rec:
             rec.update(entry_by='vob5', pattern_stage=d.get('stage'), rr2=lv.get('rr2'),
-                       vob=chk.get('vob'))
+                       vob=chk.get('vob'), vob_mode=chk.get('mode'), q15=chk.get('q15'))
             with self._lock:
                 self._shadow.append(rec)
                 self._shadow = self._shadow[-SHADOW_MAX:]

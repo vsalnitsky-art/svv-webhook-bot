@@ -7114,10 +7114,17 @@ function _qmRow(r) {
 const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['⏳', 'запізно', '#fbbf24'],
                  tp1: ['🎯', 'TP1 пройдено — відпрацьовано', '#94a3b8'], tgt: ['🏁', 'TP2 пройдено — відпрацьовано', '#94a3b8'], stop: ['✕', 'за SL — зламано', '#f87171'],
                  nodata: ['·', 'немає ціни', '#64748b']};
-const _QM_V5 = {wait: ['⏳ патерн готовий — чекаємо VOB 5m', '#94a3b8'], against: ['↩ VOB 5m проти — відкат', '#fbbf24'],
-               ok: ['📦 VOB 5m у бік', '#4ade80']};
+const _QM_V5 = {wait: ['⏳ чекаємо НОВИЙ VOB 5m у бік', '#94a3b8'], against: ['↩ новий VOB 5m проти — відкат', '#fbbf24'],
+               ok: ['📦 VOB 5m у бік', '#4ade80'], dead: ['✕ патерн невалідний', '#f87171']};
+// 10.12: вхід — останній VOB 5m на графіку у бік (15m — уточнення) або НОВИЙ VOB 5m після очікування
 function _qmV5HTML(r) {
-    if (r.entered) return '<div style="color:#4ade80;font-size:10px">📦 вхід за VOB 5m</div>';
+    if (r.entered) {
+        const e = r.entered, q = e.q15 === 'with' ? ' · ✅ 15m' : (e.q15 ? ' · ⚠ без 15m' : '');
+        const m = e.mode === 'new' ? 'новий' : (e.mode === 'last' ? 'останній' : '');
+        return '<div style="color:#4ade80;font-size:10px" title="' + (e.q15 === 'with'
+            ? 'Повне підтвердження: VOB 5m і VOB 15m у бік угоди' : 'VOB 15m у бік не було — гірший варіант, не блокує')
+            + '">📦 вхід: ' + m + ' VOB 5m' + q + '</div>';
+    }
     if (!r.v5 || !(_qmData && _qmData.settings && _qmData.settings.entry_mode === 'vob5')) return '';
     const m = _QM_V5[r.v5.state] || _QM_V5.wait;
     return '<div style="color:' + m[1] + ';font-size:10px" title="' + (r.v5.why || '') + '">' + m[0] + '</div>';
@@ -7173,6 +7180,9 @@ function qmRender() {
     Object.entries(st.src || {}).forEach(([k, a]) => { h += _qmAgg(a, su[k] || k); });
     Object.entries(st.side || {}).forEach(([k, a]) => { h += _qmAgg(a, k === 'LONG' ? '🟢 LONG' : '🔴 SHORT'); });
     Object.entries(st.grade || {}).forEach(([k, a]) => { h += _qmAgg(a, 'Клас ' + k); });
+    const _q15L = {with: '📦 вхід + 15m у бік (повне)', against: '📦 вхід, 15m проти', none: '📦 вхід, 15m немає'};
+    Object.entries(st.q15 || {}).forEach(([k, a]) => { h += _qmAgg(a, _q15L[k] || k); });
+    Object.entries(st.vob_mode || {}).forEach(([k, a]) => { h += _qmAgg(a, k === 'new' ? '📦 за НОВИМ VOB 5m' : '📦 за останнім VOB 5m'); });
     const gs = st.gates || {};
     if (gs.pass && gs.pass.n) h += _qmAgg(gs.pass, '🚦 ворота пропустили');
     Object.entries(gs.cut || {}).forEach(([k, a]) => { h += _qmAgg(a, '⛔ ' + k); });
