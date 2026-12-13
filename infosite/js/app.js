@@ -2389,10 +2389,16 @@
     if (s && /завантаж|очіку|рахуєть|loading|загруз/i.test(s) && !/не вдалося|не завантажилась|помилка|error|fail/i.test(s)) { setLoading(); return; }
     n.textContent = s; n.style.display = s ? "" : "none";
   }
+  function chartLoading(on) {
+    var box = $("#iw-box");
+    if (box) box.classList.toggle("is-loading", !!on);
+  }
   function setLoading() {
     /* Єдиний вигляд процесу завантаження скрізь: лого → LOADING → круг.
-       Жодних додаткових текстів. */
+       Жодних додаткових текстів. Непрозорий шар перекриває й попередні
+       свічки, й SVG-малюнки / QM-позиції до фінального рендера монети. */
     var n = $("#iw-note"); if (!n) return;
+    chartLoading(true);
     n.innerHTML = '<span class="chart-loading"><img src="' + vsvLogoSrc() + '" alt="VSV"><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></span>';
     n.style.display = "";
   }
@@ -3013,6 +3019,9 @@
     setWait(c);
     
     if (window.VSV_PRO) { try { window.VSV_PRO.onData(IW, c); } catch (err) { console.error("[VSV_PRO]", err); } }
+    /* Показуємо графік лише після даних, масштабу, малюнків і позицій.
+       Проміжний кешований кадр лишається під непрозорим лоадером. */
+    if (o.length || !String(c.reason || "")) chartLoading(false);
   }
 
   /* 02.12: СКЛЕЮВАННЯ СВІЧОК. Закриті свічки не змінюються, тож історію тягнемо
@@ -3113,7 +3122,7 @@
     var cur = IW.coin && IW.coin.symbol === sym && IW.coin.tf === IW.tf && IW.coin.ohlc && IW.coin.ohlc.length ? IW.coin.ohlc : null;
     var baseP = cur ? Promise.resolve(cur) : HIST.get(hk).then(function (h) {
       if (h && req === coinSeq && want === iwKey() && IW.series && force) {
-        try { IW.series.setData(h); IW.lastT = null; centerView(h.length); setNote(""); } catch (e) {}   // миттєвий показ з кешу
+        try { IW.series.setData(h); IW.lastT = null; centerView(h.length); setLoading(); } catch (e) {}   // кеш готує хвіст, але не показує проміжний кадр
       }
       return h;
     }, function () { return null; });
@@ -3136,7 +3145,7 @@
       if (!c.ok || c.ob_wait || c.vob_wait || c.hl_wait || c.sbr_wait || c.vol_wait || (c.vsplit && c.vsplit.fill)) setTimeout(function () { if (req === coinSeq && want === iwKey()) loadCoin(false, true); }, 4000);
       return c;
     }).catch(function (e) {
-      if (req === coinSeq) setNote("не вдалося завантажити графік");
+      if (req === coinSeq) { setNote("не вдалося завантажити графік"); chartLoading(false); }
       if (e && (e.status === 401 || e.status === 403)) throw e;
       return null;
     });
