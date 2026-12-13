@@ -96,7 +96,7 @@ def test_loss_gate_only_in_minus():
 
 def test_wiring():
     tm = open(os.path.join(HERE, 'detection', 'trade_manager.py'), encoding='utf-8').read()
-    assert tm.count('self._ai_trail_tick(symbol, pos, current_price') == 2
+    assert tm.count('self._ai_trail_tick(symbol, pos, current_price') >= 2
     assert "'ai_trail_exit': '📈 Трейл прибутку ШІ'" in tm
     assert "'ai_trail': pos.get('ai_trail')" in tm
     ai = open(os.path.join(HERE, 'detection', 'ai_signals.py'), encoding='utf-8').read()

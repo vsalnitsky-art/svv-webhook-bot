@@ -2125,6 +2125,14 @@ class TradeManager:
         except Exception:
             pass
         try:
+            from detection import quasimodo as _qmm
+            out += _qmm.qm_journey(rec.get('qm'))
+            if rec.get('qm_trail_at'):
+                out.append({'t': float(rec['qm_trail_at']), 'event': 'qm', 'source': 'QM',
+                            'side': rec.get('side'), 'detail': '🔱 QM: TP-1 відпрацьовано → трейлінг-стоп ШІ'})
+        except Exception:
+            pass
+        try:
             from detection import trade_research as tr
             out += tr.journey_events(rec.get('research') or {})
             sm = rec.get('research_summary')
@@ -2439,10 +2447,11 @@ class TradeManager:
         # виходу бота, автопілот, трейли й стратегічні SL/TP її не чіпають;
         # захист — стоп плану ШІ (Manual SL) і дії людини.
         _ai = (not _manual) and self._ai_owned(pos)
+        _qm = (not _manual) and (not _ai) and self._qm_owned(pos)
         if _ai:
             if self._ai_exit_tick(symbol, pos, current_price, False):
                 return
-        elif not _manual:
+        elif not _manual and not _qm:
             self._auto_ob_manual_sl(symbol, pos, current_price)
             # 🔮/🧠 Самостійні правила виходу (Forecast 1H / 4H / Decision).
             # Стоять ПЕРЕД перевіркою Manual SL/TP: якщо вердикт розвернувся,
@@ -2454,14 +2463,17 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, False, current_price)
-        if not _manual and not _ai and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
+        if not _manual and not _ai and not _qm and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 📈 Трейл прибутку ШІ (07.12): тінь усіх варіантів + застосований мозком.
         if _ai and self._ai_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
+        # 🔱 QM (13.12): до TP-1 — лише SL / TP-1; після TP-1 — трейл ШІ.
+        if _qm and self._qm_trail_tick(symbol, pos, current_price, False, _lo, _hi):
+            return
         # 🎯 Вихід на кульмінації: звичайні угоди — за `use_exh_exit`, угоди ШІ —
         # за налаштуванням ШІ `exh_exit` (24.11).
-        if (not _manual and (self._ai_exh_on() if _ai else True)
+        if (not _manual and not _qm and (self._ai_exh_on() if _ai else True)
                 and self._exh_exit_tick(symbol, pos, current_price, False, _lo, _hi, force=_ai)):
             return
         self._check_manual_tp1(symbol, pos, current_price, False, _lo, _hi)
@@ -2481,7 +2493,7 @@ class TradeManager:
         # automatic exit logic and management actions below are bypassed.
         # The position lives or dies by the operator's hand.
         # 🤖 Угода ШІ — так само: решту автоматики бота пропускаємо (її веде ШІ).
-        if pos.get('manual_mode') or _ai:
+        if pos.get('manual_mode') or _ai or _qm:
             return
 
         # === 🤖 Bot-side SOFT exit (independent of exchange SL/TP) ===
@@ -3142,10 +3154,11 @@ class TradeManager:
         # 📌 Manual — той самий гейт, що в реальній книзі (паперова ДЗЕРКАЛИТЬ).
         _manual = self._manual_locked(pos)
         _ai = (not _manual) and self._ai_owned(pos)     # 🤖 угода ШІ — лише ШІ
+        _qm = (not _manual) and (not _ai) and self._qm_owned(pos)   # 🔱 QM retest
         if _ai:
             if self._ai_exit_tick(symbol, pos, current_price, True):
                 return
-        elif not _manual:
+        elif not _manual and not _qm:
             self._auto_ob_manual_sl(symbol, pos, current_price)
             # 🔮/🧠 Самостійні правила виходу (Forecast 1H / 4H / Decision).
             if self._check_signal_exits(symbol, pos, current_price, True):
@@ -3155,11 +3168,13 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, True, current_price)
-        if not _manual and not _ai and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
+        if not _manual and not _ai and not _qm and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
-        if (not _manual and (self._ai_exh_on() if _ai else True)
+        if _qm and self._qm_trail_tick(symbol, pos, current_price, True, _lo, _hi):
+            return
+        if (not _manual and not _qm and (self._ai_exh_on() if _ai else True)
                 and self._exh_exit_tick(symbol, pos, current_price, True, _lo, _hi, force=_ai)):
             return
         self._check_manual_tp1(symbol, pos, current_price, True, _lo, _hi)
@@ -3176,7 +3191,7 @@ class TradeManager:
             return
 
         # === 🤖 Bot-side SOFT exit (same rules as real; paper computes PnL) ===
-        if not pos.get('manual_mode') and not _ai:
+        if not pos.get('manual_mode') and not _ai and not _qm:
             soft_reason = self._bot_soft_exit(cur_pnl, _peak)
             if soft_reason:
                 self._close_shadow(symbol, current_price, reason=soft_reason)
@@ -3193,14 +3208,14 @@ class TradeManager:
             _exsnap = self._ff_exit_snapshot(symbol)
             if _exsnap:
                 pos['ff_exit_at_peak'] = _exsnap
-        if not pos.get('manual_mode') and not _ai and self._rev_persisted(pos, _rev_hard, _tf_sec):
+        if not pos.get('manual_mode') and not _ai and not _qm and self._rev_persisted(pos, _rev_hard, _tf_sec):
             self._close_shadow(symbol, current_price, reason='ctr_reversal_after_peak')
             return
 
         # === Automatic exits — paper now MIRRORS the real book so paper PnL ===
         # === reflects what a live trade would actually do (SL/TP/trailing/BE/  ===
         # === time-stop/HTF-flip). Bypassed in manual mode, same as real.      ===
-        if pos.get('manual_mode') or _ai:
+        if pos.get('manual_mode') or _ai or _qm:
             return
         s = self._settings
         # 1) Hard Stop Loss / Take Profit.
@@ -4986,7 +5001,7 @@ class TradeManager:
                                        ('exh_exit', msg))
 
     def _ai_trail_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
-                       lo=None, hi=None) -> bool:
+                       lo=None, hi=None, force: bool = False) -> bool:
         """📈 Трейл прибутку угоди ШІ (07.12). Кожен тік: тінь УСІХ варіантів
         (`ai_trail.track`, пише `pos['ai_trail']`), а варіант, обраний мозком
         (`AiEngine.trail_pick`: найкращий у тіні для сценарію / загалом, або
@@ -5011,11 +5026,13 @@ class TradeManager:
         except Exception:
             return False
         mode = ai_s.get('profit_trail') if ai_s.get('profit_trail') in at.MODES else 'learn'
+        if force:
+            mode = 'on'           # 🔱 QM після TP-1: трейл вмикається завжди (13.12)
         if 'applied' not in st:
             key, why = None, ''
             try:
                 if eng is not None and hasattr(eng, 'trail_pick'):
-                    key, why = eng.trail_pick(pos.get('ai_scenario') or '', side, mode,
+                    key, why = eng.trail_pick(pos.get('ai_scenario') or ('QM' if force else ''), side, mode,
                                               ai_s.get('trail_variant'))
                 else:
                     key, why = at.pick(None, '', side, mode, ai_s.get('trail_variant'))
@@ -6247,10 +6264,71 @@ class TradeManager:
         except Exception:
             return False
 
+    @staticmethod
+    def _qm_owned(pos) -> bool:
+        """🔱 Угода QM режиму «retest» (13.12): до TP-1 її НЕ супроводжує ні ШІ, ні
+        решта автоматики бота — лише Manual SL / TP-1 / TP-2; після TP-1 — трейл ШІ.
+        Ознака — контекст патерну на позиції (`pos['qm']['mode'] == 'retest'`),
+        тож старі угоди QM поводяться як раніше. 📌 Manual — сильніший."""
+        try:
+            if not pos or pos.get('manual_mode'):
+                return False
+            q = pos.get('qm')
+            return isinstance(q, dict) and q.get('mode') == 'retest'
+        except Exception:
+            return False
+
+    def set_qm_context(self, symbol: str, is_shadow: bool, ctx: Dict) -> bool:
+        """🔱 13.12: усе про патерн QM → на позицію (хронологія угоди, карта графіка)."""
+        sym = (symbol or '').upper()
+        with self._lock:
+            pos = (self._shadow_positions if is_shadow else self._positions).get(sym)
+            if not pos or not isinstance(ctx, dict):
+                return False
+            pos['qm'] = dict(ctx)
+        self._persist_book(is_shadow)
+        return True
+
+    @staticmethod
+    def qm_trail_risk(pos) -> Optional[float]:
+        """Одиниця трейлу QM після TP-1 (ЧИСТА): відстань вхід → TP-1 у % (пройдений
+        рух). Варіант трейлу «1/0.5» озброюється рівно на TP-1 і тримає стоп на
+        ½ цієї відстані від піку, не гірший за беззбиток із комісіями."""
+        try:
+            en = float(pos.get('entry_price') or 0)
+            t1 = pos.get('manual_tp1') or (pos.get('qm') or {}).get('tp1')
+            t1 = float(t1)
+        except (TypeError, ValueError):
+            return None
+        if en <= 0 or t1 <= 0:
+            return None
+        return round(max(0.21, abs(t1 / en - 1) * 100.0), 4)
+
+    def _qm_trail_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool, lo=None, hi=None) -> bool:
+        """🔱 Після TP-1 угода QM переходить під трейл ШІ (одиниця = рух до TP-1)."""
+        if not pos.get('tp1_done'):
+            return False
+        ap = pos.get('ai_plan') if isinstance(pos.get('ai_plan'), dict) else {}
+        if ap.get('src') != 'qm_tp1':
+            rk = self.qm_trail_risk(pos)
+            if rk is None:
+                return False
+            pos['ai_plan'] = {'risk_pct': rk, 'src': 'qm_tp1'}
+            pos.pop('ai_trail', None)
+            pos['qm_trail_at'] = time.time()
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'sltp', f"🔱 QM: TP-1 відпрацьовано → супровід ШІ, трейлінг-стоп "
+                             f"(одиниця {rk:.2f}% = рух до TP-1)", side=pos.get('side'), source='QM')
+            except Exception:
+                pass
+            self._persist_book(is_shadow)
+        return self._ai_trail_tick(symbol, pos, current_price, is_shadow, lo, hi, force=True)
+
     def _auto_locked(self, pos) -> bool:
         """Чужа автоматика (Opposite OB, 🧱-автомат, закриття Fuel Filter) угоду
-        не чіпає: 📌 Manual АБО 🤖 угода ШІ."""
-        return self._manual_locked(pos) or self._ai_owned(pos)
+        не чіпає: 📌 Manual АБО 🤖 угода ШІ АБО 🔱 угода QM (retest)."""
+        return self._manual_locked(pos) or self._ai_owned(pos) or self._qm_owned(pos)
 
     def is_auto_locked(self, symbol: str, is_shadow: bool = False) -> bool:
         sym = (symbol or '').upper()
@@ -7646,7 +7724,7 @@ class TradeManager:
             'decision': {k: es.get(k) for k in ('verdict', 'recommended', 'prob_long',
                                                  'prob_short', 'headline')} if es else None,
             'ctr_open': pos.get('ctr_open'), 'ff_kind': pos.get('ff_kind'),
-            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'),
+            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ob4h_open': pos.get('ob4h_open'), 'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'), 'manual_tp1': pos.get('manual_tp1'),
             'manual_sl_hist': pos.get('manual_sl_hist'), 'leverage': pos.get('leverage'),
@@ -7983,7 +8061,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'),
+            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -8888,7 +8966,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'),
+            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -9560,7 +9638,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=True),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'),
+            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # 🧪 Risk-sizing snapshot (at open) + net $ result (with commissions).
             'paper_sizing': _psz,

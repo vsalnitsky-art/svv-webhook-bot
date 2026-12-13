@@ -44,8 +44,8 @@ def test_rr_does_not_decide():
 
 
 def test_default_mode_and_norm():
-    assert qm.settings_norm({})['entry_mode'] == 'vob5'
-    assert qm.settings_norm({'entry_mode': 'xx'})['entry_mode'] == 'vob5'
+    assert qm.settings_norm({})['entry_mode'] == 'retest'   # 13.12: деф. — ретест + VOB 15m/5m
+    assert qm.settings_norm({'entry_mode': 'xx'})['entry_mode'] == 'retest'
     assert qm.settings_norm({'entry_mode': 'signal'})['entry_mode'] == 'signal'
 
 
@@ -53,7 +53,7 @@ def _engine(papers):
     eng = qm.QmEngine(db=None, md=None, get_universe=lambda: {}, notify=lambda t: None,
                       paper=lambda S, side, d: papers.append((S, side, d)) or 'opened',
                       log=lambda *a: None)
-    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True})
+    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True, 'entry_mode': 'vob5'})
     return eng
 
 

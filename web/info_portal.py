@@ -677,6 +677,14 @@ def sbr_of(klines, tf, now=None):
     sigs = compute_signals(cb, b)
     if ms is not None:                    # 15m — лише «чіткі» сигнали Score = 100%
         sigs = [x for x in sigs if float(x.get('score') or 0) >= ms - 1e-6]
+    if str(tf).lower() == '1h':           # 🎚 13.12: діапазон Score 1H із налаштувань бота
+        try:
+            from detection import sbr_signals as _sb
+            eng = _sb.get_sbr_engine()
+            st = eng.get_settings() if eng else {}
+            sigs = [x for x in sigs if _sb.score_ok('1h', x.get('score'), st)]
+        except Exception:
+            pass
     for x in sigs[-SBR_SHOW:]:
         out.append({'side': x['side'], 't': to_sec(x['t']), 'ct': sig_close_sec(x, b), 'n': x.get('n'),
                     'trigger': x.get('trigger'), 'score': x.get('score'),
@@ -3434,6 +3442,33 @@ _qm_cache = {'at': 0.0, 'data': None}
 _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
             'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok')
+# 13.12: рішення по входу (професійні терміни) — режим «retest» (VOB 15m + VOB 5m)
+QM_DECISION_UA = {'exec': 'Вхід виконано', 'trigger': 'Очікуємо тригер VOB 5m',
+                  'notrade': 'No trade: VOB 15m не в бік', 'retest': 'Очікуємо ретест QML'}
+
+
+def qm_decision(r):
+    """ЧИСТА: рішення бота по входу для рядка QM. → {'state', 'label', 'why'} | None.
+    exec — угоду відкрито · trigger — VOB 15m у бік, чекаємо VOB 5m · notrade — останній
+    VOB 15m не в бік (вхід не розглядаємо) · retest — MSS є, ретесту ще немає."""
+    r = r or {}
+    v5 = r.get('v5') if isinstance(r.get('v5'), dict) else {}
+    if r.get('entry_ok'):
+        st, why = 'exec', ''
+        en = r.get('entered') if isinstance(r.get('entered'), dict) else {}
+        if en.get('trend') == 'against':
+            why = 'проти тренду VSV-Trend: TP-1 на ½ шляху QML → точка 4'
+        elif en.get('trend') == 'with':
+            why = 'за трендом VSV-Trend'
+    elif v5.get('state') == 'wait5':
+        st, why = 'trigger', v5.get('why') or ''
+    elif v5.get('state') == 'no15':
+        st, why = 'notrade', v5.get('why') or ''
+    elif r.get('stage') == 'mss':
+        st, why = 'retest', 'MSS підтверджено — ціна ще не повернулась у зону QML'
+    else:
+        return None
+    return {'state': st, 'label': QM_DECISION_UA[st], 'why': why}
 QM_SL_BUF_ATR = 0.1             # = quasimodo.SL_BUF_ATR (тест звіряє)
 QM_TARGET_R = 2.0               # = quasimodo.TARGET_R
 QM_SL_MIN_ATR = 1.0             # = quasimodo.SL_MIN_ATR (підлога стопу)
@@ -3451,7 +3486,7 @@ def qm_plan(r):
     if isinstance(lv, dict) and lv.get('entry') and lv.get('sl') and lv.get('tp2'):
         # 08.12: ЄДИНЕ джерело рівнів — `quasimodo.plan_levels` (рушій кладе в рядок)
         return {'entry': float(lv['entry']), 'sl': float(lv['sl']), 'tgt': float(lv.get('tgt') or lv['tp2']),
-                'tp1': lv.get('tp1'), 'tp2': float(lv['tp2']), 'tp2_kind': lv.get('tp2_kind'),
+                'tp1': lv.get('tp1'), 'tp2': float(lv['tp2']), 'tp2_kind': lv.get('tp2_kind'), 'tp1_kind': lv.get('tp1_kind'),
                 'rr1': lv.get('rr1'), 'rr2': lv.get('rr2'), 'risk': float(lv['risk']),
                 'risk_pct': lv.get('risk_pct'), 'planned': bool(lv.get('planned'))}
     sg = -1 if side == 'SHORT' else 1
@@ -3543,9 +3578,12 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
         plan = qm_plan(r)
         px = prices.get(r.get('symbol'))
         act = qm_actuality(r.get('side'), plan, px)
-        if act['state'] != 'ok':
+        dec = qm_decision(r)
+        if dec and dec['state'] == 'notrade':
+            continue          # 13.12: бот угоду не розглядає — на сайті не радимо
+        if act['state'] != 'ok' and not (dec and dec['state'] == 'exec' and act['state'] in ('late', 'nodata')):
             continue          # 07.12: запізно / пройшов TP1 / за SL / без ціни — на сайті не показуємо
-        d['plan'], d['act'], d['price'] = plan, act, px
+        d['plan'], d['act'], d['price'], d['dec'] = plan, act, px, dec
         out.append(d)
     out.sort(key=lambda x: (-QM_NEAR_STAGES.index(x['stage']), -(x.get('score') or 0)))
     return out[:limit]
@@ -3573,6 +3611,130 @@ def qm_payload(now=None):
     except Exception as e:
         data['error'] = str(e)[:160]
     c['at'], c['data'] = now, data
+    return data
+
+
+# ─── 🔱 13.12: КАРТА QM ДЛЯ ГРАФІКА — з активних патернів і з угод (`pos['qm']`) ───
+QM_MAP_DAYS = 7
+QM_MAP_MAX = 6
+
+
+def qm_map_from_ctx(ctx, sym=None):
+    """ЧИСТА: контекст патерну угоди (`quasimodo.trade_context`) → рядок формату
+    `qmRoadmap` інфосайту (точки, зона, рівні угоди, час етапів)."""
+    if not isinstance(ctx, dict) or ctx.get('side') not in ('LONG', 'SHORT'):
+        return None
+    t = {k: v for k, v in (ctx.get('times') or {}).items() if isinstance(v, (int, float))}
+    plan = None
+    if ctx.get('entry') and ctx.get('sl'):
+        try:
+            e, sl = float(ctx['entry']), float(ctx['sl'])
+            plan = {'entry': e, 'sl': sl, 'tp1': ctx.get('tp1'), 'tp2': ctx.get('tp2'),
+                    'tgt': ctx.get('tp2'), 'tp2_kind': ctx.get('tp2_kind'), 'rr1': ctx.get('rr1'),
+                    'risk_pct': ctx.get('risk_pct'), 'planned': False, 'tp1_kind': ctx.get('tp1_kind')}
+        except (TypeError, ValueError):
+            plan = None
+    return {'symbol': (sym or ctx.get('S') or '').upper(), 'side': ctx['side'], 'key': ctx.get('key'),
+            'stage': 'signal' if plan else (ctx.get('pattern_stage') or 'retest'),
+            'h1': ctx.get('h1'), 'l1': ctx.get('l1'), 'head': ctx.get('head'), 'mss': ctx.get('mss'),
+            'zone': ctx.get('zone'), 'qml': ctx.get('qml'), 'times': t,
+            'history': [{'stage': k, 't': v} for k, v in sorted(t.items(), key=lambda x: x[1])],
+            'plan': plan, 'score': ctx.get('score'), 'grade': ctx.get('grade'),
+            'trend': ctx.get('trend'), 'tf': ctx.get('tf'), 'src': 'trade'}
+
+
+def qm_map_payload(sym, with_trades=False, now=None):
+    """🔱 Карта QM монети: активні патерни рушія (як таблиця) + за правом — угоди
+    бота з контекстом патерну (відкриті й закриті за QM_MAP_DAYS). Лише читання."""
+    now = time.time() if now is None else now
+    S = str(sym or '').upper().strip()
+    out = {'ok': True, 'symbol': S, 'maps': [], 'tf': None}
+    if not S:
+        return out
+    try:
+        import sys as _sys
+        m = _sys.modules.get('detection.quasimodo')
+        eng = m.get_qm_engine() if m and hasattr(m, 'get_qm_engine') else None
+        if eng is not None:
+            st = eng.state()
+            out['tf'] = (st.get('settings') or {}).get('tf')
+            for r in st.get('rows') or []:
+                if (r or {}).get('symbol') == S and r.get('stage') in QM_NEAR_STAGES:
+                    d = {k: r.get(k) for k in _QM_KEYS}
+                    d['times'] = {k: v for k, v in (r.get('times') or {}).items() if isinstance(v, (int, float))}
+                    d['plan'] = qm_plan(r)
+                    d['src'] = 'pattern'
+                    out['maps'].append(d)
+    except Exception as e:
+        out['error'] = str(e)[:160]
+    if with_trades:
+        try:
+            from detection.trade_manager import get_trade_manager
+            tm = get_trade_manager()
+            recs = []
+            if tm is not None:
+                with tm._lock:
+                    for book in (tm._positions, tm._shadow_positions):
+                        p = book.get(S)
+                        if p and isinstance(p.get('qm'), dict):
+                            recs.append((float(p.get('opened_at') or now), p['qm']))
+                    for c in list(tm._closed_trades) + list(tm._shadow_closed):
+                        if (str(c.get('symbol') or '').upper() == S and isinstance(c.get('qm'), dict)
+                                and now - float(c.get('closed_at') or 0) < QM_MAP_DAYS * 86400):
+                            recs.append((float(c.get('opened_at') or 0), c['qm']))
+            recs.sort(key=lambda x: -x[0])
+            for _t, ctx in recs[:QM_MAP_MAX]:
+                mp = qm_map_from_ctx(ctx, S)
+                if mp:
+                    out['maps'].append(mp)
+        except Exception as e:
+            out['error'] = str(e)[:160]
+    return out
+
+
+# ─── 🧠 13.12: ВЕРДИКТ DECISION ПО МОНЕТІ — у шапку графіка кабінету ────────
+DEC_TTL = 30.0
+_dec_cache = {}
+DEC_VERDICT_UA = {'good': 'СИЛЬНИЙ', 'marginal': 'СЕРЕДНІЙ', 'poor': 'СЛАБКИЙ'}
+
+
+def decision_view(dec):
+    """ЧИСТА: `compute_decision` → два рядки шапки (як банер Decision бота)."""
+    if not isinstance(dec, dict) or not dec.get('headline'):
+        return None
+    rec = str(dec.get('recommended') or 'NEUTRAL').upper()
+    return {'recommended': rec, 'headline': str(dec.get('headline')),
+            'verdict': dec.get('verdict'), 'verdict_ua': DEC_VERDICT_UA.get(dec.get('verdict'), ''),
+            'confidence': dec.get('confidence'), 'rationale': str(dec.get('rationale') or ''),
+            'prob_long': dec.get('prob_long'), 'prob_short': dec.get('prob_short')}
+
+
+def decision_payload(sym, now=None):
+    now = time.time() if now is None else now
+    S = str(sym or '').upper().strip()
+    if not S:
+        return {'ok': False, 'error': 'symbol'}
+    c = _dec_cache.get(S)
+    if c and now - c[0] < DEC_TTL:
+        return c[1]
+    data = {'ok': False, 'symbol': S, 'ts': now}
+    try:
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        px = (_vsv_prices([S]) or {}).get(S)
+        if tm is not None and px:
+            v = decision_view(tm.compute_decision(S, float(px), force=True))
+            if v:
+                data = dict(v, ok=True, symbol=S, ts=now)
+            else:
+                data['error'] = getattr(tm, '_decision_err', '') or 'немає вердикту'
+        else:
+            data['error'] = 'немає ціни' if tm is not None else 'TM недоступний'
+    except Exception as e:
+        data['error'] = str(e)[:160]
+    if len(_dec_cache) > 300:
+        _dec_cache.clear()
+    _dec_cache[S] = (now, data)
     return data
 
 
@@ -3854,6 +4016,24 @@ def register_info_portal(app):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(qm_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/qm-map')
+    def api_info_qm_map():
+        """🔱 Карта QM монети для графіка (13.12): патерни рушія + угоди (адмін)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(qm_map_payload(request.args.get('symbol'), with_trades=bool(_perms().get('sec_paper'))))
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/decision')
+    def api_info_decision():
+        """🧠 Вердикт Decision по монеті — у шапку графіка (13.12, кеш 30с)."""
+        if not _perms().get('sec_terminal'):
+            return _no('sec_terminal')
+        r = jsonify(decision_payload(request.args.get('symbol')))
         r.headers['Cache-Control'] = 'no-store'
         return r
 

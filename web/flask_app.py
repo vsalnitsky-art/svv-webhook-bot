@@ -4174,7 +4174,7 @@ def register_api_routes(app):
             patch = {k: data[k] for k in ('enabled', 'tg_enabled', 'tg_1h', 'tg_4h', 'tg_tfs',
                                           'alarm_on', 'alarm_symbol', 'alarm_tf',
                                           'alarm_tfs', 'alarm_side', 'alarm_tm', 'alarm_src',
-                                          'alarm_ai', 'vsv_on')
+                                          'alarm_ai', 'vsv_on', 'score_1h_min', 'score_1h_max')
                      if k in data}
             return jsonify({'ok': True, 'settings': eng.update_settings(patch)})
         except Exception as e:
@@ -4207,10 +4207,15 @@ def register_api_routes(app):
             sym = str(data.get('symbol') or '').upper().strip()
             if not sym:
                 return jsonify({'ok': False, 'reason': 'немає символу'})
-            st = eng.set_tg_symbol(sym, bool(data.get('on')))
+            tfs = data.get('tfs') if isinstance(data.get('tfs'), list) else None
+            try:
+                st = eng.set_tg_symbol(sym, bool(data.get('on')), tfs)
+            except TypeError:
+                st = eng.set_tg_symbol(sym, bool(data.get('on')))
             return jsonify({'ok': True, 'symbol': sym,
                             'on': sym in st['tg_symbols'],
-                            'tg_symbols': st['tg_symbols']})
+                            'tg_symbols': st['tg_symbols'],
+                            'tg_sym_tfs': st.get('tg_sym_tfs') or {}})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 

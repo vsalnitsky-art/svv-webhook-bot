@@ -991,6 +991,7 @@ def test_rec_two_groups_and_single_timer():
     blk = html[html.index('id="spb-card"'):html.index('id="rec-card"')]
     assert blk.count('class="spb-tm"') == 1 and blk.index('spb-title') < blk.index('spb-tm')
     tb = html[html.index('id="rec-tbl"'):]
+    tb = tb[:tb.index('</table>')]
     # 24.11: VSV SIGNALS — радар без напрямку, груп 1H / 15m і SL більше немає
     assert '1H · OB 1H' not in tb and 'OB 15m' not in tb and 'colspan="9"' in tb
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()

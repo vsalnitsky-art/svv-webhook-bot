@@ -1143,7 +1143,8 @@
       (pOk("ly_hl") ? hlCtl() : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
       (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "") +
-      (pOk("ly_shl") ? shlCtl() : "");
+      (pOk("ly_shl") ? shlCtl() : "") +
+      (pOk("sec_signals") ? '<button type="button" data-layer="show_qm" class="ly-qm ' + (IW.show_qm ? "on" : "") + '" title="QM — дорожня карта патерну Quasimodo монети: активний патерн бота і збережена хронологія угод QM (H1 → L1 → голова → MSS, зона QML, вхід / SL / TP1 / TP2)">QM</button>' : "");
     liqUi();
   }
 
@@ -1341,6 +1342,10 @@
       var k = lyr.getAttribute("data-layer");
       IW[k] = !IW[k]; renderTfBar();
       if (k === "show_anom") { IW.sig = ""; loadCoin(false, true); }   // сигнали ⚠ просимо в сервера лише з увімкненим шаром
+      else if (k === "show_qm") {          // 13.12: карта QM — із сервера, на час перегляду монети
+        if (IW.show_qm) { window.VSV_QM.openServer(curSym(), "").then(function (ok) { if (!ok) { IW.show_qm = false; renderTfBar(); recToast(recT("По цій монеті немає збереженого патерну QM"), true); } }); }
+        else if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
+      }
       else if (IW.coin) drawCoin(IW.coin, false);
       // 01.12: SBR / ⚠ Сигнали — РАЗОВІ (на час перегляду монети), вибір не зберігаємо
       if (EPHEMERAL_LAYERS.indexOf(k) < 0) { var b = {}; b[k] = IW[k]; saveMine(b); }
@@ -2329,6 +2334,29 @@
   function _lvTitleOff() { return !!(LQ && LQ.on && LQ.data); }
   function liqLevelTitles() { if (!IW.series) return; var c = IW.coin || {}; setShl(c.shl); setPoc(c.poc); if (IW.prim && IW.prim._req) IW.prim._req(); }
 
+  /* 🧠 13.12: вердикт Decision по монеті — у шапці графіка, у два рядки
+     (той самий `compute_decision`, що банер Decision бота; кеш сервера 30с). */
+  var DEC = { sym: "", d: null, at: 0, busy: false };
+  function decHead(sym) {
+    var d = DEC.sym === sym ? DEC.d : null;
+    if (!d || !d.ok || !pOk("sec_terminal")) return "";
+    var rec = String(d.recommended || "NEUTRAL"), cls = rec === "LONG" ? "long" : rec === "SHORT" ? "short" : "flat";
+    var l2 = esc(d.rationale || "").replace(/\b(LONG|SHORT)\b/g, function (m) { return '<b class="' + (m === "LONG" ? "pos" : "neg") + '">' + m + "</b>"; });
+    return '<span class="iw-dec dec-' + cls + '" title="' + esc(recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)")) + '">' +
+      '<span class="iw-dec-l1"><b class="iw-dec-h">' + esc(d.headline) + "</b>" + (d.verdict_ua ? '<span class="iw-dec-v v-' + esc(d.verdict || "") + '">' + esc(d.verdict_ua) + "</span>" : "") + "</span>" +
+      (l2 ? '<span class="iw-dec-l2">' + l2 + "</span>" : "") + "</span>";
+  }
+  function decTick() {
+    var sym = curSym();
+    if (!sym || DEC.busy || !pOk("sec_terminal") || document.hidden) return;
+    if (DEC.sym === sym && Date.now() - DEC.at < 30000) return;
+    DEC.busy = true;
+    api("/api/info/decision?symbol=" + encodeURIComponent(sym)).then(function (d) {
+      if (curSym() !== sym) return;
+      DEC.sym = sym; DEC.d = d; DEC.at = Date.now(); renderHead();
+    }).catch(function () {}).then(function () { DEC.busy = false; });
+  }
+  setInterval(decTick, 3000);
   function renderHead(quotesOnly) {
     var h = $("#iw-head"), lg = $("#iw-legend");
     if (!h) return;
@@ -2351,7 +2379,7 @@
        переноситься в нову розмітку, а незмінна шапка не чіпається взагалі. */
     var headHtml = '<span class="iw-title' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + tvSym(sym, !!(c.src && c.src !== "ext")) + "</span>" +
       (IW.view ? '<span class="iw-peek" title="Відкрито подвійним кліком із VSV SIGNALS. Вихід із повного екрана (Esc / ✕ / подвійний клік) повертає вашу монету.">🛰 VSV SIGNALS</span>' : "") +
-      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? pocBadge(c.poc, c.poc_state) : "") +
+      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? pocBadge(c.poc, c.poc_state) : "") +
       (c.src === "ext" ? '<span class="bdg warn ext-badge" title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰 NOT IN BOT</span>' : "");
     var keepLg = document.getElementById("tv-ohlc"), keepCoin = document.getElementById("iw-head-coin");
     if (h._headSig !== headHtml || !keepLg || keepLg.parentNode !== h || !keepCoin || keepCoin.parentNode !== h) {
@@ -3089,7 +3117,7 @@
 
   var coinBusy = false, coinSeq = 0, coinPromise = null;
   // 01.12: SBR, ⚠ Сигнали і «Обсяг» — разові: на старті й при ЗМІНІ МОНЕТИ вимкнені.
-  var EPHEMERAL_LAYERS = ["show_sbr", "show_anom"];
+  var EPHEMERAL_LAYERS = ["show_sbr", "show_anom", "show_qm"];
   var _layerSym = "";
   function ephemeralReset(sym) {
     if (sym === _layerSym) return false;
@@ -3965,7 +3993,7 @@
   var QM_CODE = { potential: "H1", sweep: "SW", mss: "MS", retest: "RT", signal: "QM" };
   var QM_UA = { potential: "зародження: плече H1 + L1", sweep: "sweep: ліквідність за H1 знято (голова)",
     mss: "MSS: закриття за L1 — структуру зламано", retest: "ретест зони QML", signal: "сигнал: реакцію на ретесті підтверджено" };
-  var QM_ACT = { ok: ["i-check", "можна входити", "pos"], late: ["i-clock-plain", "запізно", "warn"], nodata: ["i-info", "немає ціни", "muted"] };
+  var QM_ACT = { ok: ["i-check", "сетап актуальний", "pos"], late: ["i-clock-plain", "запізно", "warn"], nodata: ["i-info", "немає ціни", "muted"] };
   function qmFp(v) { return v == null || !isFinite(v) ? "—" : fmtPrice(Math.abs(Number(v))); }
   function qmPct(a, b) { return a && b ? ((b / a - 1) * 100) : null; }
   function qmPctTxt(a, b) { var p = qmPct(a, b); return p == null ? "" : (p >= 0 ? "+" : "") + p.toFixed(2) + "%"; }
@@ -3978,7 +4006,14 @@
       return '<span class="qm-step' + (on ? " on" : "") + (cur ? " cur" : "") + '" title="' + tip + '" role="img" aria-label="' + esc(QM_CODE[st] + ". " + QM_UA[st]) + '">' + uiIcon(QM_IC[st], "qm-step-ic") + "</span>" + (i < 4 ? '<i class="qm-ln' + (on ? " on" : "") + '"></i>' : "");
     }).join("") + "</span>";
   }
+  /* 13.12: рішення бота по входу (ретест QML + останні VOB 15m / 5m) */
+  var QM_DEC = { exec: ["i-check", "pos"], trigger: ["i-clock-plain", "warn"], retest: ["i-info", "muted"], notrade: ["i-info", "muted"] };
   function qmAct(r) {
+    if (r.dec && QM_DEC[r.dec.state]) {
+      var dm = QM_DEC[r.dec.state];
+      return '<span class="qm-act ' + dm[1] + '" title="' + esc(r.dec.why || r.dec.label) + '">' + uiIcon(dm[0], "qm-act-ic") + "<span>" + esc(r.dec.label) + "</span></span>" +
+        '<br><small class="muted">' + qmFp(r.price) + (r.dec.state === "exec" && r.plan && r.plan.tp1_kind === "mid" ? " · TP1 ½" : "") + "</small>";
+    }
     var a = r.act || {}, m = QM_ACT[a.state] || QM_ACT.nodata;
     var tip = (a.r_now != null ? "ціна від входу: " + (a.r_now >= 0 ? "+" : "") + a.r_now + "R" : "") +
       (a.rr_now != null ? " · якщо входити зараз: R:R до цілі " + a.rr_now : "") + (a.why ? " · " + a.why : "");
@@ -4022,7 +4057,7 @@
     var tb = $("#qm-body"); if (!tb) return;
     var m = QM.meta || {};
     tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
-      '<tr><td colspan="9" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, у які ще можна входити з поточної ціни") + "</td></tr>";
+      '<tr><td colspan="9" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, по яких бот ухвалює рішення про вхід") + "</td></tr>";
     var note = $("#qm-note");
     if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
   }
@@ -4073,7 +4108,7 @@
     if (hd) txt(hd.t, hd.p, "SWEEP · голова · " + locHM(hd.t), "#2962ff", up);
     if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
-    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 · 50% — точка 4", dir: dn });
+    if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: p.tp1_kind === "mid" ? "TP1 · 50% — ½ QML→точка 4 (проти тренду)" : "TP1 · 50% — точка 4", dir: dn });
     var tp2 = p.tp2 || p.tgt;
     if (tp2) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: tp2, color: "#00e676", label: "TP2 · " + (p.tp2_kind === "ext" ? "0.618" : "2R") + " — решта", dir: dn });
     var pos = null;
@@ -4098,8 +4133,21 @@
     var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === QM.map; })[0];
     if (r && JSON.stringify([r.stage, r.plan]) !== QM.mapSig) { QM.mapSig = JSON.stringify([r.stage, r.plan]); qmMapDraw(r); }
   }
+  /* 13.12: карта QM із сервера (активні патерни + угоди з контекстом патерну) */
+  function qmOpenServer(sym, side) {
+    sym = String(sym || "").toUpperCase();
+    return api("/api/info/qm-map?symbol=" + encodeURIComponent(sym)).then(function (d) {
+      var maps = (d && d.maps) || []; if (!maps.length) return false;
+      var r = maps.filter(function (x) { return !side || x.side === side; })[0] || maps[0];
+      var key = r.symbol + "|" + r.side;
+      QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
+      setTimeout(function () { if (QM.map === key && curSym() === r.symbol) qmMapDraw(r, d.tf || r.tf); }, 60);
+      return true;
+    }).catch(function () { return false; });
+  }
   function qmOpenCached(sym, side) {
-    var cached = qmCacheGet(sym, side); if (!cached) return false;
+    var cached = qmCacheGet(sym, side);
+    if (!cached) { if (pOk("sec_signals")) qmOpenServer(sym, side); return false; }
     var r = cached.row, key = r.symbol + "|" + r.side;
     QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
     setTimeout(function () { if (QM.map === key && curSym() === r.symbol) qmMapDraw(r, cached.tf); }, 60);
@@ -4125,7 +4173,7 @@
     QM.f = b.getAttribute("data-d"); try { localStorage.setItem("vsv_qm_f", QM.f); } catch (x) {} qmRender();
   });
   document.addEventListener("vsv:language", function () { if (QM.rows.length) qmRender(); });
-  window.VSV_QM = { roadmap: qmRoadmap };
+  window.VSV_QM = { roadmap: qmRoadmap, openServer: qmOpenServer };
   /* 🏷 07.12: права смуга, куди підписи карти не заходять — профіль
      ліквідності (коли увімкнений) + шкала цін. */
   window.VSV_LIQ_W = function () {

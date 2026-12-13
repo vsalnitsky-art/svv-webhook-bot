@@ -98,6 +98,13 @@ DEFAULT_SETTINGS = {
     'tg_4h': True,
     # 📶 Будь-який набір із ALL_TFS (вимога 17.11). None → з tg_1h / tg_4h.
     'tg_tfs': None,
+    # 📶 13.12: TF сигналів у групу ПО МОНЕТІ ({SYM: [tfs]}, меню 🔔 у Watchlist бота);
+    # немає запису → загальний вибір `tg_tfs`.
+    'tg_sym_tfs': {},
+    # 🎚 13.12: діапазон Score сигналів SBR 1H, що показуються СКРІЗЬ (група,
+    # особисті, ⏰ будильник, 🔭 скан, графік кабінету). Деф. 0…100 = усі.
+    'score_1h_min': 0.0,
+    'score_1h_max': 100.0,
     # ⏰ БУДИЛЬНИК (вимога 01.11): свіжий сигнал SBR обраної монети / TF / боку
     # вмикає відповідну ГОЛОВНУ кнопку напрямку (Trade Direction).
     # `alarm_on` = ГОЛОВНИЙ ТУМБЛЕР будильника (деф. ВИМК): поки увімкнений,
@@ -343,6 +350,40 @@ def tfs_norm(raw) -> tuple:
     """Набір TF із ALL_TFS у порядку від молодшого (невідомі відкидаються). ЧИСТА."""
     got = {str(x).lower() for x in (raw or [])} if isinstance(raw, (list, tuple, set)) else set()
     return tuple(tf for tf in ALL_TFS if tf in got)
+
+
+def score_range_of(settings) -> tuple:
+    """🎚 (min, max) Score сигналів SBR 1H. ЧИСТА. Некоректне → 0…100."""
+    s = settings or {}
+    try:
+        lo = max(0.0, min(100.0, float(s.get('score_1h_min', 0.0))))
+        hi = max(0.0, min(100.0, float(s.get('score_1h_max', 100.0))))
+    except (TypeError, ValueError):
+        return 0.0, 100.0
+    if hi < lo:
+        lo, hi = hi, lo
+    return lo, hi
+
+
+def score_ok(tf, score, settings) -> bool:
+    """Сигнал проходить діапазон Score? Діє ЛИШЕ на 1H (інші TF — завжди так). ЧИСТА."""
+    if str(tf).lower() != '1h':
+        return True
+    lo, hi = score_range_of(settings)
+    try:
+        v = float(score)
+    except (TypeError, ValueError):
+        return False
+    return lo - 1e-6 <= v <= hi + 1e-6
+
+
+def tg_tfs_for(settings, symbol) -> tuple:
+    """TF групи для КОНКРЕТНОЇ монети: меню 🔔 Watchlist (`tg_sym_tfs`), інакше
+    загальний `tg_tfs_of`. ЧИСТА."""
+    s = settings or {}
+    per = (s.get('tg_sym_tfs') or {}).get(str(symbol or '').upper()) if isinstance(s.get('tg_sym_tfs'), dict) else None
+    out = tfs_norm(per)
+    return out or tg_tfs_of(s)
 
 
 def tg_tfs_of(settings) -> tuple:
@@ -652,6 +693,10 @@ class SbrEngine:
         s['tg_tfs'] = tfs
         s['tg_1h'] = '1h' in tfs
         s['tg_4h'] = '4h' in tfs
+        per = s.get('tg_sym_tfs') if isinstance(s.get('tg_sym_tfs'), dict) else {}
+        s['tg_sym_tfs'] = {str(k).upper(): list(tfs_norm(v)) for k, v in per.items() if tfs_norm(v)}
+        lo, hi = score_range_of(s)
+        s['score_1h_min'], s['score_1h_max'] = lo, hi
 
     @staticmethod
     def _alarm_clean(s: Dict) -> None:
@@ -673,6 +718,7 @@ class SbrEngine:
     def get_settings(self) -> Dict:
         with self._lock:
             return {**self._settings, 'tg_symbols': list(self._settings['tg_symbols']),
+                    'tg_sym_tfs': {k: list(v) for k, v in (self._settings.get('tg_sym_tfs') or {}).items()},
                     'alarm_tfs': list(self._settings.get('alarm_tfs') or []),
                     'tg_tfs': list(self._settings.get('tg_tfs') or []),
                     'all_tfs': list(ALL_TFS)}
@@ -698,6 +744,11 @@ class SbrEngine:
                     if bool(patch.get(k, self._settings.get(k, True))):
                         keep.append(tf)
                 self._settings['tg_tfs'] = list(tfs_norm(keep)) or None
+            for k in ('score_1h_min', 'score_1h_max'):
+                if k in patch:
+                    self._settings[k] = patch[k]
+            if isinstance(patch.get('tg_sym_tfs'), dict):
+                self._settings['tg_sym_tfs'] = dict(patch['tg_sym_tfs'])
             self._tg_clean(self._settings)
             if 'tg_symbols' in patch and isinstance(patch['tg_symbols'], list):
                 self._settings['tg_symbols'] = sorted(
@@ -718,7 +769,9 @@ class SbrEngine:
             self.start()
         return self.get_settings()
 
-    def set_tg_symbol(self, symbol: str, on: bool) -> Dict:
+    def set_tg_symbol(self, symbol: str, on: bool, tfs=None) -> Dict:
+        """🔔 Монета в групу Telegram; `tfs` (13.12, меню Watchlist) — TF саме цієї
+        монети (порожньо / None → загальний вибір)."""
         S = str(symbol or '').upper()
         if not S:
             return self.get_settings()
@@ -726,6 +779,17 @@ class SbrEngine:
             cur = set(self._settings['tg_symbols'])
             (cur.add if on else cur.discard)(S)
             self._settings['tg_symbols'] = sorted(cur)
+            per = dict(self._settings.get('tg_sym_tfs') or {})
+            if tfs is not None:
+                t = list(tfs_norm(tfs))
+                if t and on:
+                    per[S] = t
+                else:
+                    per.pop(S, None)
+            elif not on:
+                per.pop(S, None)
+            self._settings['tg_sym_tfs'] = per
+            self._tg_clean(self._settings)
         self._save_settings()
         return self.get_settings()
 
@@ -912,8 +976,8 @@ class SbrEngine:
             for tf in alarm_tfs_of(s):
                 add(tf, s['alarm_symbol'])
         if s.get('tg_enabled'):
-            for tf in tg_tfs_of(s):
-                for S in s.get('tg_symbols') or []:
+            for S in s.get('tg_symbols') or []:
+                for tf in tg_tfs_for(s, S):
                     add(tf, S)
         if s.get('vsv_on') and s.get('vsv_symbol'):
             add(str(s.get('vsv_tf') or '').lower(), s['vsv_symbol'])
@@ -1042,6 +1106,10 @@ class SbrEngine:
     def _on_signals(self, S: str, items: List[tuple], now: float):
         """Свіжі сигнали монети: подія в журнал + Telegram (якщо відмічена)."""
         s = self.get_settings()
+        # 🎚 13.12: діапазон Score SBR 1H — сигнал поза діапазоном не йде НІКУДИ
+        items = [it for it in items if score_ok(it[0], (it[1] or {}).get('score'), s)]
+        if not items:
+            return
         try:
             self._alarm_check(S, items, now, s)
         except Exception as e:
@@ -1054,7 +1122,7 @@ class SbrEngine:
         # (tg_tfs) і особисті підписки. 🔭 скан і журнал книги — 1H/4H.
         # ⚠️ ⏰ будильник і 🔷 VSV отримують додаткові TF ЛИШЕ для себе — у
         # журнал / групу / особисті вони не йдуть.
-        grp_extra = set(tg_tfs_of(s)) if (s.get('tg_enabled') and S in s.get('tg_symbols', [])) else set()
+        grp_extra = set(tg_tfs_for(s, S)) if (s.get('tg_enabled') and S in s.get('tg_symbols', [])) else set()
         try:
             _pex = self._get_extra_tfs() or {}
         except Exception:
@@ -1089,7 +1157,7 @@ class SbrEngine:
             ev = {'symbol': S, 'side': side, 'tfs': tf_lbl, 'at': now,
                   'score': max(g[1]['score'] for g in grp),
                   'trigger': grp[-1][1]['trigger'], 'tg': None}
-            _tg_grp = [g for g in grp if g[0] in tg_tfs_of(s)]
+            _tg_grp = [g for g in grp if g[0] in tg_tfs_for(s, S)]
             if s['tg_enabled'] and S in s['tg_symbols'] and self._notify and _tg_grp:
                 try:
                     ok, why = self._notify(tg_text(S, _tg_grp))

@@ -4126,6 +4126,9 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <label style="display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="mms-tg-enabled" onchange="sbrSaveTg()"> 📨 Telegram:</label>
                     <span class="sm-alarm-tfs" id="mms-tg-tfs"><label><input type="checkbox" data-ttf="15m" onchange="sbrSaveTg()">15M</label><label><input type="checkbox" data-ttf="30m" onchange="sbrSaveTg()">30M</label><label><input type="checkbox" data-ttf="45m" onchange="sbrSaveTg()">45M</label><label><input type="checkbox" data-ttf="1h" onchange="sbrSaveTg()">1H</label><label><input type="checkbox" data-ttf="4h" onchange="sbrSaveTg()">4H</label><label><input type="checkbox" data-ttf="1d" onchange="sbrSaveTg()">1D</label></span>
                 </span>
+                <span title="🎚 Діапазон Score сигналів SBR 1H, які показуються СКРІЗЬ: Telegram (група й особисті), ⏰ будильник, 🔭 скан і мітки на графіку кабінету. 0…100 = усі. Наприклад 90…100 — лише найсильніші." style="white-space:nowrap;font-size:0.7rem;color:#cbd5e1">🎚 SBR 1H Score
+                    <input type="number" id="sbr-s1h-min" min="0" max="100" step="1" value="0" style="width:52px" onchange="sbrSaveScore1h()"> …
+                    <input type="number" id="sbr-s1h-max" min="0" max="100" step="1" value="100" style="width:52px" onchange="sbrSaveScore1h()"> %</span>
                 <span id="mms-scan-status" style="flex-basis:100%;font-size:0.66rem;color:#8b93a7;font-family:monospace"></span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:0.7rem;font-weight:700;color:#cbd5e1;cursor:pointer;user-select:none"
@@ -5199,7 +5202,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <div id="qm-body" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.08);border-radius:8px;padding:10px 12px;margin-bottom:12px">
         <div class="qm-ctl">
             <span title="Таймфрейм структури патерну">TF <select id="qm-tf" onchange="qmSave()"><option value="1h">1H</option><option value="4h">4H</option></select></span>
-            <span title="Як відкривається угода. 📦 VOB 5m: патерн повністю визначений (Sweep → MSS → ретест → закриття-підтвердження) → чекаємо VOB 5m у бік угоди → відкриваємо одразу; R:R рахується вже на вході і лише пишеться в статистику, не вирішує. 🎯 без VOB — вхід одразу на підтвердженні патерну, з воротами R:R.">вхід <select id="qm-entry" onchange="qmSave()"><option value="vob5">📦 VOB 5m</option><option value="signal">🎯 одразу (без VOB)</option></select></span>
+            <span title="Як відкривається угода. 🎯 ретест + VOB 15m/5m (13.12, деф.): вхід на РЕТЕСТІ зони QML, коли останні на графіку VOB 15m і VOB 5m — у бік угоди; VOB 15m у бік, а 5m проти → чекаємо VOB 5m у бік; VOB 15m проти → не розглядаємо. До TP-1 угоду закривають лише SL / TP-1, після TP-1 — трейлінг-стоп ШІ. Проти банера 🧮 VSV-Trend TP-1 = ½ шляху QML → точка 4. 📦 VOB 5m: патерн повністю визначений (Sweep → MSS → ретест → закриття-підтвердження) → чекаємо VOB 5m у бік угоди → відкриваємо одразу; R:R рахується вже на вході і лише пишеться в статистику, не вирішує. 🎯 без VOB — вхід одразу на підтвердженні патерну, з воротами R:R.">вхід <select id="qm-entry" onchange="qmSave()"><option value="retest">🎯 ретест + VOB 15m/5m</option><option value="vob5">📦 VOB 5m</option><option value="signal">🎯 одразу (без VOB)</option></select></span>
             <span title="Таймфрейм ретесту і підтвердження входу">ретест <select id="qm-ltf" onchange="qmSave()"><option value="15m">15m</option><option value="1h">1H</option></select></span>
             <span title="Звідки беремо монети">Монети:
                 <label><input type="checkbox" id="qm-src-wl" onchange="qmSave()"> ⭐ WATCHLIST</label>
@@ -7125,15 +7128,28 @@ const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['�
 const _QM_V5 = {wait: ['⏳ чекаємо НОВИЙ VOB 5m у бік', '#94a3b8'], against: ['↩ новий VOB 5m проти — відкат', '#fbbf24'],
                ok: ['📦 VOB 5m у бік', '#4ade80'], dead: ['✕ патерн невалідний', '#f87171']};
 // 10.12: вхід — останній VOB 5m на графіку у бік (15m — уточнення) або НОВИЙ VOB 5m після очікування
+// 13.12: рішення по входу (ретест QML + останні VOB 15m / 5m)
+const _QM_RT = { ok: ['✅ вхід: VOB 15m + 5m у бік', '#4ade80'],
+    wait5: ['⏳ очікуємо тригер: VOB 5m у бік (15m ✓)', '#fbbf24'],
+    no15: ['⛔ no trade: VOB 15m не в бік', '#8b93a7'], dead: ['✕ патерн невалідний', '#f87171'] };
 function _qmV5HTML(r) {
     if (r.entered) {
         const e = r.entered, q = e.q15 === 'with' ? ' · ✅ 15m' : (e.q15 ? ' · ⚠ без 15m' : '');
         const m = e.mode === 'new' ? 'новий' : (e.mode === 'last' ? 'останній' : '');
+        if (e.mode === 'retest' || (e.trend !== undefined && !e.mode)) {
+            const tr = e.trend === 'against' ? ' · ⚠ проти тренду: TP-1 ½' : (e.trend === 'with' ? ' · ✅ за трендом' : '');
+            return '<div style="color:#4ade80;font-size:10px" title="Вхід на ретесті QML: останні VOB 15m і VOB 5m у бік угоди">✅ вхід виконано: ретест · VOB 15m + 5m' + tr + '</div>';
+        }
         return '<div style="color:#4ade80;font-size:10px" title="' + (e.q15 === 'with'
             ? 'Повне підтвердження: VOB 5m і VOB 15m у бік угоди' : 'VOB 15m у бік не було — гірший варіант, не блокує')
             + '">📦 вхід: ' + m + ' VOB 5m' + q + '</div>';
     }
-    if (!r.v5 || !(_qmData && _qmData.settings && _qmData.settings.entry_mode === 'vob5')) return '';
+    const _em = _qmData && _qmData.settings && _qmData.settings.entry_mode;
+    if (r.v5 && _em === 'retest') {
+        const m = _QM_RT[r.v5.state] || _QM_RT.wait5;
+        return '<div style="color:' + m[1] + ';font-size:10px" title="' + (r.v5.why || '') + '">' + m[0] + '</div>';
+    }
+    if (!r.v5 || _em !== 'vob5') return '';
     const m = _QM_V5[r.v5.state] || _QM_V5.wait;
     return '<div style="color:' + m[1] + ';font-size:10px" title="' + (r.v5.why || '') + '">' + m[0] + '</div>';
 }
@@ -7234,7 +7250,7 @@ async function qmLoad() {
         const set = (id, v) => { const e = document.getElementById(id); if (!e || document.activeElement === e) return; if (e.type === 'checkbox') e.checked = !!v; else e.value = v; };
         set('qm-enabled', s.enabled); set('qm-tf', s.tf); set('qm-ltf', s.ltf); set('qm-src-wl', s.src_wl);
         set('qm-src-sprw', s.src_sprw); set('qm-src-scan', s.src_scan); set('qm-min', s.min_score);
-        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score); set('qm-paper-rr', s.paper_min_rr); set('qm-entry', s.entry_mode || 'vob5');
+        set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score); set('qm-paper-rr', s.paper_min_rr); set('qm-entry', s.entry_mode || 'retest');
         set('qm-min-rr', s.min_rr); set('qm-btc', s.btc_gate); set('qm-htf', s.htf_gate);
         set('qm-minvol', Math.round((s.min_vol_usd || 0) / 1e6)); set('qm-manage', s.manage); set('qm-hold', s.max_hold_bars);
         qmRender();
@@ -20944,16 +20960,16 @@ function journeyTree(journey, meta) {
     meta = meta || {};
     const ICO = { signal:'⚡', queued:'📥', dropped:'⛔', ejected:'↩️',
         opened:'▶️', closed:'⏹', autosl:'🛡', sltp:'✏️', skipped:'⏳',
-        rejected:'🚫', passthrough:'➡️', anomaly:'', research:'🔬', rsummary:'🧾' };
+        rejected:'🚫', passthrough:'➡️', anomaly:'', research:'🔬', rsummary:'🧾', qm:'🔱' };
     const COL = { opened:'#4ade80', closed:'#f87171', queued:'#60a5fa',
         dropped:'#f59e0b', ejected:'#f59e0b', autosl:'#fbbf24', sltp:'#38bdf8',
         skipped:'#8b93a7', signal:'#c084fc', rejected:'#f87171', passthrough:'#8b93a7',
-        anomaly:'#f59e0b', research:'#f472b6', rsummary:'#fbbf24' };
+        anomaly:'#f59e0b', research:'#f472b6', rsummary:'#fbbf24', qm:'#35c5d3' };
     const NAME = { signal:'Сигнал', queued:'У черзі', dropped:'Відхилено',
         ejected:'Викинуто', opened:'Відкрито', closed:'Закрито',
         autosl:'Авто-SL', sltp:'SL/TP (користувач)', skipped:'Пропуск',
         rejected:'Відмова', passthrough:'Пряме', anomaly:'Аномалія обсягу',
-        research:'Дослідження', rsummary:'Підсумок дослідження' };
+        research:'Дослідження', rsummary:'Підсумок дослідження', qm:'Quasimodo' };
     const esc = s => String(s == null ? '' : s)
         .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     const oa = Number(meta.opened_at) || 0;
@@ -22260,19 +22276,76 @@ async function clearTMShadowClosed() {
 let sbrTgSymbols = new Set(['BTCUSDT', 'ETHUSDT']);
 const _SBR_TITLE_ON = '🔔 Сигнали SBR 1H/4H по монеті йдуть у Telegram «🔔 Сигнали» одразу після закриття бару. Click — вимкнути.';
 const _SBR_TITLE_OFF = '🔕 Сигнали SBR по монеті в Telegram НЕ надсилаються (у блоці 🔔 VSV-SBR вони видно і так). Click — увімкнути.';
+// 📶 13.12: TF групи ПО МОНЕТІ ({SYM: [tfs]}) — меню 🔔 як на інфосайті
+let sbrSymTfs = {}, sbrGlobalTfs = ['1h', '4h'];
+const _SBR_MENU_TFS = ['15m', '30m', '45m', '1h', '4h', '1d'];
 function sbrFlagHTML(sym) {
     const on = sbrTgSymbols.has(sym);
+    const per = (sbrSymTfs[sym] || []);
+    const lbl = on ? (per.length ? per : sbrGlobalTfs).map(x => x.toUpperCase()).join('+') : '';
     return `<span class="wl-sbr-flag ${on ? 'active' : 'inactive'}" data-sym="${sym}" `
-        + `title="${on ? _SBR_TITLE_ON : _SBR_TITLE_OFF}" `
-        + `onclick="event.stopPropagation();toggleSbrTg('${sym}')">🔔</span>`;
+        + `title="${on ? _SBR_TITLE_ON : _SBR_TITLE_OFF}${lbl ? ' · TF: ' + lbl : ''}" `
+        + `onclick="event.stopPropagation();sbrMenuOpen('${sym}', this)">🔔</span>`;
+}
+function sbrMenuClose() { const m = document.getElementById('sbr-wl-menu'); if (m) m.remove(); }
+function sbrMenuOpen(sym, el) {
+    const had = document.getElementById('sbr-wl-menu');
+    if (had && had.dataset.sym === sym) { sbrMenuClose(); return; }
+    sbrMenuClose();
+    const on = sbrTgSymbols.has(sym), per = sbrSymTfs[sym] || [];
+    const cur = on ? (per.length ? per : sbrGlobalTfs) : [];
+    const m = document.createElement('div');
+    m.id = 'sbr-wl-menu'; m.dataset.sym = sym;
+    m.style.cssText = 'position:fixed;z-index:9999;background:#141821;border:1px solid #2a3140;border-radius:8px;padding:8px 10px;box-shadow:0 8px 24px rgba(0,0,0,.5);font-size:12px;color:#dde3ee;min-width:190px';
+    m.onclick = e => e.stopPropagation();
+    m.innerHTML = `<div style="font-weight:700;margin-bottom:6px">🔔 ${sym.replace('USDT', '')} · SBR у Telegram</div>`
+        + `<label style="display:flex;gap:6px;align-items:center;margin-bottom:6px"><input type="checkbox" id="sbr-wl-on" ${on ? 'checked' : ''}> надсилати в «🔔 Сигнали»</label>`
+        + `<div style="color:#8b93a7;font-size:10px;margin-bottom:4px">TF сигналів цієї монети</div>`
+        + `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px">` + _SBR_MENU_TFS.map(tf =>
+            `<label style="display:flex;gap:4px;align-items:center;border:1px solid #2a3140;border-radius:5px;padding:2px 5px"><input type="checkbox" data-wltf="${tf}" ${cur.indexOf(tf) >= 0 ? 'checked' : ''}>${tf.toUpperCase()}</label>`).join('')
+        + `</div><div style="color:#8b93a7;font-size:10px;margin-top:6px">SBR 1H — у діапазоні Score з налаштувань 🔔 VSV-SBR</div>`
+        + `<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:8px"><button type="button" class="sm-btn" onclick="sbrMenuClose()">✕</button><button type="button" class="sm-btn" onclick="sbrMenuSave('${sym}')">💾 Зберегти</button></div>`;
+    document.body.appendChild(m);
+    const r = el.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(window.innerWidth - m.offsetWidth - 8, r.left)) + 'px';
+    m.style.top = Math.min(window.innerHeight - m.offsetHeight - 8, r.bottom + 4) + 'px';
+}
+document.addEventListener('click', () => sbrMenuClose());
+async function sbrMenuSave(sym) {
+    const m = document.getElementById('sbr-wl-menu'); if (!m) return;
+    const on = m.querySelector('#sbr-wl-on').checked;
+    const tfs = Array.from(m.querySelectorAll('input[data-wltf]')).filter(c => c.checked).map(c => c.dataset.wltf);
+    try {
+        const res = await fetch('/api/sbr/tg-symbol', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({symbol: sym, on: on && tfs.length > 0, tfs: tfs}),
+        });
+        if (!res.ok) { alert('🔔 Не збережено: HTTP ' + res.status); return; }
+        const d = await res.json();
+        if (!d.ok) { alert('🔔 Не збережено: ' + (d.reason || 'невідомо')); return; }
+        sbrSymTfs = d.tg_sym_tfs || {};
+        sbrApplyTgSymbols(d.tg_symbols || []);
+        sbrMenuClose();
+    } catch (err) { alert('🔔 Помилка: ' + err); }
+}
+async function sbrSaveScore1h() {
+    const lo = document.getElementById('sbr-s1h-min'), hi = document.getElementById('sbr-s1h-max');
+    if (!lo || !hi) return;
+    try {
+        const res = await fetch('/api/sbr/settings', {
+            method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({score_1h_min: +lo.value || 0, score_1h_max: hi.value === '' ? 100 : +hi.value}),
+        });
+        const d = res.ok ? await res.json() : {ok: false, reason: 'HTTP ' + res.status};
+        if (!d.ok) { alert('🎚 Не збережено: ' + (d.reason || '')); return; }
+        _sbrApplyTgSettings(d.settings);
+    } catch (e) { alert('🎚 Помилка: ' + e); }
 }
 function sbrApplyTgSymbols(list) {
     const next = new Set((list || []).map(x => String(x).toUpperCase()));
     sbrTgSymbols = next;
     document.querySelectorAll('.wl-sbr-flag[data-sym]').forEach(el => {
-        const on = next.has(el.dataset.sym);
-        el.className = 'wl-sbr-flag ' + (on ? 'active' : 'inactive');
-        el.title = on ? _SBR_TITLE_ON : _SBR_TITLE_OFF;
+        el.outerHTML = sbrFlagHTML(el.dataset.sym);
     });
 }
 async function toggleSbrTg(symbol) {
@@ -22296,8 +22369,8 @@ async function sbrLoadState() {
         if (!res.ok) return;
         const d = await res.json();
         if (d.ok && d.settings) {
-            sbrApplyTgSymbols(d.settings.tg_symbols || []);
             _sbrApplyTgSettings(d.settings);
+            sbrApplyTgSymbols(d.settings.tg_symbols || []);
             _sbrApplyAlarm(d.settings);
             _vsvSigApply(d.settings);
         }
@@ -22314,6 +22387,12 @@ function _sbrChk(id, dflt) {
 }
 function _sbrApplyTgSettings(st) {
     if (!st) return;
+    sbrSymTfs = (st.tg_sym_tfs && typeof st.tg_sym_tfs === 'object') ? st.tg_sym_tfs : {};
+    sbrGlobalTfs = _sbrTgTfsOf(st);
+    ['min', 'max'].forEach(k => {
+        const el = document.getElementById('sbr-s1h-' + k), v = st['score_1h_' + k];
+        if (el && document.activeElement !== el && v != null) el.value = Math.round(+v);
+    });
     const e = document.getElementById('mms-tg-enabled');
     if (e && document.activeElement !== e) e.checked = st.tg_enabled !== false;
     const tfs = _sbrTgTfsOf(st);
