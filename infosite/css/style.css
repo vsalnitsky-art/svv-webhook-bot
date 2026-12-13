@@ -1156,6 +1156,12 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--accent)}
 @keyframes vsvTitleSheen{0%{background-position:120% 0}100%{background-position:-120% 0}}
 
 /* Quasimodo roadmap: semantic SVG icons instead of H1 / SW / MS / RT / QM text. */
+#qm-tbl{min-width:1180px}
+#qm-tbl th:nth-child(3){width:190px}
+#qm-tbl th:nth-child(4){width:118px}
+#qm-tbl td:nth-child(3){padding-right:16px}
+#qm-tbl .qm-steps{flex:0 0 163px;width:163px}
+#qm-tbl .rec-score{gap:10px;min-width:96px}
 .qm-step{width:27px;height:24px;padding:0;cursor:help;transition:color var(--speed-ui) var(--ease-ui),border-color var(--speed-ui) var(--ease-ui),background var(--speed-ui) var(--ease-ui),transform var(--speed-ui) var(--ease-ui)}
 .qm-step:hover{transform:translateY(-1px);border-color:var(--accent-2);color:var(--accent-2);opacity:1}
 .qm-step-ic{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}

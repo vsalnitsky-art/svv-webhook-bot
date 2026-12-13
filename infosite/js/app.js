@@ -1809,7 +1809,11 @@
     try { w = ts.width(); } catch (e) { w = 0; }
     if (!(w > 50)) { var bx = $("#iw-box"); w = bx ? bx.clientWidth - 70 : 600; }
     var half = Math.max(20, Math.floor(w / 2 / VIEW_BAR_PX));
-    IW.centerY = true;
+    /* Початкове центрування не повинно перетворюватися на нескінченне
+       переслідування останньої ціни. Після завантаження шкала працює як у
+       TradingView: автоматично враховує видимі бари, але не зсуває весь графік
+       на кожному тику. Ручний wheel/pan і далі керують нею через fixedRange. */
+    IW.centerY = false;
     try { ts.setVisibleLogicalRange({ from: n - 1 - half, to: n - 1 + half }); } catch (e) { try { ts.fitContent(); } catch (e2) {} }
   }
   function centerRange(r, c) {
@@ -1819,12 +1823,10 @@
   }
   function priceRangeProvider(base) {
     if (IW.fixedRange) return { priceRange: IW.fixedRange };
-    var b = base();
-    if (IW.centerY && b && b.priceRange) {
-      var o = (IW.coin && IW.coin.ohlc) || [], c = o.length ? Number(o[o.length - 1].close) : 0;
-      return { priceRange: centerRange(b.priceRange, c), margins: b.margins };
-    }
-    return b;
+    /* Не центруємо шкалу на live close під час простою: таке центрування
+       змінює Y усіх барів і малюнків навіть без дій користувача. Звичайний
+       autoscale бібліотеки змінюється лише разом із діапазоном видимих барів. */
+    return base();
   }
 
   function tvPanInit(box) {
@@ -2906,9 +2908,17 @@
     var ttl = String(c.symbol || "");
     if (IW.seriesTitle !== ttl) { IW.series.applyOptions({ title: ttl }); IW.seriesTitle = ttl; }
     var j = -1, lv0 = liveMerge(c);
-    if (!fit && IW.chartKey === key && IW.lastT != null && o.length && !lv0.ahead) { for (var q = o.length - 1; q >= Math.max(0, o.length - 4); q--) { if (o[q].time === IW.lastT) { j = q; break; } } }
-    try { if (j >= 0) { for (var u = j; u < o.length; u++) IW.series.update(o[u]); } else IW.series.setData(o); } catch (e) { IW.series.setData(o); }
-    if (lv0.ahead) { try { IW.series.update(lv0.bar); } catch (e) {} }
+    /* Для тієї самої монети й TF фоновий poll лише оновлює змінені бари.
+       live-Bar, якого сервер ще не знає, уже додано до o функцією liveMerge —
+       він не є приводом для повного setData і повторного update. */
+    var incremental = !fit && IW.chartKey === key && IW.lastT != null && o.length;
+    if (incremental) { for (var q = o.length - 1; q >= Math.max(0, o.length - 6); q--) { if (o[q].time === IW.lastT) { j = q; break; } } }
+    var keptRange = incremental && j < 0 ? IW.chart.timeScale().getVisibleLogicalRange() : null;
+    try {
+      if (j >= 0) { for (var u = j; u < o.length; u++) IW.series.update(o[u]); }
+      else IW.series.setData(o);
+    } catch (e) { IW.series.setData(o); }
+    if (keptRange) IW.chart.timeScale().setVisibleLogicalRange(keptRange);
     IW.lastT = o.length ? o[o.length - 1].time : null;
     liveSet(c); volApply(c);
     var st = structOf(c); IW.series.setMarkers(st.marks);

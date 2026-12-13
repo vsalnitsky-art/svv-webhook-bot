@@ -3,6 +3,13 @@
   "use strict";
   var T={tool:"cursor",drawings:[],overlay:[],chips:[],draft:null,svg:null,hint:null,selected:null,edit:null,ind:{ema20:false,ema50:false,ema200:false,volume:false,volanom:false},series:{}};
   var STORE="vsv_chart_drawings";
+  /* Повна історія дій, як у редакторі TradingView: створення, переміщення,
+     ручки, колір, підпис, видалення й очищення — одна зворотна операція. */
+  var HISTORY={past:[],future:[],limit:80};
+  function historyUI(){var u=document.getElementById("tv-undo-draw"),r=document.getElementById("tv-redo-draw");if(u)u.disabled=!HISTORY.past.length;if(r)r.disabled=!HISTORY.future.length}
+  function historyReset(){HISTORY.past=[];HISTORY.future=[];historyUI()}
+  function historyCommit(before){if(!before)return;var after=clone(T.drawings),a=JSON.stringify(before),b=JSON.stringify(after);if(a===b)return;HISTORY.past.push(before);if(HISTORY.past.length>HISTORY.limit)HISTORY.past.shift();HISTORY.future=[];historyUI()}
+  function historyMove(redo){var from=redo?HISTORY.future:HISTORY.past,to=redo?HISTORY.past:HISTORY.future;if(!from.length)return;var current=clone(T.drawings),next=from.pop();to.push(current);T.drawings=next;T.selected=null;T.edit=null;T.draft=null;save();activate("cursor");historyUI()}
   function clone(v){return JSON.parse(JSON.stringify(v))}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
   function uid(){return "d"+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -11,6 +18,9 @@
      кожної монети його WATCHLIST (/api/me/drawings). localStorage — лише запасна
      копія для перегляду без входу. Прибрали монету з WATCHLIST → її малюнки теж. */
   var SRV={on:false,loaded:false,sent:{},timer:null,wl:null};
+  var DIRTY_STORE="vsv_chart_drawings_dirty";
+  function dirtyRead(){try{return JSON.parse(localStorage.getItem(DIRTY_STORE)||"{}")||{}}catch(e){return{}}}
+  function dirtyWrite(v){try{localStorage.setItem(DIRTY_STORE,JSON.stringify(v))}catch(e){}}
   function hook(){return window.VSV_HOOK||{}}
   function curSym(iw){iw=iw||currentIW();return iw?(iw.view||iw.sel||""):""}
   function coinItems(sym){return T.drawings.filter(function(d){return d.symbol===sym}).map(function(d){var o=clone(d);delete o.x1;delete o.x2;delete o.y1;delete o.y2;if(o.points)o.points=o.points.map(function(q){return{l:q.l,t:q.t,p:q.p}});return o})}
@@ -19,12 +29,19 @@
     var syms={};T.drawings.forEach(function(d){syms[d.symbol]=1});Object.keys(SRV.sent).forEach(function(k){syms[k]=1});
     Object.keys(syms).forEach(function(sym){
       if(SRV.wl&&SRV.wl.indexOf(sym)<0)return;
-      var items=coinItems(sym),js=JSON.stringify(items);
-      if((SRV.sent[sym]||"[]")===js)return;
-      SRV.sent[sym]=js;hook().drawSave(sym,items);
+      var items=coinItems(sym),js=JSON.stringify(items),dirty=dirtyRead();
+      if(SRV.pending&&SRV.pending[sym]===js)return;
+      if((SRV.sent[sym]||"[]")===js){if(dirty[sym]){delete dirty[sym];dirtyWrite(dirty)}return}
+      SRV.pending=SRV.pending||{};SRV.pending[sym]=js;var request=hook().drawSave(sym,items);
+      if(request&&request.then)request.then(function(d){
+        if(SRV.pending[sym]===js)delete SRV.pending[sym];
+        if(!d||d.ok===false)return;
+        SRV.sent[sym]=js;if(JSON.stringify(coinItems(sym))!==js)return;
+        var q=dirtyRead();delete q[sym];dirtyWrite(q);
+      },function(){if(SRV.pending[sym]===js)delete SRV.pending[sym]});
     });
   }
-  function save(){try{localStorage.setItem(STORE,JSON.stringify(T.drawings))}catch(e){}if(SRV.on){clearTimeout(SRV.timer);SRV.timer=setTimeout(flush,500)}}
+  function save(skipDirty){try{localStorage.setItem(STORE,JSON.stringify(T.drawings))}catch(e){}if(!skipDirty){var sym=curSym();if(sym){var q=dirtyRead();q[sym]=1;dirtyWrite(q)}}if(SRV.on){clearTimeout(SRV.timer);SRV.timer=setTimeout(flush,500)}}
   function srvLoad(){
     if(SRV.loaded||!hook().drawLoad)return;SRV.loaded=true;
     hook().drawLoad().then(function(store){
@@ -32,13 +49,19 @@
       var local=T.drawings.slice(),migr=false;try{migr=localStorage.getItem("vsv_draw_migrated")==="1"}catch(e){}
       var srv=[];Object.keys(store).forEach(function(sym){(store[sym]||[]).forEach(function(d){d.symbol=sym;srv.push(d)})});
       SRV.on=true;
+      var dirty=dirtyRead();
       if(!Object.keys(store).length&&!migr&&local.length){
         /* перший вхід: локальні малюнки монет WATCHLIST переносимо на сервер один раз */
         T.drawings=local.filter(function(d){return !SRV.wl||SRV.wl.indexOf(d.symbol)>=0});
-      }else T.drawings=srv;
+      }else{
+        /* Незавершений перед reload POST має пріоритет над старою серверною
+           копією. Це стосується і видалення: порожній локальный список для
+           dirty-symbol не замінюється «воскреслими» серверними об’єктами. */
+        T.drawings=srv.filter(function(d){return !dirty[d.symbol]}).concat(local.filter(function(d){return dirty[d.symbol]&&(!SRV.wl||SRV.wl.indexOf(d.symbol)>=0)}));
+      }
       try{localStorage.setItem("vsv_draw_migrated","1")}catch(e){}
       SRV.sent={};Object.keys(store).forEach(function(sym){SRV.sent[sym]=JSON.stringify(store[sym]||[])});
-      T.selected=null;save();render();
+      T.selected=null;historyReset();save(true);render();
     });
   }
   function load(){try{var d=JSON.parse(localStorage.getItem(STORE)||"[]");if(Array.isArray(d))T.drawings=d.filter(function(x){return x&&x.id&&x.symbol&&x.type})}catch(e){}}
@@ -54,6 +77,11 @@
   T.ind.volume=false;T.ind.volanom=false;
   load();
   function priceFmt(v){var iw=currentIW(),d=iw&&iw.prec!=null?iw.prec:4;return Number(v).toFixed(Math.min(d,6))}
+  function barsBetween(iw,t1,t2,l1,l2){
+    var a=null,b=null;if(window.VSV_TIME){a=VSV_TIME.t2l(iw,t1);b=VSV_TIME.t2l(iw,t2)}
+    if(a==null)a=Number(l1);if(b==null)b=Number(l2);
+    return a!=null&&b!=null&&isFinite(a)&&isFinite(b)?Math.max(0,Math.round(Math.abs(b-a))):0;
+  }
   function point(iw,e){
     var r=T.svg.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,ts=iw.chart.timeScale();
     var t=ts.coordinateToTime(x),p=iw.series.coordinateToPrice(y),l=ts.coordinateToLogical?ts.coordinateToLogical(x):null;
@@ -94,7 +122,7 @@
     var ts=iw.chart.timeScale(),sr=iw.series,cls="drawing"+(d.ov?" ov":"")+(draft?" draft":"")+(T.selected===d.id?" selected":"")+(d.color?" colored":""),out="",st=d.color&&/^#[0-9a-fA-F]{6}$/.test(d.color)?' style="--dc:'+d.color+'"':"";
     if(d.type==="pencil"){
       if(!d.points||d.points.length<2)return"";
-      var path=d.points.map(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);return x==null||y==null?null:(i?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)}).filter(Boolean).join(" ");
+      var path="",penDown=false;d.points.forEach(function(p){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x==null||y==null){penDown=false;return}path+=(penDown?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)+" ";penDown=true});path=path.trim();
       if(!path)return"";
       var pcap="";if(d.label){var m0=/^M([\d.-]+) ([\d.-]+)/.exec(path);if(m0)pcap='<text class="draw-cap" x="'+m0[1]+'" y="'+Math.max(12,Number(m0[2])-10)+'">'+esc(d.label)+'</text>'}
       return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'"/>'+pcap+'</g>';
@@ -132,13 +160,13 @@
       if(x1==null||x2==null||y2==null)return"";
       var left=Math.min(x1,x2),right=Math.max(x1,x2),levels=[0,.236,.382,.5,.618,.786,1];
       out='<line class="draw-hit" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>';
-      levels.forEach(function(l){var y=y1+(y2-y1)*l,p=d.p1+(d.p2-d.p1)*l;out+='<line class="fib-line" x1="'+left+'" y1="'+y+'" x2="'+right+'" y2="'+y+'"/><text class="fib-label" x="'+(left+5)+'" y="'+(y-4)+'">'+l.toFixed(3)+' · '+priceFmt(p)+'</text>'});
+      levels.forEach(function(l){var p=d.p1+(d.p2-d.p1)*l,y=sr.priceToCoordinate(p);if(y==null)return;out+='<line class="fib-line" x1="'+left+'" y1="'+y+'" x2="'+right+'" y2="'+y+'"/><text class="fib-label" x="'+(left+5)+'" y="'+(y-4)+'">'+l.toFixed(3)+' · '+priceFmt(p)+'</text>'});
       out+='<line class="draw-line" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke-dasharray="3 4"/>'+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="measure"){
       if(x1==null||x2==null||y2==null)return"";
       var mx=Math.min(x1,x2),my=Math.min(y1,y2),mw=Math.abs(x2-x1),mh=Math.abs(y2-y1);
       var chg=d.p2-d.p1,pct=d.p1?(chg/d.p1*100):0,mcls=chg>=0?"up":"dn";
-      var bars=Math.round(Math.abs(x2-x1)/Math.max(1,(ts.options().barSpacing||6)))||0;
+      var bars=barsBetween(iw,d.t1,d.t2,d.l1,d.l2);
       var mdur="";
       var sec=Math.abs(Number(d.t2)-Number(d.t1));
       if(sec>0){var dd=Math.floor(sec/86400),hh=Math.floor(sec%86400/3600),mm2=Math.floor(sec%3600/60);if(dd||hh||mm2)mdur=" · "+(dd?dd+"д ":"")+(hh?hh+"г ":"")+(!dd&&mm2?mm2+"хв":"");mdur=mdur.replace(/[  ]+$/,"")}
@@ -275,7 +303,7 @@
     var _w=Math.min(220,Math.max(120,box.clientWidth-16));
     Object.assign(inp.style,{position:"absolute",zIndex:"48",margin:"0",width:_w+"px",height:"26px",boxSizing:"border-box",
       left:Math.max(4,Math.min(x,box.clientWidth-_w-4))+"px",top:Math.max(4,Math.min(y-13,box.clientHeight-30))+"px"});
-    var fin=false;function end(ok){if(fin)return;fin=true;var v=inp.value.replace(/[\u0000-\u001f]/g,"").trim().slice(0,TEXT_MAX);inp.remove();done(ok?v:null)}
+    var fin=false;function end(ok){if(fin)return;fin=true;var v=inp.value.replace(/[\u0000-\u001f]/g,"").trim().slice(0,TEXT_MAX);inp.remove();done(ok,v)}
     inp.addEventListener("pointerdown",function(e){e.stopPropagation()});
     inp.addEventListener("keydown",function(e){e.stopPropagation();if(e.key==="Enter"){e.preventDefault();end(true)}else if(e.key==="Escape"){e.preventDefault();end(false)}});
     var born=Date.now();inp.addEventListener("blur",function(){if(Date.now()-born<500){setTimeout(function(){if(!fin)inp.focus()},0);return}end(true)});
@@ -285,16 +313,16 @@
     var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
     var box=document.getElementById("iw-box"),pal=box&&box.querySelector(".draw-colors"),r=pal?pal.getBoundingClientRect():null,rb=box.getBoundingClientRect();
     var x=r?r.left-rb.left:20,y=r?r.bottom-rb.top+22:40;
-    textInput(x,y,d.type==="text"?d.text:(d.label||""),function(v){
-      if(v==null)return;
+    textInput(x,y,d.type==="text"?d.text:(d.label||""),function(ok,v){
+      if(!ok)return;var before=clone(T.drawings);
       if(d.type==="text"){if(!v){removeSelected();return}d.text=v}else if(v)d.label=v;else delete d.label;
-      save();render();
+      historyCommit(before);save();render();
     });
   }
   function setColor(c){
     if(!/^#[0-9a-fA-F]{6}$/.test(c||""))return;
     var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
-    d.color=c.toLowerCase();save();render();
+    var before=clone(T.drawings);d.color=c.toLowerCase();historyCommit(before);save();render();
   }
   /* ✛ 01.12: пунктирні напрямні від курсора (як у TradingView) — під час малювання,
      лінійки, постановки позиції і перетягування точок; мітки ціни й часу на шкалах. */
@@ -322,19 +350,23 @@
   }
   function finishDraft(){
     if(!T.draft)return;
-    var d=T.draft;
-    if(d.type==="pencil"&&(!d.points||d.points.length<2)){T.draft=null;render();return}
+    var d=T.draft,before=T.gestureBefore;
+    if(d.type==="pencil"&&(!d.points||d.points.length<2)){T.draft=null;T.gestureBefore=null;render();return}
     if(d.type==="arc")delete d.ph;
-    if(d.type!=="hline"&&d.type!=="pencil"&&Math.abs(d.x1-d.x2)<4&&Math.abs(d.y1-d.y2)<4){T.draft=null;render();return}
+    if(d.type!=="hline"&&d.type!=="pencil"&&Math.abs(d.x1-d.x2)<4&&Math.abs(d.y1-d.y2)<4){T.draft=null;T.gestureBefore=null;render();return}
     delete d.x1;delete d.x2;delete d.y1;delete d.y2;
-    T.drawings.push(d);T.draft=null;save();select(d.id);activate("cursor");
+    T.drawings.push(d);T.draft=null;T.gestureBefore=null;historyCommit(before);save();select(d.id);activate("cursor");
   }
   function removeSelected(){
-    if(!T.selected)return;T.drawings=T.drawings.filter(function(d){return d.id!==T.selected});T.selected=null;save();activate("cursor");
+    if(!T.selected)return;var before=clone(T.drawings);T.drawings=T.drawings.filter(function(d){return d.id!==T.selected});T.selected=null;historyCommit(before);save();activate("cursor");
   }
   function beginEdit(d,handleIndex,e){
-    T.selected=d.id;T.edit={id:d.id,handle:handleIndex==null?null:Number(handleIndex),start:point(currentIW(),e),original:clone(d)};
-    try{T.svg.setPointerCapture(e.pointerId)}catch(x){}render();
+    var wasSelected=T.selected===d.id;
+    T.selected=d.id;T.edit={id:d.id,handle:handleIndex==null?null:Number(handleIndex),start:point(currentIW(),e),clientX:e.clientX,clientY:e.clientY,original:clone(d),before:clone(T.drawings)};
+    try{T.svg.setPointerCapture(e.pointerId)}catch(x){}
+    /* Другий клік подвійного кліку не замінює SVG-вузол під курсором.
+       Інакше браузер втрачає dblclick і редактор підпису не відкривається. */
+    if(!wasSelected)render();else paintColors();
   }
   function moveEdit(iw,e){
     var ed=T.edit,d=T.drawings.find(function(x){return x.id===ed.id});if(!d)return;
@@ -352,6 +384,9 @@
   }
   function initDrawings(iw){
     var box=document.getElementById("iw-box");if(!box)return;
+    /* Перестворення графіка не повинно накопичувати підписки й observers. */
+    if(T.lifecycle){try{T.lifecycle.chart.timeScale().unsubscribeVisibleLogicalRangeChange(T.lifecycle.range)}catch(e){}try{T.lifecycle.chart.unsubscribeCrosshairMove(T.lifecycle.cross)}catch(e){}try{if(T.lifecycle.ro)T.lifecycle.ro.disconnect()}catch(e){}}
+    T.lifecycle=null;T.edit=null;T.draft=null;T.gestureBefore=null;T.lastTap=null;
     box.querySelectorAll(".tv-drawings,.drawing-hint").forEach(function(el){el.remove()});
     T.svg=null;T.hint=null;
     T.svg=document.createElementNS("http://www.w3.org/2000/svg","svg");T.svg.setAttribute("class","tv-drawings");T.svg.setAttribute("aria-label","Шар малювання");box.appendChild(T.svg);
@@ -367,11 +402,12 @@
         if(ad.ph===1){ad.t2=p.t;ad.p2=p.p;ad.l2=p.l;ad.x2=p.x;ad.y2=p.y;arcPhase2(ad)}
         else{ad.t3=p.t;ad.p3=p.p;ad.l3=p.l;ad.ph=3}
         render();return}
+      T.gestureBefore=clone(T.drawings);
       var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
-      if(T.tool==="text"){var tp=p;activate("cursor");textInput(tp.x,tp.y,"",function(v){if(!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);save();select(td.id);render()});return}
+      if(T.tool==="text"){var tp=p,beforeText=T.gestureBefore;T.gestureBefore=null;activate("cursor");textInput(tp.x,tp.y,"",function(ok,v){if(!ok||!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);historyCommit(beforeText);save();select(td.id);render()});return}
       if(T.tool==="arc"){d.ph=1;d.color=ARC_COLOR}
-      if(T.tool==="hline"){delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
+      if(T.tool==="hline"){var beforeH=T.gestureBefore;delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);T.gestureBefore=null;historyCommit(beforeH);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
     });
     T.svg.addEventListener("pointermove",function(e){
       try{var r0=T.svg.getBoundingClientRect(),pr=iw.series.coordinateToPrice(e.clientY-r0.top),tm=iw.chart.timeScale().coordinateToTime(e.clientX-r0.left);if(pr!=null&&tm!=null&&iw.chart.setCrosshairPosition)iw.chart.setCrosshairPosition(pr,tm,iw.series)}catch(x){}
@@ -380,14 +416,24 @@
       if(T.draft.type==="pencil"){var pts=T.draft.points,last=pts[pts.length-1];if(!last||Math.abs(last.x-p.x)+Math.abs(last.y-p.y)>2){pts.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y})}if(pts.length>1200)pts.splice(1,1)}else if(T.draft.type==="arc"&&T.draft.ph>=2){T.draft.t3=p.t;T.draft.p3=p.p;T.draft.l3=p.l}else{T.draft.t2=p.t;T.draft.p2=p.p;T.draft.l2=p.l;T.draft.x2=p.x;T.draft.y2=p.y}
       e.preventDefault();render();
     });
-    function up(e){if(T.edit){T.edit=null;save();activate("cursor");e.preventDefault();return}if(!T.draft)return;e.preventDefault();
+    function up(e){if(T.edit){
+      var ed=T.edit,beforeEdit=ed.before,moved=Math.abs(e.clientX-ed.clientX)+Math.abs(e.clientY-ed.clientY)>6;
+      T.edit=null;historyCommit(beforeEdit);save();paintColors();e.preventDefault();
+      /* setPointerCapture перенаправляє native dblclick на сам SVG. Визначаємо
+         подвійний клік за id і двома короткими pointerup без переміщення. */
+      if(ed.handle==null&&!moved){var now=Date.now(),tap=T.lastTap;
+        if(tap&&tap.id===ed.id&&now-tap.time<=450&&Math.abs(e.clientX-tap.x)+Math.abs(e.clientY-tap.y)<=8){T.lastTap=null;editCaption()}
+        else T.lastTap={id:ed.id,time:now,x:e.clientX,y:e.clientY};
+      }else T.lastTap=null;
+      return
+    }if(!T.draft)return;e.preventDefault();
       var ad=T.draft;if(ad.type==="arc"){
         if(ad.ph===1){if(Math.abs(ad.x1-ad.x2)>=4||Math.abs(ad.y1-ad.y2)>=4)arcPhase2(ad);render();return}
         if(ad.ph!==3)return}
       finishDraft()}
     /* ◠ хорду зафіксовано → вигин, стартуємо з прямої (третя точка = середина хорди). */
     function arcPhase2(ad){ad.ph=2;ad.t3=ad.t1!=null&&ad.t2!=null?(ad.t1+ad.t2)/2:(ad.t1!=null?ad.t1:ad.t2);ad.p3=(ad.p1+ad.p2)/2;ad.l3=ad.l1!=null&&ad.l2!=null?(ad.l1+ad.l2)/2:null}
-    T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;render()});
+    T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;T.gestureBefore=null;render()});
     T.svg.addEventListener("pointerleave",function(){try{if(iw.chart.clearCrosshairPosition)iw.chart.clearCrosshairPosition()}catch(x){}});
     if(!box.__drawBound){box.__drawBound=true;
       /* ✏️ 01.12: клік по порожньому місцю графіка знімає виділення (об’єкт не світиться
@@ -405,10 +451,12 @@
       box.addEventListener("pointermove",guideMove,true);
       box.addEventListener("pointerleave",guideHide);
     }
-    iw.chart.timeScale().subscribeVisibleLogicalRangeChange(render);iw.chart.subscribeCrosshairMove(render);
+    var onRange=function(){render()},onCross=function(){render()},ro=null;
+    iw.chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);iw.chart.subscribeCrosshairMove(onCross);
     watchMap();
-    if(window.ResizeObserver){var ro=new ResizeObserver(render);ro.observe(box)}
-    T.selected=null;activate(T.tool);render();
+    if(window.ResizeObserver){ro=new ResizeObserver(function(){render()});ro.observe(box)}
+    T.lifecycle={chart:iw.chart,range:onRange,cross:onCross,ro:ro};
+    T.selected=null;activate(T.tool);historyUI();render();
   }
   function ema(data,n){var out=[],k=2/(n+1),prev=null;data.forEach(function(b,i){var v=i?b.close*k+prev*(1-k):b.close;prev=v;if(i>=n-1)out.push({time:b.time,value:v})});return out}
   function saveInd(){try{var o=Object.assign({},T.ind);delete o.volume;delete o.volanom;localStorage.setItem("vsv_chart_indicators",JSON.stringify(o))}catch(e){}}
@@ -440,9 +488,10 @@
   function closeMenu(){var m=document.getElementById("tv-indicators-menu"),b=document.getElementById("tv-indicators");if(m)m.hidden=true;if(b)b.setAttribute("aria-expanded","false")}
   function bindUI(){
     document.querySelectorAll("[data-draw]").forEach(function(b){b.addEventListener("click",function(){activate(b.getAttribute("data-draw"))})});
-    var undo=document.getElementById("tv-undo-draw");if(undo)undo.addEventListener("click",function(){var iw=currentIW();for(var i=T.drawings.length-1;i>=0;i--){if(!iw||T.drawings[i].symbol===curSym(iw)){T.drawings.splice(i,1);break}}T.selected=null;save();render()});
+    var undo=document.getElementById("tv-undo-draw");if(undo)undo.addEventListener("click",function(){historyMove(false)});
+    var redo=document.getElementById("tv-redo-draw");if(redo)redo.addEventListener("click",function(){historyMove(true)});
     var del=document.getElementById("tv-delete-draw");if(del)del.addEventListener("click",removeSelected);
-    var clear=document.getElementById("tv-clear-draw");if(clear)clear.addEventListener("click",function(){var iw=currentIW();T.drawings=iw?T.drawings.filter(function(d){return d.symbol!==curSym(iw)}):[];T.selected=null;save();activate("cursor")});
+    var clear=document.getElementById("tv-clear-draw");if(clear)clear.addEventListener("click",function(){var iw=currentIW(),before=clone(T.drawings);T.drawings=iw?T.drawings.filter(function(d){return d.symbol!==curSym(iw)}):[];T.selected=null;historyCommit(before);save();activate("cursor")});
     var zi=document.getElementById("tv-zoom-in"),zo=document.getElementById("tv-zoom-out"),rs=document.getElementById("tv-reset");if(zi)zi.addEventListener("click",function(){zoom(.8)});if(zo)zo.addEventListener("click",function(){zoom(1.25)});if(rs)rs.addEventListener("click",function(){var iw=currentIW();if(iw&&iw.chart)iw.chart.timeScale().fitContent()});
     var ib=document.getElementById("tv-indicators");if(ib)ib.addEventListener("click",function(e){e.stopPropagation();var m=document.getElementById("tv-indicators-menu"),open=m.hidden;m.hidden=!open;ib.setAttribute("aria-expanded",open?"true":"false")});
     document.querySelectorAll("[data-indicator]").forEach(function(c){c.addEventListener("change",function(){
@@ -453,7 +502,12 @@
     })});
     var sc=document.getElementById("tv-standard-candles");if(sc)sc.addEventListener("change",function(){try{localStorage.setItem("vsv_candle_standard",sc.checked?"1":"0")}catch(e){}if(window.VSV_HOOK&&window.VSV_HOOK.applyCandles)window.VSV_HOOK.applyCandles()});
     document.addEventListener("click",function(e){if(!e.target.closest(".tv-ind-wrap"))closeMenu()});
-    document.addEventListener("keydown",function(e){var tag=e.target&&e.target.tagName;if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;if((e.key==="Delete"||e.key==="Backspace")&&T.selected){e.preventDefault();removeSelected();return}if(e.key==="Escape"){closeMenu();if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null;save()}if(T.draft)T.draft=null;if(T.tool!=="cursor")activate("cursor");else select(null)}});
+    document.addEventListener("keydown",function(e){
+      var tag=e.target&&e.target.tagName;if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
+      var k=String(e.key||"").toLowerCase();if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();historyMove(e.shiftKey);return}if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();historyMove(true);return}
+      if((e.key==="Delete"||e.key==="Backspace")&&T.selected){e.preventDefault();removeSelected();return}
+      if(e.key==="Escape"){closeMenu();if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null;save()}if(T.draft)T.draft=null;T.gestureBefore=null;if(T.tool!=="cursor")activate("cursor");else select(null)}
+    });
     syncIndUI();
   }
   /* Зовнішній API: лінійка з chart-pro завершує малювання тут —
@@ -469,7 +523,7 @@
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};
     if(!isFinite(d.t1)||!isFinite(d.p1)||!isFinite(d.t2)||!isFinite(d.p2))return;
-    T.drawings.push(d);save();select(d.id);render();
+    var before=clone(T.drawings);T.drawings.push(d);historyCommit(before);save();select(d.id);render();
   }};
   function install(){if(!window.VSV_PRO)return;var oldAttach=window.VSV_PRO.attach,oldData=window.VSV_PRO.onData;window.VSV_PRO.attach=function(iw){oldAttach(iw);initDrawings(iw);ensureIndicatorSeries(iw);updateIndicators(iw,iw.coin)};window.VSV_PRO.onData=function(iw,c){oldData(iw,c);updateIndicators(iw,c);render()};bindUI()}
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install);else install();

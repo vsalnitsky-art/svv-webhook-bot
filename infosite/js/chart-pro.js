@@ -37,6 +37,23 @@
   var posList = [];
   var pendingPos = null;
   var posLayer = null;
+  var POS_STORE = "vsv_chart_positions";
+  function savePositions() {
+    try {
+      var rows = posList.filter(function (p) { return !p.tag; }).map(function (p) {
+        return { id: p.id, type: p.type, entry: p.entry, target: p.target, stop: p.stop, time: p.time, time2: p.time2, symbol: p.symbol };
+      });
+      localStorage.setItem(POS_STORE, JSON.stringify(rows));
+    } catch (e) {}
+  }
+  function restorePositions() {
+    var rows = []; try { rows = JSON.parse(localStorage.getItem(POS_STORE) || "[]") || []; } catch (e) {}
+    if (!Array.isArray(rows)) return;
+    rows.slice(0, 100).forEach(function (p) {
+      if (!p || (p.type !== "long" && p.type !== "short") || !p.symbol || !(Number(p.entry) > 0) || !(Number(p.time) > 0)) return;
+      addPos(p.type, Number(p.entry), 0, { id: p.id, target: Number(p.target) > 0 ? Number(p.target) : null, stop: Number(p.stop) > 0 ? Number(p.stop) : null, time: Number(p.time), time2: Number(p.time2) > 0 ? Number(p.time2) : null, symbol: p.symbol, restored: true });
+    });
+  }
 
   function initPosLayer() {
     if (posLayer) return;
@@ -60,7 +77,7 @@
       time = oc[oc.length - 1].time;
     }
 
-    var id = "pos_" + Date.now();
+    var id = opt && opt.id ? String(opt.id) : "pos_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
     var wrap = document.createElement("div");
     wrap.className = "pos-wrap";
     wrap.innerHTML = 
@@ -104,44 +121,53 @@
       }
     };
 
-    /* 02.12: Ціль і Стоп НЕ перетинають лінію входу (лишається зазор під підписи). */
-    setupDrag(pos.dom.lineTarget, function(dy) {
-      var y = posClampY(type, "target", IW.series.priceToCoordinate(pos.entry), IW.series.priceToCoordinate(pos.target) + dy);
+    /* Жест завжди рахується від початкових time/price anchors, а не від
+       попереднього pointermove. Тому autoscale між подіями не накопичує похибку. */
+    setupDrag(pos.dom.lineTarget, function(dy, dx, start) {
+      if (start) pos._drag = { target: pos.target };
+      var o = pos._drag, y = IW.series.priceToCoordinate(o.target);
+      y = posClampY(type, "target", IW.series.priceToCoordinate(pos.entry), y + dy);
       var pr = IW.series.coordinateToPrice(y); if (pr != null) pos.target = pr;
-    });
+    }, function () { restorePosDrag(pos); });
 
-    setupDrag(pos.dom.lineStop, function(dy) {
-      var y = posClampY(type, "stop", IW.series.priceToCoordinate(pos.entry), IW.series.priceToCoordinate(pos.stop) + dy);
+    setupDrag(pos.dom.lineStop, function(dy, dx, start) {
+      if (start) pos._drag = { stop: pos.stop };
+      var o = pos._drag, y = IW.series.priceToCoordinate(o.stop);
+      y = posClampY(type, "stop", IW.series.priceToCoordinate(pos.entry), y + dy);
       var pr = IW.series.coordinateToPrice(y); if (pr != null) pos.stop = pr;
-    });
+    }, function () { restorePosDrag(pos); });
 
-    setupDrag(pos.dom.lineEntry, function(dy) {
-      var yEntry = IW.series.priceToCoordinate(pos.entry) + dy;
-      var yTgt = IW.series.priceToCoordinate(pos.target) + dy;
-      var yStop = IW.series.priceToCoordinate(pos.stop) + dy;
-      
-      pos.entry = IW.series.coordinateToPrice(yEntry);
-      pos.target = IW.series.coordinateToPrice(yTgt);
-      pos.stop = IW.series.coordinateToPrice(yStop);
-    });
+    /* Entry переміщує весь інструмент і по ціні, і по часу — як корпус
+       Long/Short Position у TradingView. Ручки країв змінюють лише свій час. */
+    setupDrag(pos.dom.lineEntry, function(dy, dx, start) {
+      if (start) pos._drag = { entry: pos.entry, target: pos.target, stop: pos.stop, time: pos.time, time2: pos.time2 };
+      var o = pos._drag;
+      var yEntry = IW.series.priceToCoordinate(o.entry) + dy;
+      var yTgt = IW.series.priceToCoordinate(o.target) + dy;
+      var yStop = IW.series.priceToCoordinate(o.stop) + dy;
+      var pe = IW.series.coordinateToPrice(yEntry), pt = IW.series.coordinateToPrice(yTgt), ps = IW.series.coordinateToPrice(yStop);
+      if (pe != null && pt != null && ps != null) { pos.entry = pe; pos.target = pt; pos.stop = ps; }
+      if (dx) {
+        var x1 = posX(IW, o.time), x2 = posX(IW, o.time2), t1 = x1 == null ? null : posTimeAt(IW, x1 + dx), t2 = x2 == null ? null : posTimeAt(IW, x2 + dx);
+        if (t1 != null && t2 != null) { pos.time = t1; pos.time2 = t2; }
+      }
+    }, function () { restorePosDrag(pos); });
 
-    /* 02.12: ширина регулюється і праворуч, і ліворуч; не вужче за центральний підпис. */
-    /* 02.12: обидва краї — МОМЕНТИ ЧАСУ (як у TradingView): при зумі / прокрутці
-       позиція звужується і розширюється разом зі свічками. Мінімум ширини (центральний
-       підпис) тримається лише під час перетягування країв. */
-    setupDragX(pos.dom.resizeHandle, function(dx) {
-      var x0 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
+    setupDragX(pos.dom.resizeHandle, function(dx, start) {
+      if (start) pos._drag = { time: pos.time, time2: pos.time2 };
+      var o = pos._drag, x0 = posX(IW, o.time), x2 = posX(IW, o.time2);
       if (x0 == null || x2 == null) return;
       var nx = Math.max(x0 + posMinWidth(pos), x2 + dx);
       var t = posTimeAt(IW, nx); if (t != null) pos.time2 = t;
-    });
+    }, function () { restorePosDrag(pos); });
 
-    setupDragX(pos.dom.resizeLeft, function(dx) {
-      var x0 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
+    setupDragX(pos.dom.resizeLeft, function(dx, start) {
+      if (start) pos._drag = { time: pos.time, time2: pos.time2 };
+      var o = pos._drag, x0 = posX(IW, o.time), x2 = posX(IW, o.time2);
       if (x0 == null || x2 == null) return;
       var nx = Math.min(x2 - posMinWidth(pos), x0 + dx);
       var t = posTimeAt(IW, nx); if (t != null) pos.time = t;
-    });
+    }, function () { restorePosDrag(pos); });
 
     pos.dom.delBtn.addEventListener("pointerdown", function(e) {
       e.stopPropagation();
@@ -150,6 +176,7 @@
 
     posList.push(pos);
     renderPositions(IW);
+    if (!opt || (!opt.tag && !opt.restored)) savePositions();
     return pos;
   }
   /* 🔱 07.12: позиція з готовими рівнями (дорожня карта сетапу QM) і її прибирання за тегом. */
@@ -190,64 +217,47 @@
   function removePos(pos) {
     pos.dom.wrap.remove();
     posList = posList.filter(function(p) { return p.id !== pos.id; });
+    savePositions();
   }
 
-  function setupDrag(el, onMove) {
-    var dragging = false;
-    var startY = 0;
-
-    el.addEventListener("pointerdown", function(e) {
-      if (e.button !== 0) return;
-      dragging = true;
-      startY = e.clientY;
-      el.setPointerCapture(e.pointerId);
-      e.stopPropagation(); 
-    });
-
-    el.addEventListener("pointermove", function(e) {
-      if (!dragging) return;
-      var dy = e.clientY - startY;
-      onMove(dy);
-      startY = e.clientY;
-      
-      var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
-      if (IW) renderPositions(IW);
-    });
-
-    el.addEventListener("pointerup", function(e) {
-      if (!dragging) return;
-      dragging = false;
-      el.releasePointerCapture(e.pointerId);
-    });
+  function restorePosDrag(pos) {
+    if (!pos || !pos._drag) return;
+    Object.keys(pos._drag).forEach(function (k) { pos[k] = pos._drag[k]; });
   }
 
-  function setupDragX(el, onMove) {
-    var dragging = false;
-    var startX = 0;
-
-    el.addEventListener("pointerdown", function(e) {
-      if (e.button !== 0) return;
-      dragging = true;
-      startX = e.clientX;
-      el.setPointerCapture(e.pointerId);
-      e.stopPropagation(); 
-    });
-
-    el.addEventListener("pointermove", function(e) {
-      if (!dragging) return;
-      var dx = e.clientX - startX;
-      onMove(dx);
-      startX = e.clientX;
-      
+  function setupDrag(el, onMove, onCancel) {
+    var drag = null;
+    function finish(e, cancel) {
+      if (!drag) return;
+      drag = null;
+      try { el.releasePointerCapture(e.pointerId); } catch (x) {}
+      /* pointercancel — скасування жесту браузером/системою, а не підтвердження
+         зміни. Повертаємо саме початкові time/price anchors цього жесту. */
+      if (cancel && onCancel) onCancel();
       var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
       if (IW) renderPositions(IW);
+      savePositions();
+    }
+    el.addEventListener("pointerdown", function(e) {
+      if (e.button !== 0) return;
+      drag = { x: e.clientX, y: e.clientY, id: e.pointerId };
+      try { el.setPointerCapture(e.pointerId); } catch (x) {}
+      onMove(0, 0, true);
+      e.preventDefault(); e.stopPropagation();
     });
+    el.addEventListener("pointermove", function(e) {
+      if (!drag || e.pointerId !== drag.id) return;
+      onMove(e.clientY - drag.y, e.clientX - drag.x, false);
+      var IW = window.VSV_HOOK && window.VSV_HOOK.IW;
+      if (IW) renderPositions(IW);
+      e.preventDefault();
+    });
+    el.addEventListener("pointerup", function(e) { finish(e, false); });
+    el.addEventListener("pointercancel", function(e) { finish(e, true); });
+  }
 
-    el.addEventListener("pointerup", function(e) {
-      if (!dragging) return;
-      dragging = false;
-      el.releasePointerCapture(e.pointerId);
-    });
+  function setupDragX(el, onMove, onCancel) {
+    setupDrag(el, function(dy, dx, start) { onMove(dx, start); }, onCancel);
   }
 
   function renderPositions(IW) {
@@ -259,13 +269,10 @@
     posList.forEach(function(pos) {
       var cs = IW.view || IW.sel;
       if (pos.symbol && cs && pos.symbol !== cs) { pos.dom.wrap.style.display = "none"; return; }
-      var x1 = window.VSV_TIME ? window.VSV_TIME.x(IW, pos.time) : ts.timeToCoordinate(pos.time);
-      if (x1 === null) {
-        var range = ts.getVisibleLogicalRange();
-        var first = IW.coin && IW.coin.ohlc && IW.coin.ohlc[0];
-        if (range && first && pos.time < first.time) x1 = 0;
-        else x1 = chartWidth - psWidth; 
-      }
+      var x1 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
+      /* Поза видимим часовим діапазоном об’єкт не перестрибує на край:
+         координати лишаються своїми, а контейнер робить звичайний clipping. */
+      if (x1 == null || x2 == null) { pos.dom.wrap.style.display = "none"; return; }
       
       var yEntry = IW.series.priceToCoordinate(pos.entry);
       var yTarget = IW.series.priceToCoordinate(pos.target);
@@ -285,7 +292,7 @@
       pos.dom.wrap.style.left = x1 + "px";
       pos.dom.wrap.style.top = pTop + "px";
       if (pos.time2 == null && pos.width) { pos.time2 = posTimeAt(IW, x1 + pos.width); }
-      var w = posWidthPx(x1, posX(IW, pos.time2), pos.width);
+      var w = posWidthPx(x1, x2, pos.width);
       pos.dom.wrap.style.width = w + "px";
       pos.dom.wrap.classList.toggle("pos-narrow", w < posMinWidth(pos));
       pos.dom.wrap.style.height = pHeightTotal + "px";
@@ -328,16 +335,17 @@
     if (!IW || !IW.chart || !IW.series) return;
     var box = document.getElementById("iw-box");
     if (!box) return;
+    if (PRO.subs) PRO.subs.forEach(function (u) { try { u(); } catch (e) {} });
+    PRO.subs = [];
 
     // Повторний attach (перестворення графіка, зміна теми): прибираємо старі
     // оверлеї, щоб не накопичувались дублікати, і дозволяємо переприв'язку лінійки.
     box.querySelectorAll(".tv-pro").forEach(function (el) { el.remove(); });
-    box.__proMeasureBound = false;
     PRO.measure.on = false; PRO.measure.start = null; PRO.measure.end = null;
     PRO.measure.finished = false; PRO.measure.dragging = false; PRO.measureSym = null;
 
     initPosLayer();
-
+    if (!PRO.restored) { PRO.restored = true; restorePositions(); }
     var ov = document.createElement("div");
     ov.className = "tv-pro tv-measure-overlay";
     box.appendChild(ov);
@@ -351,22 +359,26 @@
     bars.id = "tv-bars";
     box.appendChild(bars);
 
-    IW.chart.subscribeCrosshairMove(function (param) {
+    var onLegendCross = function (param) {
       if (!param || !param.time) { renderLegendLast(IW); return; }
       var data = param.seriesData && param.seriesData.get(IW.series);
       if (!data || data.open == null) renderLegendLast(IW);
       else renderLegend(IW, data, param.time);
-    });
+    };
+    IW.chart.subscribeCrosshairMove(onLegendCross);
+    PRO.subs.push(function () { IW.chart.unsubscribeCrosshairMove(onLegendCross); });
 
-    IW.chart.timeScale().subscribeVisibleLogicalRangeChange(function (r) {
+    var onRange = function (r) {
       var el = document.getElementById("tv-bars");
       if (el && r) el.textContent = "📊 " + Math.round(r.to - r.from) + " бар";
       renderPositions(IW);
-    });
+    };
+    IW.chart.timeScale().subscribeVisibleLogicalRangeChange(onRange);
+    PRO.subs.push(function () { IW.chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRange); });
 
-    IW.chart.subscribeCrosshairMove(function() {
-      if (posList.length) renderPositions(IW);
-    });
+    var onPosCross = function() { if (posList.length) renderPositions(IW); };
+    IW.chart.subscribeCrosshairMove(onPosCross);
+    PRO.subs.push(function () { IW.chart.unsubscribeCrosshairMove(onPosCross); });
 
     /* 02.12: щокадрова звірка шкал — позиції йдуть за графіком при колесі над
        шкалою цін, автомасштабі, вертикальному перетягуванні (подій на це немає). */
@@ -422,7 +434,7 @@
     updateTypeBtn();
     renderLegendLast(IW);
 
-    IW.chart.subscribeClick(function (param) {
+    var onChartClick = function (param) {
       if (!pendingPos) return;
       if (!param.point) return;
       var price = IW.series.coordinateToPrice(param.point.y);
@@ -433,7 +445,9 @@
         document.getElementById("tv-long").classList.remove("on");
         document.getElementById("tv-short").classList.remove("on");
       }
-    });
+    };
+    IW.chart.subscribeClick(onChartClick);
+    PRO.subs.push(function () { IW.chart.unsubscribeClick(onChartClick); });
 
     document.getElementById("tv-long").onclick = function() {
       pendingPos = "long";
@@ -459,11 +473,9 @@
     if (PRO.measure.start && PRO.measureSym && PRO.measureSym !== IW.sel) clearMeasure();
     renderLegendLast(IW);
     renderPositions(IW);
-    if (PRO.type === "ha" && IW.series && c.ohlc) {
-      var range = IW.chart && IW.chart.timeScale().getVisibleLogicalRange();
-      IW.series.setData(c.ohlc);
-      if (range && IW.chart) IW.chart.timeScale().setVisibleLogicalRange(range);
-    }
+    /* drawCoin уже оновлює звичайну або HA-серію через wrappers setData/update.
+       Повторний setData тут пересобирав увесь графік кожні 5 секунд і створював
+       самовільні стрибки шкали. Повна HA-перебудова потрібна лише у toggleType. */
   }
 
   function renderLegend(IW, bar, time) {
@@ -665,7 +677,7 @@
         /* Права область за останнім баром: час відновлюємо з логічного індексу,
            а сам індекс зберігаємо — об’єкт лишається точно там, де його намалювали. */
         var x2p = function (x) {
-          var l = ts.coordinateToLogical ? ts.coordinateToLogical(x) : null;
+          var l = window.VSV_TIME ? window.VSV_TIME.x2l(IW, x) : (ts.coordinateToLogical ? ts.coordinateToLogical(x) : null);
           var t = (l != null && window.VSV_TIME) ? window.VSV_TIME.at(IW, x) : ts.coordinateToTime(x);
           if (t == null && l != null && step > 0) t = Number(ohlc[last].time) + Math.round(l - last) * step;
           if (t == null && ohlc.length) t = Number(ohlc[last].time);
@@ -696,24 +708,28 @@
   }
 
   function bindMeasure(IW, box, ov, svg) {
-    if (box.__proMeasureBound) return;
-    box.__proMeasureBound = true;
-
+    /* Overlay новий після кожного attach — його handlers прив’язуємо завжди.
+       Box живе постійно — Shift+click на нього ставимо лише один раз. */
     function pt(e) { var r = box.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
     function beginAt(e) {
       PRO.measure.start = pt(e);
       PRO.measure.end = { x: PRO.measure.start.x, y: PRO.measure.start.y };
       PRO.measure.dragging = true; PRO.measure.finished = false;
-      PRO.measureSym = IW.sel;
+      var cur = window.VSV_HOOK && window.VSV_HOOK.IW;
+      PRO.measureSym = cur ? (cur.view || cur.sel) : null;
     }
 
     // Shift + клік по графіку — старт лінійки, як у TradingView
-    box.addEventListener("mousedown", function (e) {
-      if (!e.shiftKey || e.button !== 0 || !IW.series) return;
-      if (!PRO.measure.on) { PRO.measure.on = true; setMeasureUI(true); }
-      beginAt(e);
-      e.preventDefault(); e.stopPropagation();
-    }, true);
+    if (!box.__proMeasureBound) {
+      box.__proMeasureBound = true;
+      box.addEventListener("mousedown", function (e) {
+        var cur = window.VSV_HOOK && window.VSV_HOOK.IW;
+        if (!e.shiftKey || e.button !== 0 || !cur || !cur.series) return;
+        if (!PRO.measure.on) { PRO.measure.on = true; setMeasureUI(true); }
+        beginAt(e);
+        e.preventDefault(); e.stopPropagation();
+      }, true);
+    }
 
     ov.addEventListener("mousedown", function (e) {
       if (!PRO.measure.on || e.button !== 0) return;
@@ -757,10 +773,15 @@
     var pct = p1 && p2 ? (p2 - p1) / p1 * 100 : 0;
     var cls = chg >= 0 ? "up" : "dn";
 
-    var bars = Math.round(Math.abs(e.x - s.x) / Math.max(1, (IW.chart.timeScale().options().barSpacing || 6))) || 0;
+    var tA = window.VSV_TIME ? window.VSV_TIME.at(IW, s.x) : IW.chart.timeScale().coordinateToTime(s.x);
+    var tB = window.VSV_TIME ? window.VSV_TIME.at(IW, e.x) : IW.chart.timeScale().coordinateToTime(e.x);
+    var lA = window.VSV_TIME && tA != null ? window.VSV_TIME.t2l(IW, tA) : null;
+    var lB = window.VSV_TIME && tB != null ? window.VSV_TIME.t2l(IW, tB) : null;
+    /* Кількість барів походить із часових точок, а не з поточного barSpacing:
+       зум і ширина вікна не змінюють результат вимірювання. */
+    var bars = lA != null && lB != null ? Math.round(Math.abs(lB - lA)) : 0;
     var df = IW.prec != null ? IW.prec : 4;
     var dur = "";
-    var tA = IW.chart.timeScale().coordinateToTime(s.x), tB = IW.chart.timeScale().coordinateToTime(e.x);
     if (tA != null && tB != null) {
       var sec = Math.abs(Number(tA) - Number(tB));
       var dd = Math.floor(sec / 86400), hh = Math.floor(sec % 86400 / 3600), mm2 = Math.floor(sec % 3600 / 60);
@@ -838,7 +859,8 @@
     ['[data-draw="fib"]', "i-fib", "Корекція Фібоначчі", "", "Тягніть між двома точками"],
     ['[data-draw="pencil"]', "i-pencil", "Олівець", "", "Вільне малювання"],
     ['[data-draw="text"]', "i-text", "Текст", "", "Подвійний клік по об’єкту — підпис"],
-    ["#tv-undo-draw", "i-undo", "Скасувати", "", "Прибрати останнє малювання"],
+    ["#tv-undo-draw", "i-undo", "Скасувати", "Ctrl+Z", "Остання дія з об’єктом"],
+    ["#tv-redo-draw", "i-redo", "Повторити", "Ctrl+Shift+Z", "Повернути скасовану дію"],
     ["#tv-delete-draw", "i-trash", "Видалити об’єкт", "Delete", "Виділений об’єкт"],
     ["#tv-clear-draw", "i-trash", "Очистити малювання", "", "Видалити всі об’єкти"],
     ["#iw-liq-btn", "i-chart", "Профіль ліквідності", "", "Шари скупчення ліквідацій"],
