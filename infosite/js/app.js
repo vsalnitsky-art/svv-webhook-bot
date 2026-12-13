@@ -3225,7 +3225,7 @@
         cls += v > 0 ? ' up' : (v < 0 ? ' dn' : ' eq');
         const ap = info.pct / info.n;
         tip += ` · угод: ${info.n} · ${info.w} плюс / ${info.l} мінус` + (TCal.usd ? ` · плюс ${tcalMoney(info.wUsd)} · мінус ${tcalMoney(info.lUsd)} · разом ${tcalMoney(info.usd)}` : '') + ` · сер. рух ${ap >= 0 ? '+' : ''}${ap.toFixed(2)}%`;
-        badge = `<i class="tcal-n">${info.n}</i>`;
+        badge = (info.w ? `<i class="tcal-n tcal-win" title="Прибуткових угод: ${info.w}">${info.w}</i>` : '') + (info.l ? `<i class="tcal-n tcal-loss" title="Збиткових угод: ${info.l}">${info.l}</i>` : '');
       } else if (!fut) tip += ' · угод не було';
       cells += `<button type="button" class="${cls}" title="${tip}"` + (fut ? ' disabled' : ` onclick="tcalPick('${k}')"`) + `><span>${d.getDate()}</span>${badge}</button>`;
     }

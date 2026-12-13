@@ -147,7 +147,7 @@
     T.tool=tool||"cursor";T.draft=null;T.edit=null;T.pathTap=null;if(T.tool==="cursor")guideHide();
     if(T.svg){T.svg.classList.toggle("active",T.tool!=="cursor");T.svg.style.pointerEvents=T.tool!=="cursor"?"auto":"none"}
     document.querySelectorAll("[data-draw]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-draw")===T.tool)});
-    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",path:"Траєкторія: клік — нова точка, подвійний клік або Enter — завершити",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
+    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",path:"Траєкторія: клік — нова точка, подвійний клік, Enter або права кнопка — завершити",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
     render();
   }
   /* 01.12: x точки — ЗА ЧАСОМ (VSV_TIME), а не за номером свічки: на іншому TF
@@ -173,9 +173,10 @@
     if(d.type==="path"){
       var pp=(d.points||[]).concat(d.preview?[d.preview]:[]);if(pp.length<2)return"";
       var ppath="",pdown=false;pp.forEach(function(p){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x==null||y==null){pdown=false;return}ppath+=(pdown?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)+" ";pdown=true});ppath=ppath.trim();if(!ppath)return"";
-      var phs="";if(!draft)(d.points||[]).forEach(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x!=null&&y!=null)phs+=handle(x,y,i)});
+      var phs="",pcol=validColor(d.color,"#2962ff"),pw=drawWidth(d,1.4);if(!draft)(d.points||[]).forEach(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x!=null&&y!=null)phs+=handle(x,y,i)});
+      var parrow="";if(!draft&&d.points&&d.points.length>1){var pe=d.points[d.points.length-1],pb=d.points[d.points.length-2],ex=xAt(iw,pe.t,pe.l),ey=sr.priceToCoordinate(pe.p),bx=xAt(iw,pb.t,pb.l),by=sr.priceToCoordinate(pb.p);if(ex!=null&&ey!=null&&bx!=null&&by!=null){var pdx=ex-bx,pdy=ey-by,plen=Math.sqrt(pdx*pdx+pdy*pdy);if(plen>1){var ux=pdx/plen,uy=pdy/plen,al=8+Math.min(5,pw),ah=al*.46,ax=ex-ux*al,ay=ey-uy*al,nx=-uy*ah,ny=ux*ah;parrow='<path class="path-arrow" d="M'+ex.toFixed(2)+' '+ey.toFixed(2)+' L'+(ax+nx).toFixed(2)+' '+(ay+ny).toFixed(2)+' L'+(ax-nx).toFixed(2)+' '+(ay-ny).toFixed(2)+' Z" fill="'+pcol+'"/>'}}}
       var plabel="";if(d.label&&d.points&&d.points.length){var lp=d.points[Math.floor((d.points.length-1)/2)],plx=xAt(iw,lp.t,lp.l),ply=sr.priceToCoordinate(lp.p);if(plx!=null&&ply!=null)plabel='<text class="draw-cap" x="'+plx+'" y="'+Math.max(12,ply-10)+'" text-anchor="middle">'+esc(d.label)+'</text>'}
-      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+ppath+'"/><path class="pencil-line path-line" d="'+ppath+'" style="stroke:'+validColor(d.color,"#2962ff")+';stroke-width:'+drawWidth(d,1.4)+'" stroke-dasharray="'+fibDash(d.lineStyle)+'"/>'+plabel+phs+'</g>';
+      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+ppath+'"/><path class="pencil-line path-line" d="'+ppath+'" style="stroke:'+pcol+';stroke-width:'+pw+'" stroke-dasharray="'+fibDash(d.lineStyle)+'"/>'+parrow+plabel+phs+'</g>';
     }
     if(d.t1==null||d.p1==null)return"";
     if(d.type==="text"){
@@ -642,6 +643,7 @@
       d.points=d.points.filter(function(q,i,a){if(!i)return true;var z=a[i-1];return Math.abs(q.x-z.x)+Math.abs(q.y-z.y)>4});delete d.preview;finishDraft();
     }
     T.svg.addEventListener("dblclick",finishPath,true);
+    T.svg.addEventListener("contextmenu",function(e){if(T.tool!=="path"||!T.draft||T.draft.type!=="path")return;e.preventDefault();e.stopPropagation();delete T.draft.preview;T.pathTap=null;finishDraft()},true);
     T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;T.gestureBefore=null;render()});
     T.svg.addEventListener("pointerleave",function(){try{if(iw.chart.clearCrosshairPosition)iw.chart.clearCrosshairPosition()}catch(x){}});
     if(!box.__drawBound){box.__drawBound=true;
