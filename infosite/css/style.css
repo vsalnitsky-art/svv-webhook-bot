@@ -1185,7 +1185,7 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 }
 
 /* Unified product names, aligned trade cells and fixed-height trade tables. */
-.section-title,.mm4-lbl,.pp-tbl td.sym .sym-b{
+.section-title,.mm4-lbl{
   --sheen-base:var(--txt);
   background-image:linear-gradient(105deg,var(--sheen-base) 0%,var(--sheen-base) 34%,var(--accent-2) 45%,var(--brand-bright) 51%,var(--sheen-base) 64%,var(--sheen-base) 100%)!important;
   background-size:260% 100%!important;
@@ -1197,10 +1197,10 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
   animation:vsvTitleSheen 7s linear infinite;
 }
 .section-title{display:inline-block}
-.pp-tbl td.sym .sym-b{--sheen-base:var(--brand)}
+.pp-tbl td.sym .sym-b{background:none!important;animation:none!important;color:var(--brand);-webkit-text-fill-color:var(--brand)}
 .mm4-lbl,.sig-show-t,.rec-badge,.pp-title,.spb-title,.iw-title,#trade-title,.pp-h .section-title{font-size:14px;line-height:1.25}
 .iw-title .sym-b{font-size:inherit}
-.pp-trade-scroll{height:360px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;scrollbar-color:var(--accent) var(--elev)}
+.pp-trade-scroll{height:auto;max-height:none;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--accent) var(--elev)}
 .pp-trade-scroll .pp-tbl th{position:sticky;top:0;z-index:3;background:var(--elev);box-shadow:0 1px 0 var(--line)}
 .pp-coin{display:inline-grid;grid-template-columns:18px 26px minmax(0,max-content) auto;align-items:center;vertical-align:middle}
 .pp-coin-pin,.pp-coin-sig{display:inline-flex;align-items:center;justify-content:center;min-width:0;height:24px}
@@ -1217,20 +1217,16 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .pp-tbl .trade-side.long,#rec-tbl .rec-dir-s.l{color:var(--long)!important}
 .pp-tbl .trade-side.short,#rec-tbl .rec-dir-s.s{color:var(--short)!important}
 @media(max-width:520px){.mm4-lbl{font-size:0}.sig-show-t{font-size:14px}}
-@media(prefers-reduced-motion:reduce){.section-title,.mm4-lbl,.pp-tbl td.sym .sym-b{animation:none!important;background-position:50% 0}}
+@media(prefers-reduced-motion:reduce){.section-title,.mm4-lbl{animation:none!important;background-position:50% 0}}
 
-/* Watchlist and dynamic chart names use the same metallic title treatment. */
+/* Block titles keep the metallic treatment; coin names stay static and readable. */
 .iw-wl h2 .section-title{font-size:14px;line-height:1.25}
 .iw-title .sym-b,.iw-title.mm-long .sym-b,.iw-title.mm-short .sym-b{
-  --sheen-base:var(--brand);
-  background-image:linear-gradient(105deg,var(--sheen-base) 0%,var(--sheen-base) 34%,var(--accent-2) 45%,var(--brand-bright) 51%,var(--sheen-base) 64%,var(--sheen-base) 100%)!important;
-  background-size:260% 100%!important;
-  background-position:120% 0;
-  -webkit-background-clip:text!important;background-clip:text!important;
-  color:var(--sheen-base);-webkit-text-fill-color:transparent;
-  animation:vsvTitleSheen 7s linear infinite;
+  background:none!important;color:var(--brand);-webkit-text-fill-color:var(--brand);
+  animation:none!important;
 }
-@media(prefers-reduced-motion:reduce){.iw-title .sym-b,.iw-title.mm-long .sym-b,.iw-title.mm-short .sym-b{animation:none!important;background-position:50% 0}}
+.iw-title.mm-long .sym-b{color:var(--long);-webkit-text-fill-color:var(--long)}
+.iw-title.mm-short .sym-b{color:var(--short);-webkit-text-fill-color:var(--short)}
 
 /* TradingView-style Fibonacci retracement: independent level colors and bands. */
 .tv-drawings .fib-band{pointer-events:none}
@@ -1238,7 +1234,7 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .tv-drawings .fib-line{stroke-dasharray:none}
 .tv-drawings .fib-label{font-family:var(--mono);font-weight:500;paint-order:stroke;stroke:var(--bg2);stroke-width:3px;stroke-linejoin:round;pointer-events:none}
 .tv-drawings .drawing.selected .fib-label{stroke-width:3px}
-.draw-colors .dc-settings{display:none;margin-left:4px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--txt);font:600 10px var(--font);cursor:pointer;white-space:nowrap}
+.draw-colors .dc-settings{display:inline-block;margin-left:4px;height:22px;padding:0 8px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--txt);font:600 10px var(--font);cursor:pointer;white-space:nowrap}
 .draw-colors .dc-settings:hover{border-color:var(--accent);color:var(--accent-2)}
 .draw-colors.fib-mode .dc-lbl,.draw-colors.fib-mode .dc-sw,.draw-colors.fib-mode .dc-own{display:none}
 .draw-colors.fib-mode .dc-settings{display:inline-block}
@@ -1311,3 +1307,26 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 @media(max-width:680px){.fib-settings-backdrop{padding:8px}.fib-dialog{max-height:calc(100vh - 16px)}.fib-style-grid{grid-template-columns:1fr}.fib-levels{padding:0 0 16px;border-right:0;border-bottom:1px solid var(--line)}.fib-dialog-foot{align-items:stretch;flex-direction:column}.fib-template-actions,.fib-dialog-actions{justify-content:flex-end}.fib-template-status{width:100%}.fib-vis-grid{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:430px){.fib-panel{padding:13px}.fib-coords-grid{grid-template-columns:1fr}.fib-control-row{grid-template-columns:1fr}.fib-dialog-actions{display:grid;grid-template-columns:1fr 1fr 1fr}.fib-dialog-actions button{padding:0 6px}.fib-template-actions button{font-size:10px}}
 @media(prefers-reduced-motion:reduce){.fib-settings-backdrop,.fib-dialog{animation:none}}
+
+/* Shared property editors for every chart drawing and Long/Short position. */
+.draw-dialog{width:min(590px,100%)}
+.draw-style-controls{width:min(410px,100%);margin:0 auto;display:flex;flex-direction:column;gap:10px}
+.draw-style-controls .fib-section-title{margin:7px 0 0;padding-top:14px;border-top:1px solid var(--line-soft)}
+.draw-label-input,.draw-textarea-label textarea{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:5px;background:var(--bg2);color:var(--txt);font:500 12px var(--font);outline:none}
+.draw-label-input{height:32px;padding:0 9px}
+.draw-textarea-label{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:10px}
+.draw-textarea-label textarea{min-height:76px;padding:8px 9px;resize:vertical;line-height:1.45}
+.draw-label-input:focus,.draw-textarea-label textarea:focus{border-color:var(--accent)}
+.draw-textarea-label textarea.invalid{border-color:var(--short)}
+.fib-field input[type="color"]{width:100%;height:30px;padding:2px;border:1px solid var(--line);border-radius:4px;background:var(--bg2)}
+.pos-box.profit{background:color-mix(in srgb,var(--pos-profit,var(--long)) var(--pos-fill,12%),transparent);border-top-color:color-mix(in srgb,var(--pos-profit,var(--long)) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--pos-profit,var(--long)) 35%,transparent)}
+.pos-box.loss{background:color-mix(in srgb,var(--pos-loss,var(--short)) var(--pos-fill,12%),transparent);border-top-color:color-mix(in srgb,var(--pos-loss,var(--short)) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--pos-loss,var(--short)) 35%,transparent)}
+.pos-line.profit:after{background:var(--pos-profit,var(--long));height:var(--pos-line-w,1px)}
+.pos-line.loss:after{background:var(--pos-loss,var(--short));height:var(--pos-line-w,1px)}
+.pos-line.entry:after{border-top-color:var(--pos-entry,var(--txt));border-top-width:var(--pos-line-w,1px)}
+.pos-line.profit .pos-label{border-color:var(--pos-profit,var(--long));color:var(--pos-profit,var(--long))}
+.pos-line.loss .pos-label{border-color:var(--pos-loss,var(--short));color:var(--pos-loss,var(--short))}
+.pos-line.entry .pos-label{color:var(--pos-entry,var(--txt))}
+.pos-label{font-size:var(--pos-font,9px)}
+.pos-labels-off .pos-label{display:none}
+.pos-wrap .pos-line,.pos-wrap .pos-resize{touch-action:none}

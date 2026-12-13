@@ -41,7 +41,7 @@
   function savePositions() {
     try {
       var rows = posList.filter(function (p) { return !p.tag; }).map(function (p) {
-        return { id: p.id, type: p.type, entry: p.entry, target: p.target, stop: p.stop, time: p.time, time2: p.time2, symbol: p.symbol };
+        return { id: p.id, type: p.type, entry: p.entry, target: p.target, stop: p.stop, time: p.time, time2: p.time2, symbol: p.symbol, style: p.style || null, visibility: p.visibility || null };
       });
       localStorage.setItem(POS_STORE, JSON.stringify(rows));
     } catch (e) {}
@@ -51,7 +51,7 @@
     if (!Array.isArray(rows)) return;
     rows.slice(0, 100).forEach(function (p) {
       if (!p || (p.type !== "long" && p.type !== "short") || !p.symbol || !(Number(p.entry) > 0) || !(Number(p.time) > 0)) return;
-      addPos(p.type, Number(p.entry), 0, { id: p.id, target: Number(p.target) > 0 ? Number(p.target) : null, stop: Number(p.stop) > 0 ? Number(p.stop) : null, time: Number(p.time), time2: Number(p.time2) > 0 ? Number(p.time2) : null, symbol: p.symbol, restored: true });
+      addPos(p.type, Number(p.entry), 0, { id: p.id, target: Number(p.target) > 0 ? Number(p.target) : null, stop: Number(p.stop) > 0 ? Number(p.stop) : null, time: Number(p.time), time2: Number(p.time2) > 0 ? Number(p.time2) : null, symbol: p.symbol, style: p.style || null, visibility: p.visibility || null, restored: true });
     });
   }
 
@@ -104,6 +104,8 @@
       time: time,
       symbol: (opt && opt.symbol) || IW.view || IW.sel || null,
       tag: opt && opt.tag || null,
+      style: opt && opt.style ? opt.style : null,
+      visibility: opt && opt.visibility ? opt.visibility : null,
       time2: opt && opt.time2 != null ? opt.time2 : posTimeAt(IW, (window.VSV_TIME ? window.VSV_TIME.x(IW, time) : clickX) + 250),
       dom: {
         wrap: wrap,
@@ -172,6 +174,15 @@
     pos.dom.delBtn.addEventListener("pointerdown", function(e) {
       e.stopPropagation();
       removePos(pos);
+    });
+
+    wrap.addEventListener("dblclick", function(e) {
+      if (pos.tag || !window.VSV_TOOLS || !window.VSV_TOOLS.openPositionSettings) return;
+      e.preventDefault(); e.stopPropagation();
+      window.VSV_TOOLS.openPositionSettings(pos, {
+        save: savePositions,
+        render: function() { var cur = window.VSV_HOOK && window.VSV_HOOK.IW; if (cur) renderPositions(cur); }
+      });
     });
 
     posList.push(pos);
@@ -260,6 +271,12 @@
     setupDrag(el, function(dy, dx, start) { onMove(dx, start); }, onCancel);
   }
 
+  function posTfVisible(pos, tf) {
+    var v = pos.visibility; if (!v || v.all) return true;
+    var s = String(tf || "1h"), g = /s$/i.test(s) ? "seconds" : /m$/.test(s) ? "minutes" : /h$/i.test(s) ? "hours" : /d$/i.test(s) ? "days" : /w$/i.test(s) ? "weeks" : /M$/.test(s) ? "months" : "minutes";
+    return v[g] === true;
+  }
+
   function renderPositions(IW) {
     if (!IW || !IW.chart || !IW.series) return;
     var ts = IW.chart.timeScale();
@@ -269,6 +286,7 @@
     posList.forEach(function(pos) {
       var cs = IW.view || IW.sel;
       if (pos.symbol && cs && pos.symbol !== cs) { pos.dom.wrap.style.display = "none"; return; }
+      if (!posTfVisible(pos, IW.tf)) { pos.dom.wrap.style.display = "none"; return; }
       var x1 = posX(IW, pos.time), x2 = posX(IW, pos.time2);
       /* Поза видимим часовим діапазоном об’єкт не перестрибує на край:
          координати лишаються своїми, а контейнер робить звичайний clipping. */
@@ -283,6 +301,12 @@
         return;
       }
       pos.dom.wrap.style.display = "block";
+      var ps = pos.style || {}, wrap = pos.dom.wrap, pc = /^#[0-9a-fA-F]{6}$/.test(ps.profitColor || "") ? ps.profitColor : "", lc = /^#[0-9a-fA-F]{6}$/.test(ps.lossColor || "") ? ps.lossColor : "", ec = /^#[0-9a-fA-F]{6}$/.test(ps.entryColor || "") ? ps.entryColor : "";
+      [["--pos-profit", pc], ["--pos-loss", lc], ["--pos-entry", ec]].forEach(function(v) { if (v[1]) wrap.style.setProperty(v[0], v[1]); else wrap.style.removeProperty(v[0]); });
+      wrap.style.setProperty("--pos-fill", (isFinite(Number(ps.fillOpacity)) ? Math.max(0, Math.min(1, Number(ps.fillOpacity))) * 100 : 12) + "%");
+      wrap.style.setProperty("--pos-line-w", (isFinite(Number(ps.lineWidth)) ? Math.max(1, Math.min(5, Number(ps.lineWidth))) : 1) + "px");
+      wrap.style.setProperty("--pos-font", (isFinite(Number(ps.fontSize)) ? Math.max(8, Math.min(18, Number(ps.fontSize))) : 9) + "px");
+      wrap.classList.toggle("pos-labels-off", ps.showLabels === false);
 
       // Динамічний розрахунок розмірів контейнера позиції
       var pTop = Math.min(yEntry, yTarget, yStop);

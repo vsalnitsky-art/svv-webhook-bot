@@ -674,7 +674,7 @@
     if (!TR.allowed) { card.style.display = "none"; return; }
     card.style.display = ""; trApplyAcc();
     var st = $("#trade-state");
-    var ttl = $("#trade-title"); if (ttl) ttl.textContent = TR.is_admin ? "🤖 Торгівля з кабінету" : "👤 Мій Trade Manager";
+    var ttl = $("#trade-title"); if (ttl) ttl.textContent = TR.is_admin ? "Торгівля з кабінету" : "Мій Trade Manager";
     // 🔐 TM користувача зʼявляється ЛИШЕ після підключення ВЛАСНИХ ключів API
     if (!TR.is_admin && (TR.tm || {}).need_keys) {
       if (st) { st.textContent = "🔐 ключі"; st.className = "tr-state"; }
@@ -3383,9 +3383,21 @@
       '<span class="pp-coin-name">' + tvSym(p.symbol) + '</span>' +
       '<span class="pp-coin-extra">' + ppAvgMark(p) + '</span></span></td>';
   }
+  function ppFitTradeTable(id) {
+    var w = $("#" + id); if (!w) return;
+    w.style.height = "auto"; w.style.maxHeight = "none";
+    if (!w.getClientRects().length) return;
+    var head = w.querySelector("thead"), rows = Array.from(w.querySelectorAll("tbody tr")).slice(0, 10);
+    var h = head ? head.getBoundingClientRect().height : 0;
+    rows.forEach(function (r) { h += r.getBoundingClientRect().height; });
+    var horizontalBar = Math.max(0, w.offsetHeight - w.clientHeight);
+    w.style.maxHeight = Math.max(42, Math.ceil(h + horizontalBar + 2)) + "px";
+  }
+  function ppFitTradeTables() { ppFitTradeTable("pp-open-body"); ppFitTradeTable("pp-closed-body"); }
+  window.addEventListener("resize", ppFitTradeTables);
   function ppRenderOpen(d) {
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; return; }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); return; }
     tb.innerHTML = rows.map(function (p) {
       return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + "</td>" +
@@ -3394,6 +3406,7 @@
         ppSlCell(p) + '<td class="r">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r">' + ppLvl(p.manual_tp) + "</td>" +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td></tr>";
     }).join("");
+    ppFitTradeTable("pp-open-body");
   }
   var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
@@ -3414,7 +3427,7 @@
   }
   function ppRenderClosed(d) {
     var rows = d.closed || [], tb = $("#pp-closed tbody"); $("#pp-closed-n").textContent = rows.length;
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="8" class="muted">Закритих угод немає</td></tr>'; return; }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="8" class="muted">Закритих угод немає</td></tr>'; ppFitTradeTable("pp-closed-body"); return; }
     tb.innerHTML = rows.map(function (c) {
       var pc = Number(c.pnl_pct || 0), t = new Date((c.closed_at || 0) * 1000), p2 = function (n) { return String(n).padStart(2, "0"); };
       return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td><span class="dt-d">' + p2(t.getDate()) + "." + p2(t.getMonth() + 1) + "</span> <span class=\"dt-t\">" + p2(t.getHours()) + ":" + p2(t.getMinutes()) + "</span></td>" +
@@ -3424,8 +3437,9 @@
         ppPeak(c) +
         '<td style="font-family:var(--font)">' + ppReason(c) + "</td></tr>";
     }).join("");
+    ppFitTradeTable("pp-closed-body");
   }
-  function ppClosedApply() { var on = false; try { on = localStorage.getItem(PP_CL) === "1"; } catch (e) {} $("#pp-closed-body").style.display = on ? "" : "none"; $("#pp-closed-head").setAttribute("aria-expanded", on ? "true" : "false"); }
+  function ppClosedApply() { var on = false; try { on = localStorage.getItem(PP_CL) === "1"; } catch (e) {} $("#pp-closed-body").style.display = on ? "" : "none"; $("#pp-closed-head").setAttribute("aria-expanded", on ? "true" : "false"); ppFitTradeTable("pp-closed-body"); }
   function loadPaper() {
     var card = $("#pp-card"); if (!card || PP.busy || !pOk("sec_paper")) return Promise.resolve(null);
     var r = ppRange(PP.period); if (!r) return Promise.resolve(null);
