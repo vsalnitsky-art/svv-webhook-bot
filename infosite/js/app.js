@@ -3166,13 +3166,17 @@
     const out = {};
     (items || []).forEach(it => {
       const t = Number(it && it[0]); if (!(t > 0)) return;
-      const k = tcalYmd(new Date(t * 1000)), o = out[k] || (out[k] = { n: 0, w: 0, l: 0, usd: 0, pct: 0 });
-      const u = Number(it[1]) || 0, pc = Number(it[2]) || 0;
-      o.n += 1; o.usd += u; o.pct += pc; if ((u || pc) > 0) o.w += 1; else if ((u || pc) < 0) o.l += 1;
+      const k = tcalYmd(new Date(t * 1000)), o = out[k] || (out[k] = { n: 0, w: 0, l: 0, z: 0, usd: 0, pct: 0, wUsd: 0, lUsd: 0, wPct: 0, lPct: 0 });
+      const u = Number(it[1]) || 0, pc = Number(it[2]) || 0, result = u || pc;
+      o.n += 1; o.usd += u; o.pct += pc;
+      if (result > 0) { o.w += 1; o.wUsd += u; o.wPct += pc; }
+      else if (result < 0) { o.l += 1; o.lUsd += u; o.lPct += pc; }
+      else o.z += 1;
     });
     return out;
   }
   function tcalFmt(ymd) { const [y, m, d] = String(ymd).split('-'); return `${d}.${m}.${y}`; }
+  function tcalMoney(v) { v = Number(v) || 0; return `${v >= 0 ? '+' : '−'}$${Math.abs(v).toFixed(2)}`; }
   function tcalClose() {
     if (TCal.el) TCal.el.remove();
     TCal.el = null; TCal.inp = null;
@@ -3209,23 +3213,23 @@
     const el = TCal.el; if (!el) return;
     const y = TCal.y, m = TCal.m, first = new Date(y, m, 1), shift = (first.getDay() + 6) % 7;
     const start = new Date(y, m, 1 - shift), sel = TCal.inp ? TCal.inp.dataset.ymd : '', today = tcalYmd(new Date());
-    let mn = 0, musd = 0, cells = '';
+    let mn = 0, mw = 0, ml = 0, musd = 0, mwusd = 0, mlusd = 0, cells = '';
     for (let i = 0; i < 42; i++) {
       const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), k = tcalYmd(d), info = TCal.days[k];
       const out = d.getMonth() !== m, fut = k > TCal.max;
-      if (info && !out) { mn += info.n; musd += info.usd; }
+      if (info && !out) { mn += info.n; mw += info.w; ml += info.l; musd += info.usd; mwusd += info.wUsd; mlusd += info.lUsd; }
       const v = info ? (info.usd || info.pct) : 0;
       let cls = 'tcal-d' + (out ? ' out' : '') + (fut ? ' fut' : '') + (k === today ? ' today' : '') + (k === sel ? ' sel' : '');
       let tip = tcalFmt(k), badge = '';
       if (info) {
         cls += v > 0 ? ' up' : (v < 0 ? ' dn' : ' eq');
         const ap = info.pct / info.n;
-        tip += ` · угод: ${info.n} · ${info.w} W / ${info.l} L` + (TCal.usd ? ` · ${info.usd >= 0 ? '+' : '−'}$${Math.abs(info.usd).toFixed(2)}` : '') + ` · сер. рух ${ap >= 0 ? '+' : ''}${ap.toFixed(2)}%`;
+        tip += ` · угод: ${info.n} · ${info.w} плюс / ${info.l} мінус` + (TCal.usd ? ` · плюс ${tcalMoney(info.wUsd)} · мінус ${tcalMoney(info.lUsd)} · разом ${tcalMoney(info.usd)}` : '') + ` · сер. рух ${ap >= 0 ? '+' : ''}${ap.toFixed(2)}%`;
         badge = `<i class="tcal-n">${info.n}</i>`;
       } else if (!fut) tip += ' · угод не було';
       cells += `<button type="button" class="${cls}" title="${tip}"` + (fut ? ' disabled' : ` onclick="tcalPick('${k}')"`) + `><span>${d.getDate()}</span>${badge}</button>`;
     }
-    const sum = mn ? `угод за місяць: <b>${mn}</b>` + (TCal.usd ? ` · <b class="${musd >= 0 ? 'up' : 'dn'}">${musd >= 0 ? '+' : '−'}$${Math.abs(musd).toFixed(2)}</b>` : '') : 'угод цього місяця не було';
+    const sum = mn ? `<span>угод за місяць: <b>${mn}</b> · <b class="up">${mw} плюс</b> · <b class="dn">${ml} мінус</b></span>` + (TCal.usd ? `<span class="tcal-sums"><b class="up">${tcalMoney(mwusd)}</b> / <b class="dn">${tcalMoney(mlusd)}</b> · разом <b class="${musd >= 0 ? 'up' : 'dn'}">${tcalMoney(musd)}</b></span>` : '') : 'угод цього місяця не було';
     const nextOk = tcalYmd(new Date(y, m + 1, 1)) <= TCal.max;
     el.innerHTML =
       `<div class="tcal-h"><button type="button" onclick="tcalNav(-1)" title="Попередній місяць">‹</button>` +
@@ -3358,7 +3362,7 @@
     var v = p.manual_sl; if (!v) return '<td class="r"><span class="muted">—</span></td>';
     var tag = p.sl_breakeven ? ' <span class="pp-sltf be" title="Стоп перенесено в беззбиток (BE)">⚖️БЗ</span>'
       : (p.manual_sl_src === "auto" && p.manual_sl_tf ? ' <span class="pp-sltf" title="Стоп за структурою ' + esc(p.manual_sl_tf) + ' (виставив бот)">' + esc(p.manual_sl_tf) + "</span>" : "");
-    return '<td class="r">' + fmtPrice(v).replace("$", "") + tag + "</td>";
+    return '<td class="r pp-sl-price">' + fmtPrice(v).replace("$", "") + tag + "</td>";
   }
   // ➕ Усереднення угоди за ⚠ сигналами аномалій (24.11) — дзеркало cabAvgMarkHTML бота.
   function ppAvgMark(p) {
@@ -3403,7 +3407,7 @@
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + "</td>" +
         '<td class="r">' + fmtPrice(p.entry_price) + '</td><td class="r">' + fmtPrice(p.current_price) + "</td>" +
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
-        ppSlCell(p) + '<td class="r">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r">' + ppLvl(p.manual_tp) + "</td>" +
+        ppSlCell(p) + '<td class="r pp-tp-price">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r pp-tp-price">' + ppLvl(p.manual_tp) + "</td>" +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td></tr>";
     }).join("");
     ppFitTradeTable("pp-open-body");

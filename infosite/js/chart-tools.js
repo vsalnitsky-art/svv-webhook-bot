@@ -144,10 +144,10 @@
     if(T.hint&&T.tool==="cursor"){T.hint.textContent=T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"";T.hint.style.display=T.hint.textContent?"block":"none"}
     render()}
   function activate(tool){
-    T.tool=tool||"cursor";T.draft=null;T.edit=null;if(T.tool==="cursor")guideHide();
+    T.tool=tool||"cursor";T.draft=null;T.edit=null;T.pathTap=null;if(T.tool==="cursor")guideHide();
     if(T.svg){T.svg.classList.toggle("active",T.tool!=="cursor");T.svg.style.pointerEvents=T.tool!=="cursor"?"auto":"none"}
     document.querySelectorAll("[data-draw]").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-draw")===T.tool)});
-    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
+    if(T.hint){var names={trend:"Трендова лінія: потягніть між двома точками",path:"Траєкторія: клік — нова точка, подвійний клік або Enter — завершити",hline:"Горизонтальна лінія: клацніть на ціні",rect:"Прямокутник: потягніть по області",fib:"Фібоначчі: потягніть між двома цінами",arc:"Дуга: клацніть початок і кінець (або потягніть), потім рухом миші задайте вигин і клацніть",pencil:"Олівець: малюйте, не відриваючи курсор",text:"Текст: клацніть на графіку і введіть напис (Enter — зберегти, Esc — скасувати)"};T.hint.textContent=names[T.tool]||(T.selected?"Перетягуйте об’єкт або його точки · Delete — видалити":"");T.hint.style.display=T.hint.textContent?"block":"none"}
     render();
   }
   /* 01.12: x точки — ЗА ЧАСОМ (VSV_TIME), а не за номером свічки: на іншому TF
@@ -169,6 +169,13 @@
       if(!path)return"";
       var pcap="";if(d.label){var m0=/^M([\d.-]+) ([\d.-]+)/.exec(path);if(m0)pcap='<text class="draw-cap" x="'+m0[1]+'" y="'+Math.max(12,Number(m0[2])-10)+'">'+esc(d.label)+'</text>'}
       return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+path+'"/><path class="pencil-line" d="'+path+'" style="stroke:'+validColor(d.color,"#66e3d4")+';stroke-width:'+drawWidth(d,1.8)+'"/>'+pcap+'</g>';
+    }
+    if(d.type==="path"){
+      var pp=(d.points||[]).concat(d.preview?[d.preview]:[]);if(pp.length<2)return"";
+      var ppath="",pdown=false;pp.forEach(function(p){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x==null||y==null){pdown=false;return}ppath+=(pdown?"L":"M")+x.toFixed(2)+" "+y.toFixed(2)+" ";pdown=true});ppath=ppath.trim();if(!ppath)return"";
+      var phs="";if(!draft)(d.points||[]).forEach(function(p,i){var x=xAt(iw,p.t,p.l),y=sr.priceToCoordinate(p.p);if(x!=null&&y!=null)phs+=handle(x,y,i)});
+      var plabel="";if(d.label&&d.points&&d.points.length){var lp=d.points[Math.floor((d.points.length-1)/2)],plx=xAt(iw,lp.t,lp.l),ply=sr.priceToCoordinate(lp.p);if(plx!=null&&ply!=null)plabel='<text class="draw-cap" x="'+plx+'" y="'+Math.max(12,ply-10)+'" text-anchor="middle">'+esc(d.label)+'</text>'}
+      return '<g class="'+cls+'"'+st+' data-id="'+esc(d.id)+'"><path class="draw-hit" d="'+ppath+'"/><path class="pencil-line path-line" d="'+ppath+'" style="stroke:'+validColor(d.color,"#2962ff")+';stroke-width:'+drawWidth(d,1.4)+'" stroke-dasharray="'+fibDash(d.lineStyle)+'"/>'+plabel+phs+'</g>';
     }
     if(d.t1==null||d.p1==null)return"";
     if(d.type==="text"){
@@ -198,7 +205,7 @@
          третя точка (відстань від хорди); заливка між дугою і хордою. */
       if(x1==null||x2==null||y2==null)return"";
       var ag=arcGeom(d,x1,y1,x2,y2,xOf,sr);if(!ag)return"";
-      out='<path class="draw-rect-hit" d="'+ag.path+' Z"/><path class="draw-hit" d="'+ag.path+'"/><path class="draw-rect draw-arc" d="'+ag.path+' Z" fill="'+drawFill(d,"#e91e63")+'" fill-opacity="'+drawOpacity(d,.14)+'" style="stroke:'+validColor(d.color,"#e91e63")+';stroke-width:'+drawWidth(d,1.2)+'" stroke-dasharray="'+fibDash(d.lineStyle)+'"/>'+
+      out='<path class="draw-rect-hit" d="'+ag.path+' Z"/><path class="draw-hit" d="'+ag.path+'"/><path class="draw-arc-fill" d="'+ag.path+' Z" fill="'+drawFill(d,"#e91e63")+'" fill-opacity="'+drawOpacity(d,.14)+'" stroke="none"/><path class="draw-rect draw-arc" d="'+ag.path+'" fill="none" style="stroke:'+validColor(d.color,"#e91e63")+';stroke-width:'+drawWidth(d,1.2)+'" stroke-dasharray="'+fibDash(d.lineStyle)+'"/>'+
         (draft&&d.ph===1?"":handle(ag.ax,ag.ay,2))+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="fib"){
       if(x1==null||x2==null||y2==null||!fibVisible(d,iw))return"";
@@ -323,7 +330,7 @@
   }
   /* 🎨 01.12: колір обраного об’єкта (лінії, прямокутник, Фібоначчі, олівець). */
   var COLORS=["#f5b83d","#2962ff","#00e676","#ff1744","#e040fb","#00bcd4","#ff9800","#ffffff"];
-  var COLORABLE={trend:1,hline:1,rect:1,fib:1,pencil:1,text:1,arc:1};
+  var COLORABLE={trend:1,path:1,hline:1,rect:1,fib:1,pencil:1,text:1,arc:1};
   var ARC_COLOR="#e91e63"; /* 02.12: «Дуга» за замовчуванням — як у TradingView (рожева, заливка ~20%) */
   function paintColors(){
     var box=document.getElementById("iw-box");if(!box)return;
@@ -375,6 +382,18 @@
     var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
     var before=clone(T.drawings);d.color=c.toLowerCase();historyCommit(before);save();render();
   }
+  function makeDialogDraggable(back){
+    var dlg=back&&back.querySelector(".fib-dialog"),head=dlg&&dlg.querySelector(".fib-dialog-head");if(!dlg||!head)return;
+    var drag=null;head.classList.add("is-draggable");
+    head.addEventListener("pointerdown",function(e){
+      if(e.button!==0||e.target.closest("button,input,select,textarea,a"))return;
+      var r=dlg.getBoundingClientRect();dlg.style.position="fixed";dlg.style.left=r.left+"px";dlg.style.top=r.top+"px";dlg.style.margin="0";dlg.style.transform="none";
+      drag={id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top};try{head.setPointerCapture(e.pointerId)}catch(x){}head.classList.add("is-dragging");e.preventDefault();e.stopPropagation();
+    });
+    head.addEventListener("pointermove",function(e){if(!drag||e.pointerId!==drag.id)return;var w=dlg.offsetWidth,h=dlg.offsetHeight,x=Math.max(8,Math.min(e.clientX-drag.dx,window.innerWidth-w-8)),y=Math.max(8,Math.min(e.clientY-drag.dy,window.innerHeight-h-8));dlg.style.left=Math.round(x)+"px";dlg.style.top=Math.round(y)+"px";e.preventDefault()});
+    function end(e){if(!drag||e.pointerId!==drag.id)return;drag=null;head.classList.remove("is-dragging");try{head.releasePointerCapture(e.pointerId)}catch(x){}}
+    head.addEventListener("pointerup",end);head.addEventListener("pointercancel",end);
+  }
   /* Діалог «Корекція Фібоначчі» з живим попереднім переглядом. Cancel скасовує
      лише незастосовані зміни; Apply фіксує одну операцію в історії Undo/Redo. */
   var FIB_UI=null;
@@ -421,7 +440,7 @@
   function openFibSettings(id,state){
     var d=T.drawings.find(function(x){return x.id===id});if(!d||d.type!=="fib")return;
     closeDrawSettings(false);closeFibSettings(false);T.selected=d.id;T.tool="cursor";render();
-    var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=fibDialogHTML(d,currentIW());document.body.appendChild(back);
+    var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=fibDialogHTML(d,currentIW());document.body.appendChild(back);makeDialogDraggable(back);
     FIB_UI={el:back,d:d,before:state?state.before:clone(T.drawings),original:state?state.original:clone(d)};
     back.addEventListener("pointerdown",function(e){e.stopPropagation();if(e.target===back)closeFibSettings(true)});
     back.addEventListener("click",function(e){
@@ -435,13 +454,13 @@
     setTimeout(function(){var b=back.querySelector('[data-fib-tab="style"]');if(b)b.focus({preventScroll:true})},0);
   }
   var DRAW_UI=null;
-  var DRAW_NAMES={trend:"Трендова лінія",hline:"Горизонтальна лінія",rect:"Прямокутник",arc:"Дуга",pencil:"Олівець",text:"Текст",measure:"Вимірювання"};
+  var DRAW_NAMES={trend:"Трендова лінія",path:"Траєкторія",hline:"Горизонтальна лінія",rect:"Прямокутник",arc:"Дуга",pencil:"Олівець",text:"Текст",measure:"Вимірювання"};
   var DRAW_KEYS=["color","width","lineStyle","fillColor","fillOpacity","background","fontSize","fontWeight","showPriceLabel","extendLeft","extendRight","upColor","dnColor","visibility","label"];
   function drawColorValue(d){return validColor(d.color,d.type==="arc"?"#e91e63":"#66e3d4")}
   function drawFontSize(d){return isFinite(Number(d.fontSize))?Number(d.fontSize):(d.type==="measure"?11:13)}
   function drawVisibility(d){var v=d.visibility||{};return{all:v.all!==false,seconds:v.seconds!==false,minutes:v.minutes!==false,hours:v.hours!==false,days:v.days!==false,weeks:v.weeks!==false,months:v.months!==false}}
   function drawCoordFields(d,iw){
-    if(d.type==="pencil")return'<div class="fib-coords-note">Точки олівця зберігаються як єдина часово-цінова траєкторія. Переміщуйте готовий об’єкт безпосередньо на графіку.</div>';
+    if(d.type==="pencil"||d.type==="path")return'<div class="fib-coords-note">Точки '+(d.type==="path"?"траєкторії":"олівця")+' зберігаються у часово-цінових координатах. Перетягуйте окремі точки або весь об’єкт безпосередньо на графіку.</div>';
     var nums=d.type==="arc"?[1,2,3]:(d.type==="hline"||d.type==="text"?[1]:[1,2]);
     return'<div class="fib-coords-grid">'+nums.map(function(n){return'<fieldset><legend>Точка '+n+'</legend>'+(d.type==="hline"?"":'<label>Бар '+n+'<input type="number" step="0.01" data-draw-coord="l'+n+'" value="'+fibBar(iw,d,n)+'"></label>')+'<label>Ціна '+n+'<input type="number" step="any" data-draw-coord="p'+n+'" value="'+fibPriceInput(d,n)+'"></label></fieldset>'}).join("")+'</div>';
   }
@@ -475,7 +494,7 @@
     d.visibility={};root.querySelectorAll("[data-draw-vis]").forEach(function(n){d.visibility[n.getAttribute("data-draw-vis")]=n.checked});
     var valid=d.type!=="text"||!!d.text.trim(),nums={};if(node("text"))node("text").classList.toggle("invalid",!valid);
     root.querySelectorAll("[data-draw-coord]").forEach(function(n){var key=n.getAttribute("data-draw-coord"),v=Number(n.value),ok=n.value!==""&&isFinite(v)&&(key.charAt(0)!=="p"||v>0);n.classList.toggle("invalid",!ok);if(ok)nums[key]=v;else valid=false});
-    if(valid&&iw&&d.type!=="pencil"){
+    if(valid&&iw&&d.type!=="pencil"&&d.type!=="path"){
       Object.keys(nums).forEach(function(k){d[k]=nums[k]});["1","2","3"].forEach(function(n){if(nums["l"+n]!=null)d["t"+n]=fibTimeAtBar(iw,nums["l"+n]);if(d["t"+n]==null&&(d.type==="arc"||n!=="3"))valid=false});
       if(d.type==="hline"){d.t2=d.t1;d.p2=d.p1;d.l2=d.l1}else if(d.type==="text"){d.t2=d.t1;d.p2=d.p1;d.l2=d.l1}
     }
@@ -483,7 +502,7 @@
   }
   function applyDrawDialog(){if(!DRAW_UI||!readDrawDialog())return false;historyCommit(DRAW_UI.before);save();render();DRAW_UI.before=clone(T.drawings);DRAW_UI.original=clone(DRAW_UI.d);return true}
   function openGenericSettings(id,state){
-    var d=T.drawings.find(function(x){return x.id===id});if(!d||!DRAW_NAMES[d.type])return;closeDrawSettings(false);closeFibSettings(false);T.selected=d.id;T.tool="cursor";render();var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=drawDialogHTML(d,currentIW());document.body.appendChild(back);DRAW_UI={el:back,d:d,before:state?state.before:clone(T.drawings),original:state?state.original:clone(d)};
+    var d=T.drawings.find(function(x){return x.id===id});if(!d||!DRAW_NAMES[d.type])return;closeDrawSettings(false);closeFibSettings(false);T.selected=d.id;T.tool="cursor";render();var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=drawDialogHTML(d,currentIW());document.body.appendChild(back);makeDialogDraggable(back);DRAW_UI={el:back,d:d,before:state?state.before:clone(T.drawings),original:state?state.original:clone(d)};
     back.addEventListener("pointerdown",function(e){e.stopPropagation();if(e.target===back)closeDrawSettings(true)});
     back.addEventListener("click",function(e){var tab=e.target.closest("[data-draw-tab]");if(tab){var name=tab.getAttribute("data-draw-tab");back.querySelectorAll("[data-draw-tab]").forEach(function(b){b.classList.toggle("on",b===tab)});back.querySelectorAll("[data-draw-panel]").forEach(function(p){p.classList.toggle("on",p.getAttribute("data-draw-panel")===name)});return}var b=e.target.closest("[data-draw-action]");if(!b)return;var a=b.getAttribute("data-draw-action");if(a==="cancel")closeDrawSettings(true);else if(a==="apply")applyDrawDialog();else if(a==="ok"){if(applyDrawDialog())closeDrawSettings(false)}else if(a==="reset"){var keep={before:DRAW_UI.before,original:DRAW_UI.original};DRAW_KEYS.forEach(function(k){delete d[k]});closeDrawSettings(false);render();openGenericSettings(d.id,keep)}});
     function preview(){back.querySelectorAll("[data-draw-vis]").forEach(function(n){if(n.getAttribute("data-draw-vis")!=="all")n.disabled=back.querySelector('[data-draw-vis="all"]').checked});readDrawDialog();render()}back.addEventListener("input",preview);back.addEventListener("change",preview);back.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeDrawSettings(true)}else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(applyDrawDialog())closeDrawSettings(false)}});setTimeout(function(){var b=back.querySelector('[data-draw-tab="style"]');if(b)b.focus({preventScroll:true})},0);
@@ -498,7 +517,7 @@
   function closePosSettings(restore){if(!POS_UI)return;var u=POS_UI;POS_UI=null;if(restore){posRestore(u.pos,u.original);u.api.render()}if(u.el)u.el.remove()}
   function readPosDialog(){if(!POS_UI)return false;var u=POS_UI,p=u.pos,r=u.el,iw=currentIW(),s=posStyle(p);function n(k){return r.querySelector('[data-pos="'+k+'"]')}function val(k){var x=n(k);return x?x.value:null}s.profitColor=validColor(val("profitColor"),s.profitColor);s.lossColor=validColor(val("lossColor"),s.lossColor);s.entryColor=validColor(val("entryColor"),s.entryColor);s.lineWidth=Number(val("lineWidth"));s.fontSize=Number(val("fontSize"));s.showLabels=!!n("showLabels").checked;s.fillOpacity=1-Number(val("transparency"))/100;p.style=s;p.visibility={};r.querySelectorAll("[data-pos-vis]").forEach(function(x){p.visibility[x.getAttribute("data-pos-vis")]=x.checked});var nums={},valid=true;r.querySelectorAll("[data-pos-coord]").forEach(function(x){var k=x.getAttribute("data-pos-coord"),v=Number(x.value),ok=x.value!==""&&isFinite(v)&&((k==="l1"||k==="l2")||v>0);x.classList.toggle("invalid",!ok);if(ok)nums[k]=v;else valid=false});if(valid){valid=nums.l2>nums.l1&&((p.type==="long"&&nums.target>nums.entry&&nums.stop<nums.entry)||(p.type==="short"&&nums.target<nums.entry&&nums.stop>nums.entry));r.querySelectorAll("[data-pos-coord]").forEach(function(x){var k=x.getAttribute("data-pos-coord");if((k==="target"||k==="stop"||k==="l2")&&!valid)x.classList.add("invalid")})}if(valid&&iw){p.entry=nums.entry;p.target=nums.target;p.stop=nums.stop;p.time=fibTimeAtBar(iw,nums.l1);p.time2=fibTimeAtBar(iw,nums.l2);valid=p.time!=null&&p.time2!=null}var out=r.querySelector("[data-pos-transparency-out]");if(out)out.textContent=val("transparency")+"%";return valid}
   function applyPosDialog(){if(!POS_UI||!readPosDialog())return false;POS_UI.api.save();POS_UI.api.render();POS_UI.original=posSnapshot(POS_UI.pos);return true}
-  function openPositionSettings(pos,api,state){if(!pos||!api)return;closePosSettings(false);closeDrawSettings(false);closeFibSettings(false);var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=posDialogHTML(pos,currentIW());document.body.appendChild(back);POS_UI={el:back,pos:pos,api:api,original:state?state.original:posSnapshot(pos)};back.addEventListener("pointerdown",function(e){e.stopPropagation();if(e.target===back)closePosSettings(true)});back.addEventListener("click",function(e){var tab=e.target.closest("[data-pos-tab]");if(tab){var name=tab.getAttribute("data-pos-tab");back.querySelectorAll("[data-pos-tab]").forEach(function(b){b.classList.toggle("on",b===tab)});back.querySelectorAll("[data-pos-panel]").forEach(function(x){x.classList.toggle("on",x.getAttribute("data-pos-panel")===name)});return}var b=e.target.closest("[data-pos-action]");if(!b)return;var a=b.getAttribute("data-pos-action");if(a==="cancel")closePosSettings(true);else if(a==="apply")applyPosDialog();else if(a==="ok"){if(applyPosDialog())closePosSettings(false)}else if(a==="reset"){var keep={original:POS_UI.original};delete pos.style;delete pos.visibility;closePosSettings(false);api.render();openPositionSettings(pos,api,keep)}});function preview(){back.querySelectorAll("[data-pos-vis]").forEach(function(x){if(x.getAttribute("data-pos-vis")!=="all")x.disabled=back.querySelector('[data-pos-vis="all"]').checked});readPosDialog();api.render()}back.addEventListener("input",preview);back.addEventListener("change",preview);back.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePosSettings(true)}else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(applyPosDialog())closePosSettings(false)}})}
+  function openPositionSettings(pos,api,state){if(!pos||!api)return;closePosSettings(false);closeDrawSettings(false);closeFibSettings(false);var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=posDialogHTML(pos,currentIW());document.body.appendChild(back);makeDialogDraggable(back);POS_UI={el:back,pos:pos,api:api,original:state?state.original:posSnapshot(pos)};back.addEventListener("pointerdown",function(e){e.stopPropagation();if(e.target===back)closePosSettings(true)});back.addEventListener("click",function(e){var tab=e.target.closest("[data-pos-tab]");if(tab){var name=tab.getAttribute("data-pos-tab");back.querySelectorAll("[data-pos-tab]").forEach(function(b){b.classList.toggle("on",b===tab)});back.querySelectorAll("[data-pos-panel]").forEach(function(x){x.classList.toggle("on",x.getAttribute("data-pos-panel")===name)});return}var b=e.target.closest("[data-pos-action]");if(!b)return;var a=b.getAttribute("data-pos-action");if(a==="cancel")closePosSettings(true);else if(a==="apply")applyPosDialog();else if(a==="ok"){if(applyPosDialog())closePosSettings(false)}else if(a==="reset"){var keep={original:POS_UI.original};delete pos.style;delete pos.visibility;closePosSettings(false);api.render();openPositionSettings(pos,api,keep)}});function preview(){back.querySelectorAll("[data-pos-vis]").forEach(function(x){if(x.getAttribute("data-pos-vis")!=="all")x.disabled=back.querySelector('[data-pos-vis="all"]').checked});readPosDialog();api.render()}back.addEventListener("input",preview);back.addEventListener("change",preview);back.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closePosSettings(true)}else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(applyPosDialog())closePosSettings(false)}})}
   /* ✛ 01.12: пунктирні напрямні від курсора (як у TradingView) — під час малювання,
      лінійки, постановки позиції і перетягування точок; мітки ціни й часу на шкалах. */
   var GUIDE={on:false,el:null};
@@ -526,6 +545,7 @@
   function finishDraft(){
     if(!T.draft)return;
     var d=T.draft,before=T.gestureBefore;
+    if(d.type==="path"){delete d.preview;if(!d.points||d.points.length<2){T.draft=null;T.gestureBefore=null;render();return}}
     if(d.type==="pencil"&&(!d.points||d.points.length<2)){T.draft=null;T.gestureBefore=null;render();return}
     if(d.type==="arc")delete d.ph;
     if(d.type!=="hline"&&d.type!=="pencil"&&Math.abs(d.x1-d.x2)<4&&Math.abs(d.y1-d.y2)<4){T.draft=null;T.gestureBefore=null;render();return}
@@ -546,8 +566,9 @@
   function moveEdit(iw,e){
     var ed=T.edit,d=T.drawings.find(function(x){return x.id===ed.id});if(!d)return;
     var p=point(iw,e),s=ed.start,dt=p.t!=null&&s.t!=null?p.t-s.t:0,dp=p.p-s.p,dl=p.l!=null&&s.l!=null?p.l-s.l:0;
-    if(d.type==="pencil"){
-      d.points=ed.original.points.map(function(q){return{l:q.l!=null?q.l+dl:q.l,t:q.t!=null?q.t+dt:q.t,p:q.p+dp}});render();return;
+    if(d.type==="pencil"||d.type==="path"){
+      if(d.type==="path"&&ed.handle!=null&&ed.original.points[ed.handle]){var q=ed.original.points[ed.handle],np={l:q.l!=null?q.l+dl:q.l,t:q.t!=null?q.t+dt:q.t,p:q.p+dp};d.points=ed.original.points.slice();d.points[ed.handle]=np}
+      else d.points=ed.original.points.map(function(q){return{l:q.l!=null?q.l+dl:q.l,t:q.t!=null?q.t+dt:q.t,p:q.p+dp}});render();return;
     }
     var ol1=ed.original.l1,ol2=ed.original.l2;
     if(d.type==="text"){d.t1=ed.original.t1+dt;d.p1=ed.original.p1+dp;if(ol1!=null)d.l1=ol1+dl;d.t2=d.t1;d.p2=d.p1;d.l2=d.l1;render();return}
@@ -573,6 +594,11 @@
         e.preventDefault();e.stopPropagation();var h=e.target.getAttribute&&e.target.getAttribute("data-handle");beginEdit(d,h,e);return;
       }
       var p=point(iw,e);if(p.p==null)return;e.preventDefault();e.stopPropagation();try{T.svg.setPointerCapture(e.pointerId)}catch(x){}
+      if(T.tool==="path"){
+        if(!T.draft){T.gestureBefore=clone(T.drawings);T.draft={id:uid(),type:"path",symbol:curSym(iw),points:[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}],color:"#2962ff"}}
+        else{T.draft.points.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y});delete T.draft.preview}
+        render();return;
+      }
       if(T.draft&&T.draft.type==="arc"){var ad=T.draft;
         if(ad.ph===1){ad.t2=p.t;ad.p2=p.p;ad.l2=p.l;ad.x2=p.x;ad.y2=p.y;arcPhase2(ad)}
         else{ad.t3=p.t;ad.p3=p.p;ad.l3=p.l;ad.ph=3}
@@ -589,7 +615,8 @@
       try{var r0=T.svg.getBoundingClientRect(),pr=iw.series.coordinateToPrice(e.clientY-r0.top),tm=iw.chart.timeScale().coordinateToTime(e.clientX-r0.left);if(pr!=null&&tm!=null&&iw.chart.setCrosshairPosition)iw.chart.setCrosshairPosition(pr,tm,iw.series)}catch(x){}
       if(T.edit){e.preventDefault();moveEdit(iw,e);return}
       if(!T.draft)return;var p=point(iw,e);if(p.p==null)return;
-      if(T.draft.type==="pencil"){var pts=T.draft.points,last=pts[pts.length-1];if(!last||Math.abs(last.x-p.x)+Math.abs(last.y-p.y)>2){pts.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y})}if(pts.length>1200)pts.splice(1,1)}else if(T.draft.type==="arc"&&T.draft.ph>=2){T.draft.t3=p.t;T.draft.p3=p.p;T.draft.l3=p.l}else{T.draft.t2=p.t;T.draft.p2=p.p;T.draft.l2=p.l;T.draft.x2=p.x;T.draft.y2=p.y}
+      if(T.draft.type==="path"){T.draft.preview={l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}}
+      else if(T.draft.type==="pencil"){var pts=T.draft.points,last=pts[pts.length-1];if(!last||Math.abs(last.x-p.x)+Math.abs(last.y-p.y)>2){pts.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y})}if(pts.length>1200)pts.splice(1,1)}else if(T.draft.type==="arc"&&T.draft.ph>=2){T.draft.t3=p.t;T.draft.p3=p.p;T.draft.l3=p.l}else{T.draft.t2=p.t;T.draft.p2=p.p;T.draft.l2=p.l;T.draft.x2=p.x;T.draft.y2=p.y}
       e.preventDefault();render();
     });
     function up(e){if(T.edit){
@@ -603,12 +630,18 @@
       }else T.lastTap=null;
       return
     }if(!T.draft)return;e.preventDefault();
-      var ad=T.draft;if(ad.type==="arc"){
+      var ad=T.draft;if(ad.type==="path"){var pn=Date.now(),ptap=T.pathTap;if(ptap&&pn-ptap.time<=450&&Math.abs(e.clientX-ptap.x)+Math.abs(e.clientY-ptap.y)<=8){T.pathTap=null;finishPath(e)}else T.pathTap={time:pn,x:e.clientX,y:e.clientY};return}if(ad.type==="arc"){
         if(ad.ph===1){if(Math.abs(ad.x1-ad.x2)>=4||Math.abs(ad.y1-ad.y2)>=4)arcPhase2(ad);render();return}
         if(ad.ph!==3)return}
       finishDraft()}
     /* ◠ хорду зафіксовано → вигин, стартуємо з прямої (третя точка = середина хорди). */
     function arcPhase2(ad){ad.ph=2;ad.t3=ad.t1!=null&&ad.t2!=null?(ad.t1+ad.t2)/2:(ad.t1!=null?ad.t1:ad.t2);ad.p3=(ad.p1+ad.p2)/2;ad.l3=ad.l1!=null&&ad.l2!=null?(ad.l1+ad.l2)/2:null}
+    function finishPath(e){
+      if(T.tool!=="path"||!T.draft||T.draft.type!=="path")return;e.preventDefault();e.stopPropagation();
+      var p=point(iw,e),d=T.draft;if(p.p!=null)d.points.push({l:p.l,t:p.t,p:p.p,x:p.x,y:p.y});
+      d.points=d.points.filter(function(q,i,a){if(!i)return true;var z=a[i-1];return Math.abs(q.x-z.x)+Math.abs(q.y-z.y)>4});delete d.preview;finishDraft();
+    }
+    T.svg.addEventListener("dblclick",finishPath,true);
     T.svg.addEventListener("pointerup",up);T.svg.addEventListener("pointercancel",function(){if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null}T.draft=null;T.gestureBefore=null;render()});
     T.svg.addEventListener("pointerleave",function(){try{if(iw.chart.clearCrosshairPosition)iw.chart.clearCrosshairPosition()}catch(x){}});
     if(!box.__drawBound){box.__drawBound=true;
@@ -680,7 +713,7 @@
     document.addEventListener("click",function(e){if(!e.target.closest(".tv-ind-wrap"))closeMenu()});
     document.addEventListener("keydown",function(e){
       var tag=e.target&&e.target.tagName;if(tag==="INPUT"||tag==="TEXTAREA"||tag==="SELECT")return;
-      var k=String(e.key||"").toLowerCase();if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();historyMove(e.shiftKey);return}if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();historyMove(true);return}
+      var k=String(e.key||"").toLowerCase();if(e.key==="Enter"&&T.tool==="path"&&T.draft&&T.draft.type==="path"){e.preventDefault();finishDraft();return}if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();historyMove(e.shiftKey);return}if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();historyMove(true);return}
       if((e.key==="Delete"||e.key==="Backspace")&&T.selected){e.preventDefault();removeSelected();return}
       if(e.key==="Escape"){closeMenu();if(T.edit){var d=T.drawings.find(function(x){return x.id===T.edit.id});if(d)Object.assign(d,T.edit.original);T.edit=null;save()}if(T.draft)T.draft=null;T.gestureBefore=null;if(T.tool!=="cursor")activate("cursor");else select(null)}
     });
