@@ -29,9 +29,9 @@
   var logoPicker = document.getElementById("logo-picker");
   var logoOptions = Array.prototype.slice.call(document.querySelectorAll(".logo-option[data-logo]"));
   var logoAssets = {
-    vector: "img/logo-vector.svg",
-    pulse: "img/logo-pulse.svg",
-    vertex: "img/logo-vertex.svg"
+    vector: "img/logo-vector.svg?v=322",
+    pulse: "img/logo-pulse.svg?v=322",
+    vertex: "img/logo-vertex.svg?v=322"
   };
 
   function selectedLogo() {
@@ -43,6 +43,9 @@
   function paintLogo(name, save) {
     if (!logoAssets[name]) name = "vector";
     var src = logoAssets[name];
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      src = src.replace(".svg?", "-static.svg?");
+    }
     window.VSV_LOGO_SRC = src;
     document.documentElement.setAttribute("data-logo", name);
     document.querySelectorAll(".brand-mark img, .hero-mark img, .foot-brand img, .boot-mark img, .chart-loading img, .ai-brand, .vsv-tag img").forEach(function (img) {
@@ -51,7 +54,14 @@
     var favicon = document.getElementById("site-favicon");
     if (favicon) favicon.setAttribute("href", src);
     logoOptions.forEach(function (option) {
-      var on = option.getAttribute("data-logo") === name;
+      var optionName = option.getAttribute("data-logo");
+      var preview = option.querySelector(".logo-preview img");
+      if (preview && logoAssets[optionName]) {
+        var previewSrc = logoAssets[optionName];
+        if (src.indexOf("-static.svg?") >= 0) previewSrc = previewSrc.replace(".svg?", "-static.svg?");
+        if (preview.getAttribute("src") !== previewSrc) preview.setAttribute("src", previewSrc);
+      }
+      var on = optionName === name;
       option.classList.toggle("on", on);
       option.setAttribute("aria-checked", on ? "true" : "false");
       option.setAttribute("tabindex", on ? "0" : "-1");
@@ -101,6 +111,13 @@
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && !logoPicker.hidden) { e.preventDefault(); closeLogoPicker(true); }
     });
+  }
+
+  var logoMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  if (logoMotionQuery) {
+    var syncLogoMotion = function () { paintLogo(selectedLogo(), false); };
+    if (logoMotionQuery.addEventListener) logoMotionQuery.addEventListener("change", syncLogoMotion);
+    else if (logoMotionQuery.addListener) logoMotionQuery.addListener(syncLogoMotion);
   }
 
   paintLogo(selectedLogo(), false);

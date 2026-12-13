@@ -1125,3 +1125,49 @@ input[type="checkbox"],input[type="radio"]{accent-color:var(--accent)}
   .iw-wl{min-height:0;max-height:420px}
   .iw-list{max-height:290px}
 }
+
+/* Mature VSV machine identity: the emblem stays still; only its Bitcoin core rotates. */
+.brand-mark img{animation:none}
+.logo-picker{width:320px}
+.logo-option{grid-template-columns:54px minmax(0,1fr) 16px;min-height:64px}
+.logo-preview{width:52px;height:52px}
+.logo-preview img{width:48px;height:48px}
+.logo-picker>p{line-height:1.55}
+@media(max-width:820px){.logo-picker{width:min(320px,calc(100vw - 20px))}}
+
+/* Signal identities: restrained metallic sheen across primary product names. */
+.sig-show-t,.sig-chip span,.rec-badge,.pp-title,.spb-title,.iw-title,#trade-title{
+  --sheen-base:var(--txt);
+  background-image:linear-gradient(105deg,var(--sheen-base) 0%,var(--sheen-base) 34%,var(--accent-2) 45%,var(--brand-bright) 51%,var(--sheen-base) 64%,var(--sheen-base) 100%)!important;
+  background-size:260% 100%!important;
+  background-position:120% 0;
+  -webkit-background-clip:text!important;
+  background-clip:text!important;
+  color:var(--sheen-base);
+  -webkit-text-fill-color:transparent;
+  animation:vsvTitleSheen 7s linear infinite;
+}
+.sig-show-t{--sheen-base:var(--muted);font:700 12px var(--font);letter-spacing:.095em}
+.sig-chip{height:32px;font-size:11px}
+.sig-chip span{--sheen-base:var(--txt-dim);font-weight:650}
+.sig-chip.on span{--sheen-base:var(--accent-2)}
+.rec-badge.qm-badge{--sheen-base:var(--txt)}
+.pp-title,.spb-title,.iw-title,#trade-title{font-weight:700}
+@keyframes vsvTitleSheen{0%{background-position:120% 0}100%{background-position:-120% 0}}
+
+/* Quasimodo roadmap: semantic SVG icons instead of H1 / SW / MS / RT / QM text. */
+.qm-step{width:27px;height:24px;padding:0;cursor:help;transition:color var(--speed-ui) var(--ease-ui),border-color var(--speed-ui) var(--ease-ui),background var(--speed-ui) var(--ease-ui),transform var(--speed-ui) var(--ease-ui)}
+.qm-step:hover{transform:translateY(-1px);border-color:var(--accent-2);color:var(--accent-2);opacity:1}
+.qm-step-ic{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.qm-step.cur .qm-step-ic{animation:qmCorePulse 2.4s ease-in-out infinite}
+.qm-ln{flex:0 0 7px;height:1px}
+.qm-act{display:inline-flex;align-items:center;gap:5px}
+.qm-act-ic{width:13px;height:13px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.qm-info-step{width:23px;min-width:23px;height:20px;padding:0;margin-right:4px;vertical-align:-4px}
+.qm-info-step svg{width:14px;height:14px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+@keyframes qmCorePulse{0%,100%{opacity:.7}50%{opacity:1}}
+@media(max-width:520px){.sig-show-t{font-size:11px}.sig-chip{height:32px;font-size:10px}}
+@media(prefers-reduced-motion:reduce){
+  .sig-show-t,.sig-chip span,.rec-badge,.pp-title,.spb-title,.iw-title,#trade-title{animation:none!important;background-position:50% 0}
+  .qm-step.cur .qm-step-ic{animation:none!important}
+}

@@ -1,20 +1,61 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
-  <title id="title">VSV Vertex</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">VSV Forge</title>
+  <desc id="desc">Графітовий робот VSV зі зміненою типографікою та обертовим біткоїн-ядром.</desc>
   <defs>
-    <linearGradient id="vsv-vertex-left" x1="8" y1="9" x2="35" y2="54" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#fff0b2"/>
-      <stop offset=".45" stop-color="#f0b90b"/>
-      <stop offset="1" stop-color="#ad7100"/>
+    <linearGradient id="forge-titanium" x1="40" y1="55" x2="117" y2="149" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#eff3f5"/><stop offset=".18" stop-color="#778793"/><stop offset=".4" stop-color="#c6d0d6"/><stop offset=".65" stop-color="#43525e"/><stop offset=".84" stop-color="#e3e9ec"/><stop offset="1" stop-color="#687883"/>
     </linearGradient>
-    <linearGradient id="vsv-vertex-right" x1="55" y1="9" x2="30" y2="54" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#8cf5ed"/>
-      <stop offset=".5" stop-color="#35c5d3"/>
-      <stop offset="1" stop-color="#147c91"/>
+    <linearGradient id="forge-black" x1="80" y1="62" x2="80" y2="150" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#25323b"/><stop offset=".48" stop-color="#080d12"/><stop offset="1" stop-color="#17242c"/>
     </linearGradient>
+    <linearGradient id="forge-word" x1="30" y1="18" x2="133" y2="50" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#f0b90b"/><stop offset=".44" stop-color="#ffe795"/><stop offset=".48" stop-color="#f4f7f8"/><stop offset="1" stop-color="#72e4df"/>
+    </linearGradient>
+    <linearGradient id="forge-coin" x1="-20" y1="-22" x2="19" y2="23" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe584"/><stop offset=".32" stop-color="#f0b90b"/><stop offset=".7" stop-color="#cf8b00"/><stop offset="1" stop-color="#734700"/>
+    </linearGradient>
+    <filter id="forge-shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".35"/></filter>
+    <style>
+      .forge-rotor{animation:forge-turn 4.4s cubic-bezier(.45,0,.55,1) infinite;transform-origin:0 0}
+      .forge-front{animation:forge-front 4.4s linear infinite}
+      .forge-back{opacity:0;animation:forge-back 4.4s linear infinite}
+      .forge-visor{animation:forge-pulse 4.4s ease-in-out infinite}
+      @keyframes forge-turn{0%,12%{transform:scaleX(1)}42%{transform:scaleX(.06)}62%{transform:scaleX(-1)}92%,100%{transform:scaleX(1)}}
+      @keyframes forge-front{0%,41%{opacity:1}42%,71%{opacity:0}72%,100%{opacity:1}}
+      @keyframes forge-back{0%,41%{opacity:0}42%,71%{opacity:1}72%,100%{opacity:0}}
+      @keyframes forge-pulse{0%,100%{opacity:.5}50%{opacity:1}}
+      @media(prefers-reduced-motion:reduce){.forge-rotor,.forge-front,.forge-back,.forge-visor{animation:none}.forge-back{opacity:0}}
+    </style>
   </defs>
-  <path d="M7 10h15l10 18-7 12L7 10Z" fill="url(#vsv-vertex-left)"/>
-  <path d="m57 10-18 30-7-12L42 10h15Z" fill="url(#vsv-vertex-right)"/>
-  <path d="m25 40 7-12 7 12-7 14-7-14Z" fill="#f5c542"/>
-  <path d="m25 40 7-12v26l-7-14Z" fill="#ffe89a"/>
-  <path d="M7 10h15l3 5H10l-3-5ZM42 10h15l-3 5H39l3-5Z" fill="#e8edf2" fill-opacity=".65"/>
+  <g filter="url(#forge-shadow)">
+    <!-- Italic, compressed wordmark: deliberately different from the old rounded letters. -->
+    <text x="81" y="43" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="37" font-style="italic" font-weight="900" letter-spacing="-1.5" fill="url(#forge-word)" stroke="#111b23" stroke-width="1.4" paint-order="stroke">VSV</text>
+    <path d="M37 51h86" stroke="#34444f" stroke-width="2"/><path d="m55 51 10-5h30l10 5" fill="none" stroke="#f0b90b" stroke-width="2"/>
+    <!-- Lower machine mask creates a new, reversed composition. -->
+    <path d="m43 61 17-7h40l17 7 9 37-18 52H52L34 98Z" fill="url(#forge-titanium)" stroke="#14212a" stroke-width="2" stroke-linejoin="round"/>
+    <path d="m49 67 14-6h34l14 6 7 29-15 43H57L42 96Z" fill="url(#forge-black)" stroke="#61727e" stroke-width="1.2"/>
+    <path d="m48 72 24 5-8 11-19-4Zm64 0-24 5 8 11 19-4Z" fill="#02070b" stroke="#334550"/>
+    <path class="forge-visor" d="m50 77 15 3M110 77l-15 3" stroke="#72e4df" stroke-width="3" stroke-linecap="square"/>
+    <path d="m44 94 14 8-5 25-10-10Zm72 0-14 8 5 25 10-10Z" fill="#536571" stroke="#9aa8b1" stroke-width=".8"/>
+    <path d="M72 90h16l4 11-12 8-12-8Z" fill="#263640" stroke="#71838e"/>
+    <path d="M58 143h44l-8 10H66Z" fill="#f0b90b" opacity=".85"/>
+    <!-- Coin sits inside a mechanical chest socket. -->
+    <path d="m46 119 12-19h44l12 19-12 25H58Z" fill="#0a1218" stroke="#60727e" stroke-width="2"/>
+    <path d="M46 119h10M104 119h10" stroke="#f0b90b" stroke-width="3"/>
+    <g transform="translate(80 122)">
+      <g class="forge-rotor">
+        <g class="forge-front">
+          <circle r="24" fill="url(#forge-coin)" stroke="#ffe692" stroke-width="1.5"/>
+          <circle r="19.5" fill="none" stroke="#7d5000" stroke-width="1.2"/>
+          <path d="M-17-10h5M12-10h5M-17 10h5M12 10h5" stroke="#fff0b0" stroke-opacity=".55"/>
+          <text x="0" y="13" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="41" font-weight="700" fill="#fff8df">₿</text>
+        </g>
+        <g class="forge-back">
+          <circle r="24" fill="#13232d" stroke="#f0b90b" stroke-width="1.5"/>
+          <circle r="19.5" fill="none" stroke="#35c5d3" stroke-opacity=".55"/>
+          <path d="M-10-12v24M0-12v24M10-12v24" stroke="#72e4df" stroke-width="3"/>
+        </g>
+      </g>
+    </g>
+  </g>
 </svg>

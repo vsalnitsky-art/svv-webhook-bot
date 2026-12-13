@@ -216,7 +216,7 @@
     return out.join(" → ") + tail;
   }
   // Фірмова іконка ШІ та єдине джерело активного варіанта логотипа.
-  function vsvLogoSrc() { return window.VSV_LOGO_SRC || "img/logo-vector.svg"; }
+  function vsvLogoSrc() { return window.VSV_LOGO_SRC || "img/logo-vector.svg?v=322"; }
   function vsvBrandImg(cls) { return '<img class="' + (cls || "ai-brand") + '" src="' + vsvLogoSrc() + '" alt="VSV AI">'; }
   function uiIcon(id, cls) { return '<svg class="' + (cls || "inline-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
   var AI_BRAND = vsvBrandImg("ai-brand");
@@ -3811,10 +3811,11 @@
   var QM = { rows: [], f: "all", meta: null, busy: false, map: "" };
   try { QM.f = localStorage.getItem("vsv_qm_f") || "all"; } catch (e) {}
   var QM_STAGES = ["potential", "sweep", "mss", "retest", "signal"];
-  var QM_IC = { potential: "H1", sweep: "SW", mss: "MS", retest: "RT", signal: "QM" };
+  var QM_IC = { potential: "i-qm-h1", sweep: "i-qm-sweep", mss: "i-qm-mss", retest: "i-qm-retest", signal: "i-qm-signal" };
+  var QM_CODE = { potential: "H1", sweep: "SW", mss: "MS", retest: "RT", signal: "QM" };
   var QM_UA = { potential: "зародження: плече H1 + L1", sweep: "sweep: ліквідність за H1 знято (голова)",
     mss: "MSS: закриття за L1 — структуру зламано", retest: "ретест зони QML", signal: "сигнал: реакцію на ретесті підтверджено" };
-  var QM_ACT = { ok: ["✓", "можна входити", "pos"], late: ["◷", "запізно", "warn"], nodata: ["—", "немає ціни", "muted"] };
+  var QM_ACT = { ok: ["i-check", "можна входити", "pos"], late: ["i-clock-plain", "запізно", "warn"], nodata: ["i-info", "немає ціни", "muted"] };
   function qmFp(v) { return v == null || !isFinite(v) ? "—" : fmtPrice(Math.abs(Number(v))); }
   function qmPct(a, b) { return a && b ? ((b / a - 1) * 100) : null; }
   function qmPctTxt(a, b) { var p = qmPct(a, b); return p == null ? "" : (p >= 0 ? "+" : "") + p.toFixed(2) + "%"; }
@@ -3824,14 +3825,14 @@
     return '<span class="qm-steps">' + QM_STAGES.map(function (st, i) {
       var on = st in t, cur = r.stage === st;
       var tip = esc(QM_UA[st]) + (on && t[st] ? " · " + locFull(t[st]) : "");
-      return '<span class="qm-step' + (on ? " on" : "") + (cur ? " cur" : "") + '" title="' + tip + '">' + QM_IC[st] + "</span>" + (i < 4 ? '<i class="qm-ln' + (on ? " on" : "") + '"></i>' : "");
+      return '<span class="qm-step' + (on ? " on" : "") + (cur ? " cur" : "") + '" title="' + tip + '" role="img" aria-label="' + esc(QM_CODE[st] + ". " + QM_UA[st]) + '">' + uiIcon(QM_IC[st], "qm-step-ic") + "</span>" + (i < 4 ? '<i class="qm-ln' + (on ? " on" : "") + '"></i>' : "");
     }).join("") + "</span>";
   }
   function qmAct(r) {
     var a = r.act || {}, m = QM_ACT[a.state] || QM_ACT.nodata;
     var tip = (a.r_now != null ? "ціна від входу: " + (a.r_now >= 0 ? "+" : "") + a.r_now + "R" : "") +
       (a.rr_now != null ? " · якщо входити зараз: R:R до цілі " + a.rr_now : "") + (a.why ? " · " + a.why : "");
-    return '<span class="qm-act ' + m[2] + '" title="' + esc(tip) + '">' + m[0] + " " + esc(m[1]) + "</span>" +
+    return '<span class="qm-act ' + m[2] + '" title="' + esc(tip) + '">' + uiIcon(m[0], "qm-act-ic") + "<span>" + esc(m[1]) + "</span></span>" +
       '<br><small class="muted">' + qmFp(r.price) + (a.rr_now != null ? " · R:R " + a.rr_now : "") + "</small>";
   }
   /* 08.12: Score — той самий вигляд, що VSV SIGNALS (кільце + клас), розклад у підказці */

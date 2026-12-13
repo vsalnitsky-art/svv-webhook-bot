@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-labelledby="title desc">
+  <title id="title">VSV Nexus</title>
+  <desc id="desc">Технологічний робот VSV із біткоїн-сердечником, що обертається.</desc>
+  <defs>
+    <linearGradient id="nexus-shell" x1="30" y1="15" x2="126" y2="140" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#dce7ed"/><stop offset=".22" stop-color="#627585"/><stop offset=".46" stop-color="#edf4f6"/><stop offset=".72" stop-color="#455766"/><stop offset="1" stop-color="#a8b8c3"/>
+    </linearGradient>
+    <linearGradient id="nexus-panel" x1="80" y1="17" x2="80" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#172630"/><stop offset=".55" stop-color="#071017"/><stop offset="1" stop-color="#111e28"/>
+    </linearGradient>
+    <radialGradient id="nexus-coin" cx="35%" cy="25%" r="80%">
+      <stop stop-color="#fff2a8"/><stop offset=".3" stop-color="#f8c837"/><stop offset=".7" stop-color="#e8a600"/><stop offset="1" stop-color="#8d5a00"/>
+    </radialGradient>
+    <linearGradient id="nexus-word" x1="35" y1="126" x2="125" y2="151" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#72e4df"/><stop offset=".48" stop-color="#eef5f7"/><stop offset="1" stop-color="#f0b90b"/>
+    </linearGradient>
+    <filter id="nexus-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+    <style>
+      .nexus-rotor{animation:nexus-turn 3.6s cubic-bezier(.45,0,.55,1) infinite;transform-origin:0 0}
+      .nexus-front{animation:nexus-front 3.6s linear infinite}
+      .nexus-back{opacity:0;animation:nexus-back 3.6s linear infinite}
+      .nexus-orbit{animation:nexus-orbit 14s linear infinite;transform-origin:80px 77px}
+      @keyframes nexus-turn{0%,8%{transform:scaleX(1)}40%{transform:scaleX(.07)}60%{transform:scaleX(-1)}92%,100%{transform:scaleX(1)}}
+      @keyframes nexus-front{0%,39%{opacity:1}40%,69%{opacity:0}70%,100%{opacity:1}}
+      @keyframes nexus-back{0%,39%{opacity:0}40%,69%{opacity:1}70%,100%{opacity:0}}
+      @keyframes nexus-orbit{to{transform:rotate(360deg)}}
+      @media(prefers-reduced-motion:reduce){.nexus-rotor,.nexus-front,.nexus-back,.nexus-orbit{animation:none}.nexus-back{opacity:0}}
+    </style>
+  </defs>
+  <!-- A single machine frame, closer to an AI instrument than a toy character. -->
+  <path d="m80 7 43 20 10 51-19 36H46L27 78l10-51Z" fill="url(#nexus-shell)" stroke="#15222c" stroke-width="2" stroke-linejoin="round"/>
+  <path d="m80 15 35 16 8 44-15 30H52l-15-30 8-44Z" fill="url(#nexus-panel)" stroke="#6f818e" stroke-width="1.2"/>
+  <path d="m37 31 15 6-6 27-13 14M123 31l-15 6 6 27 13 14" fill="none" stroke="#243844" stroke-width="5"/>
+  <path d="M45 37h20M95 37h20" stroke="#72e4df" stroke-width="3" stroke-linecap="square" filter="url(#nexus-glow)"/>
+  <path d="M80 16v18M73 24h14" stroke="#f0b90b" stroke-width="2" opacity=".85"/>
+  <!-- The coin is an instrument core, not a copied illustration. -->
+  <circle class="nexus-orbit" cx="80" cy="77" r="37" fill="none" stroke="#35c5d3" stroke-width="1.5" stroke-dasharray="2 7 20 8" opacity=".7"/>
+  <circle cx="80" cy="77" r="31" fill="#050c12" stroke="#435662" stroke-width="2"/>
+  <path d="M48 77H35M112 77h13" stroke="#f0b90b" stroke-width="3"/>
+  <g transform="translate(80 77)">
+    <g class="nexus-rotor">
+      <g class="nexus-front">
+        <circle r="26" fill="url(#nexus-coin)" stroke="#ffe58c" stroke-width="1.4"/>
+        <circle r="21" fill="none" stroke="#9a6500" stroke-opacity=".7"/>
+        <text x="0" y="14" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="43" font-weight="700" fill="#fff9e5">₿</text>
+      </g>
+      <g class="nexus-back">
+        <circle r="26" fill="#101d26" stroke="#72e4df" stroke-width="1.5"/>
+        <circle r="21" fill="none" stroke="#35c5d3" stroke-opacity=".5"/>
+        <path d="m-13-11 12 24L13-11H6L-1 6-7-11Z" fill="#f0b90b"/>
+      </g>
+    </g>
+  </g>
+  <path d="m45 105 13 8h44l13-8-8 17H53Z" fill="url(#nexus-shell)" stroke="#263742"/>
+  <!-- Wide custom-feeling wordmark with a crisp technical baseline. -->
+  <text x="80" y="145" text-anchor="middle" font-family="Inter,Arial,Helvetica,sans-serif" font-size="34" font-weight="900" letter-spacing="4" fill="url(#nexus-word)" stroke="#14212a" stroke-width="1.2" paint-order="stroke">VSV</text>
+  <path d="M26 151h108" stroke="#2b3d48" stroke-width="2"/><path d="M61 151h38" stroke="#f0b90b" stroke-width="2"/>
+<style>*{animation:none!important}.coin-back,.nexus-back,.forge-back{opacity:0!important}</style></svg>

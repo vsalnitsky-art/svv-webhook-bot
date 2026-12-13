@@ -6,19 +6,21 @@
   <meta name="theme-color" content="#0b0f14">
   <meta name="description" content="VSV — професійний термінал для аналізу криптовалютного ринку, сигналів і тестових угод.">
   <title>VSV — Trading Terminal</title>
-  <link id="site-favicon" rel="icon" type="image/svg+xml" href="img/logo-vector.svg">
-  <script>try{var v=localStorage.getItem("vsv_logo_variant")||"vector";if(!/^(vector|pulse|vertex)$/.test(v))v="vector";window.VSV_LOGO_SRC="img/logo-"+v+".svg";document.documentElement.setAttribute("data-logo",v)}catch(e){window.VSV_LOGO_SRC="img/logo-vector.svg"}</script>
+  <link id="site-favicon" rel="icon" type="image/svg+xml" href="img/logo-vector.svg?v=322">
+  <script>(function(){var reduced=!!(window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches);try{var v=localStorage.getItem("vsv_logo_variant")||"vector";if(!/^(vector|pulse|vertex)$/.test(v))v="vector";window.VSV_LOGO_SRC="img/logo-"+v+(reduced?"-static":"")+".svg?v=322";document.documentElement.setAttribute("data-logo",v)}catch(e){window.VSV_LOGO_SRC="img/logo-vector"+(reduced?"-static":"")+".svg?v=322"}})();</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=320">
+  <link rel="stylesheet" href="css/style.css?v=323">
 </head>
 <body class="perm-no-sec_paper">
   <svg class="svg-sprite" aria-hidden="true">
     <defs>
       <symbol id="vsv-mark" viewBox="0 0 40 40">
-        <path d="M3 6h9l8 19 8-19h9L24 36h-8L3 6Z" fill="currentColor"/>
-        <path d="m13 6 7 16 7-16h-5l-2 5-2-5h-5Z" fill="var(--bg, #0b0f14)"/>
+        <path d="M7 6 12 2h16l5 4 2 16-7 12H12L5 22Z" fill="currentColor"/>
+        <path d="m11 9 4-3h10l4 3 1 11-5 8H15l-5-8Z" fill="var(--bg, #0b0f14)"/>
+        <path d="M12 13h16l-2 6H14Z" fill="currentColor"/>
+        <path d="M16 16h8" fill="none" stroke="var(--bg, #0b0f14)" stroke-width="2"/>
       </symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
       <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/></symbol>
@@ -54,20 +56,25 @@
       <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
       <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3Z"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
       <symbol id="i-qm" viewBox="0 0 24 24"><path d="M3 17 7 8l4 7 4-11 6 13M3 20h18"/><circle cx="15" cy="4" r="1.5"/></symbol>
+      <symbol id="i-qm-h1" viewBox="0 0 24 24"><path d="M7 3v4m0 10v4M4 7h6v10H4ZM17 3v3m0 12v3m-3-15h6v12h-6Z"/><path d="M10 20h4"/></symbol>
+      <symbol id="i-qm-sweep" viewBox="0 0 24 24"><path d="M3 8h18M4 18l5-5 3-9 3 12 5 2"/><path d="m17 14 3 4-4 2"/></symbol>
+      <symbol id="i-qm-mss" viewBox="0 0 24 24"><path d="m3 18 4-7 4 3 4-9 6 5"/><path d="M3 15h18" stroke-dasharray="2 2"/><path d="m16 15 5 0-2 4"/></symbol>
+      <symbol id="i-qm-retest" viewBox="0 0 24 24"><path d="M3 20l4-6 4 2 4-11 6 6"/><path d="M3 12h18"/><path d="m16 12 5 0-2 5"/></symbol>
+      <symbol id="i-qm-signal" viewBox="0 0 24 24"><path d="m12 2 9 10-9 10-9-10Z"/><path d="m8 12 3 3 5-6"/></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></symbol>
       <symbol id="i-clock-plain" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
-      <symbol id="i-logo" viewBox="0 0 24 24"><path d="m3 5 9 16 9-16M7 5l5 9 5-9"/></symbol>
+      <symbol id="i-logo" viewBox="0 0 24 24"><path d="m5 7 3-4h8l3 4 1 9-4 5H8l-4-5Z"/><path d="M8 9h8l-1 5H9Z"/><path d="M10 11h4"/></symbol>
       <symbol id="i-send" viewBox="0 0 24 24"><path d="m3 11 18-8-8 18-2-8-8-2Z"/><path d="m11 13 5-5"/></symbol>
       <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13 4-4M8 16l-1 1a3.5 3.5 0 0 1-5-5l4-4a3.5 3.5 0 0 1 5 0M16 8l1-1a3.5 3.5 0 0 1 5 5l-4 4a3.5 3.5 0 0 1-5 0"/></symbol>
     </defs>
   </svg>
 
-  <div class="boot-loader" aria-label="Loading terminal"><span class="boot-mark"><img src="img/logo-vector.svg" alt="VSV"></span><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></div>
+  <div class="boot-loader" aria-label="Loading terminal"><span class="boot-mark"><img src="img/logo-vector.svg?v=322" alt="VSV"></span><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></div>
 
   <header class="topbar">
     <div class="topbar-main">
       <a class="brand" href="#forecast" aria-label="VSV — на головну">
-        <span class="brand-mark"><img src="img/logo-vector.svg" alt="VSV"></span>
+        <span class="brand-mark"><img src="img/logo-vector.svg?v=322" alt="VSV"></span>
         <span class="brand-copy"><b>VSV</b><small>TRADING INTELLIGENCE</small></span>
       </a>
       <nav class="main-nav" aria-label="Основна навігація">
@@ -83,11 +90,11 @@
           <div class="logo-picker" id="logo-picker" hidden>
             <div class="logo-picker-head"><b>Фірмовий знак</b><small>Оберіть стиль логотипа</small></div>
             <div class="logo-options" role="radiogroup" aria-label="Варіанти логотипа VSV">
-              <button type="button" class="logo-option" data-logo="vector" role="radio" aria-checked="true"><span class="logo-preview logo-preview-vector"><img src="img/logo-vector.svg" alt=""></span><span><b>Vector</b><small>Строгий геометричний</small></span><i aria-hidden="true"></i></button>
-              <button type="button" class="logo-option" data-logo="pulse" role="radio" aria-checked="false" tabindex="-1"><span class="logo-preview logo-preview-pulse"><img src="img/logo-pulse.svg" alt=""></span><span><b>Pulse</b><small>Ринковий імпульс</small></span><i aria-hidden="true"></i></button>
-              <button type="button" class="logo-option" data-logo="vertex" role="radio" aria-checked="false" tabindex="-1"><span class="logo-preview logo-preview-vertex"><img src="img/logo-vertex.svg" alt=""></span><span><b>Vertex</b><small>Технологічний фасет</small></span><i aria-hidden="true"></i></button>
+              <button type="button" class="logo-option" data-logo="vector" role="radio" aria-checked="true"><span class="logo-preview logo-preview-vector"><img src="img/logo-vector.svg?v=322" alt=""></span><span><b>Sentinel</b><small>Броньований стратег</small></span><i aria-hidden="true"></i></button>
+              <button type="button" class="logo-option" data-logo="pulse" role="radio" aria-checked="false" tabindex="-1"><span class="logo-preview logo-preview-pulse"><img src="img/logo-pulse.svg?v=322" alt=""></span><span><b>Nexus</b><small>Технологічне ядро</small></span><i aria-hidden="true"></i></button>
+              <button type="button" class="logo-option" data-logo="vertex" role="radio" aria-checked="false" tabindex="-1"><span class="logo-preview logo-preview-vertex"><img src="img/logo-vertex.svg?v=322" alt=""></span><span><b>Forge</b><small>Графітовий механізм</small></span><i aria-hidden="true"></i></button>
             </div>
-            <p>Вибір зберігається у цьому браузері.</p>
+            <p>Біткоїн обертається в кожному варіанті. Вибір зберігається у браузері.</p>
           </div>
         </div>
         <div id="top-language" class="language-slot"></div>
@@ -119,7 +126,7 @@
     <section class="card hero" id="auth-hero" style="display:none">
       <div class="hero-inner">
         <div id="auth-language" class="language-slot language-auth"></div>
-        <span class="hero-mark"><img src="img/logo-vector.svg" alt="VSV"></span>
+        <span class="hero-mark"><img src="img/logo-vector.svg?v=322" alt="VSV"></span>
         <p class="hero-kicker">PROFESSIONAL CRYPTO TERMINAL</p>
         <h1 class="hero-title">Ваш ринок.<br><span>Ваші правила.</span></h1>
         <p class="hero-copy">Ваше рішення — першочергове. VSV не замінює ваше мислення, а лише підтверджує власний торговий задум фактами ринку. Незалежність думки, дисципліна й відповідальність за кожен вибір — це справжній шлях до зрілості трейдера та зростання капіталу. Якщо ж ви шукаєте бота, який думатиме замість вас, або гарантоване збагачення без власної роботи — не реєструйтеся.</p>
@@ -282,7 +289,7 @@
       </div>
       <div class="rec-info" id="qm-info" hidden>
         <h4>Quasimodo (QM) — розворот після зняття ліквідності</h4>
-        <p>Показуються лише монети <b>біля входу</b>: структура вже зламана (MSS), ціна повертається або повернулась у зону QML. Процес патерну: <b><span class="qm-info-step">H1</span> плече H1 + мінімум L1</b> → <b><span class="qm-info-step">SW</span> sweep</b> — ціна зняла ліквідність за H1 (голова) → <b><span class="qm-info-step">MS</span> MSS</b> — закриття свічки за L1 → <b><span class="qm-info-step">RT</span> ретест</b> зони QML (рівень H1) → <b><span class="qm-info-step">QM</span> сигнал</b> — підтвердження реакції на ретесті.</p>
+        <p>Показуються лише монети <b>біля входу</b>: структура вже зламана (MSS), ціна повертається або повернулась у зону QML. Процес патерну: <b><span class="qm-info-step"><svg aria-hidden="true"><use href="#i-qm-h1"/></svg></span> плече H1 + мінімум L1</b> → <b><span class="qm-info-step"><svg aria-hidden="true"><use href="#i-qm-sweep"/></svg></span> sweep</b> — ціна зняла ліквідність за H1 (голова) → <b><span class="qm-info-step"><svg aria-hidden="true"><use href="#i-qm-mss"/></svg></span> MSS</b> — закриття свічки за L1 → <b><span class="qm-info-step"><svg aria-hidden="true"><use href="#i-qm-retest"/></svg></span> ретест</b> зони QML (рівень H1) → <b><span class="qm-info-step"><svg aria-hidden="true"><use href="#i-qm-signal"/></svg></span> сигнал</b> — підтвердження реакції на ретесті.</p>
         <ul>
           <li><b>Вхід</b> — для сигналу це ціна підтвердження; для MSS / ретесту — <b>плановий</b> вхід по QML (лімітна заявка в зоні).</li>
           <li><b>SL</b> — за головою (екстремум sweep) + 0.1·ATR: якщо ціна повернулась за голову, сетап зламано.</li>
@@ -327,7 +334,7 @@
     </section>
   </main>
 
-  <footer class="foot"><span class="foot-brand"><img src="img/logo-vector.svg" alt="">VSV INTELLIGENCE</span><span id="last-update" class="muted"></span><span class="muted">Персональні дані · захищене з’єднання</span></footer>
+  <footer class="foot"><span class="foot-brand"><img src="img/logo-vector.svg?v=322" alt="">VSV INTELLIGENCE</span><span id="last-update" class="muted"></span><span class="muted">Персональні дані · захищене з’єднання</span></footer>
 
   <script>
     (function(){var k="vsv-info-theme",s=null;try{s=localStorage.getItem(k)}catch(e){}document.documentElement.setAttribute("data-theme",s||"dark");document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#theme-btn"))return;var c=document.documentElement.getAttribute("data-theme")||"dark",n=c==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(x){}})})();
@@ -341,9 +348,9 @@
   <script src="js/i18n-market.js?v=275"></script>
   <script src="js/i18n-ui.js?v=296"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=320"></script>
+  <script src="js/app.js?v=323"></script>
   <script src="js/chart-pro.js?v=221"></script>
   <script src="js/chart-tools.js?v=272"></script>
-  <script src="js/ui.js?v=220"></script>
+  <script src="js/ui.js?v=322"></script>
 </body>
 </html>
