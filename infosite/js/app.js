@@ -196,10 +196,10 @@
       inner + "</a>";
   }
 
-  var SIGNAL_BADGES_JS = { "choch": "🟦 CHoCH", "choch_bos": "🟦 CHoCH+BOS", "vob_alert": "🟪 Volumized OB", "vob": "💰 Volumized OB", "mm_vob": "🧮 VOB з VSV-монітора", "liq_vob": "💧 VOB + Сканер ліквідності", "ob_alert": "🆕 Новий OB", "ai": "🤖 Сигнал ШІ", "anom": "⚠ Аномалії обсягу", "qm": "🔱 Quasimodo", "poc": "🎯 POC-сетап", "opp": "🔄 Реверс", "external": "🔌 Зовнішня", "manual": "✋ Ручний", "manual_ui": "✋ Ручний", "manual_ui_overflow": "✋ Ручний" };
-  var ENGINE_BADGES_JS = { "Q1": "🎯 Черга-1", "Q2": "🎯 Черга-2", "Q3": "🎯 Готовність", "Q4": "🎯 Черга-4", "Q3-VOB(funding)": "💰 VOB+Шари", "POC-сетап": "🎯 POC-сетап", "MMM": "🧮 VSV-монітор", "MMN": "🧮 VSV-Trend", "MMC": "⚡ VSV-CTR", "MMF": "🔮 VSV-Local", "MMP": "🧭 VSV-Pull", "MMD": "🧠 VSV-Decision", "MMR": "🧩 VSV-Готовність", "MMS": "🔔 VSV-SBR", "XSPR": "🔭 Пружина-скан", "SPR": "🌀 Пружина", "MIR": "🪞 Дзеркало бота", "QMT": "🧪 QM", "EXH": "🔥 Виснаженість", "FF": "🔥 FF", "direct": "⚡ Прямий" };
-  var SIGNAL_ICON_JS = { "choch": "🟦", "choch_bos": "🟦", "vob_alert": "🟪", "vob": "💰", "mm_vob": "🧮", "liq_vob": "💧", "ob_alert": "🆕", "ai": "🤖", "anom": "⚠", "qm": "🔱", "poc": "🎯", "opp": "🔄", "external": "🔌", "manual": "✋", "manual_ui": "✋", "manual_ui_overflow": "✋", "Q3-VOB(funding)": "💰", "POC-сетап": "🎯", "EXH": "🔥", "FF": "🔥", "MMM": "🧮", "MMN": "🧮", "MMC": "⚡", "MMF": "🔮", "MMP": "🧭", "MMD": "🧠", "MMR": "🧩", "MMS": "🔔", "XSPR": "🔭", "SPR": "🌀" };
-  var ENGINE_ICON_OVERRIDE_JS = { "MMM": "🧮", "MMN": "🧮", "MMC": "⚡", "MMF": "🔮", "MMP": "🧭", "MMD": "🧠", "MMR": "🧩", "MMS": "🔔", "XSPR": "🔭", "SPR": "🌀" };
+  var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
+  var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
+  var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
+  var ENGINE_ICON_OVERRIDE_JS = { "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   
   function signalCodeOf(raw) { return raw ? String(raw).split(" · ")[0].split(" → ")[0].trim() : ""; }
   function engineCodeOf(raw) { if (!raw) return ""; var parts = String(raw).split(" · ")[0].split(" → "); return parts.length > 1 ? parts[parts.length - 1].trim() : ""; }
@@ -215,14 +215,18 @@
     });
     return out.join(" → ") + tail;
   }
-  // 🤖 Фірмова іконка ШІ (вимога 22.11): усі дані ШІ — головним логотипом.
-  var AI_BRAND = '<img class="ai-brand" src="img/logo.svg?v=271" alt="VSV AI">';
+  // Фірмова іконка ШІ та єдине джерело активного варіанта логотипа.
+  function vsvLogoSrc() { return window.VSV_LOGO_SRC || "img/logo-vector.svg"; }
+  function vsvBrandImg(cls) { return '<img class="' + (cls || "ai-brand") + '" src="' + vsvLogoSrc() + '" alt="VSV AI">'; }
+  function uiIcon(id, cls) { return '<svg class="' + (cls || "inline-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
+  var AI_BRAND = vsvBrandImg("ai-brand");
   function aiBrand(title) { return '<span class="ai-mark" title="' + esc(title || "ШІ бота") + '">' + AI_BRAND + "</span>"; }
   function signalIconHtml(raw) {
     if (!raw) return "";
     if (signalCodeOf(raw) === "ai") return aiBrand(prettyOpenedBy(raw));
-    var icon = ENGINE_ICON_OVERRIDE_JS[engineCodeOf(raw)] || SIGNAL_ICON_JS[signalCodeOf(raw)] || "🏷";
-    return '<span title="' + prettyOpenedBy(raw).replace(/"/g, "&quot;") + '" style="margin-right:3px;font-size:0.8rem;cursor:help">' + icon + "</span>";
+    var code = signalCodeOf(raw), engine = engineCodeOf(raw);
+    var icon = ENGINE_ICON_OVERRIDE_JS[engine] || SIGNAL_ICON_JS[code] || "SIG";
+    return '<span class="signal-ic" title="' + prettyOpenedBy(raw).replace(/"/g, "&quot;") + '">' + icon + "</span>";
   }
 
   function fmtPrice(p) {
@@ -262,18 +266,18 @@
     var linked = !!n.tg_linked;
     var linkA = BOT_LINK ? ' <a href="' + esc(BOT_LINK) + '" target="_blank" rel="noopener">відкрити бота</a>' : "";
     var warn = linked ? "" :
-      '<p class="ntf-warn">⚠️ Telegram ще не прив’язано. Акаунт уже є? Натисніть ' +
-      '<button class="tglink-btn" data-tglink="1">🔗 Привʼязати Telegram</button> — бот привʼяже його ' +
-      'саме до цього акаунта (повторна реєстрація не потрібна).' + linkA + '</p>' +
+      '<p class="ntf-warn">' + uiIcon("i-info") + '<span>Telegram ще не прив’язано. Акаунт уже є? Натисніть ' +
+      '<button class="tglink-btn" data-tglink="1">' + uiIcon("i-link") + 'Привʼязати Telegram</button> — бот привʼяже його ' +
+      'саме до цього акаунта (повторна реєстрація не потрібна).' + linkA + '</span></p>' +
       '<p class="ntf-warn" id="tglink-msg" style="display:none"></p>';
     var nSub = Object.keys(IW.sbr || {}).length;
     body.innerHTML =
       '<div class="ntf-info">' +
-        '<p><b>👤 Особисто вам</b> (чат із ботом): сигнали <b>🔔 SBR</b> по монетах вашого ' +
-        'WATCHLIST — натисніть 🔔 біля монети й оберіть <b>1H</b> та/або <b>4H</b>. ' +
+        '<p><b class="ntf-label">' + uiIcon("i-send") + 'Особисто вам</b> (чат із ботом): сигнали <b>SBR</b> по монетах вашого ' +
+        'WATCHLIST — натисніть іконку дзвоника біля монети й оберіть <b>1H</b> та/або <b>4H</b>. ' +
         (nSub ? "Зараз підписано монет: <b>" + nSub + "</b>." : "Зараз підписок немає.") + "</p>" +
-        '<p><b>👥 У Telegram-групі</b> (теми): <b>🧮 VSV-монітор</b> — зміни банерів VSV, ' +
-        '<b>🔔 Сигнали</b> — SBR 1H/4H по основних монетах, <b>📈 Угоди</b> — відкриття й закриття угод бота. ' +
+        '<p><b class="ntf-label">' + uiIcon("i-send") + 'У Telegram-групі</b> (теми): <b>VSV-монітор</b> — зміни банерів VSV, ' +
+        '<b>Сигнали</b> — SBR 1H/4H по основних монетах, <b>Угоди</b> — відкриття й закриття угод бота. ' +
         'Група — лише для читання.</p>' +
         '<p>Доступ до групи — <b>після реєстрації та схвалення адміністратором</b>; посилання прийде автоматично. ' +
         'Якщо доступ закрито (вимкнено / строк минув) — доступу до групи немає, ' +
@@ -416,23 +420,23 @@
     var has = !!k.has_keys, noMaster = !k.encryption_key_set;
     return '<div class="tr-keys">' +
       '<div class="tr-kv"><span>Біржа</span><b>Bybit (USDT-перпетуали) · ваш рахунок</b></div>' +
-      '<div class="tr-kv"><span>Ваші ключі</span><b class="' + (has ? "pp-long" : "pp-short") + '">' + (has ? "🟢 підключено" : "🔴 не підключено") + "</b></div>" +
+      '<div class="tr-kv"><span>Ваші ключі</span><b class="' + (has ? "pp-long" : "pp-short") + '">' + (has ? "підключено" : "не підключено") + "</b></div>" +
       (has ? '<div class="tr-kv"><span>API Key</span><code>' + esc(k.key_preview || "") + "</code></div>" : "") +
       (noMaster ? '<p class="ntf-warn">⚠️ На сервері не задано <code>ENCRYPTION_KEY</code> — зберегти ключі неможливо. Зверніться до адміністратора.</p>' : "") +
       '<form class="tr-kform" id="tr-kform" autocomplete="off">' +
         '<label>API Key<input type="password" id="tr-k" autocomplete="off" spellcheck="false" placeholder="ключ з вашого Bybit"></label>' +
         '<label>API Secret<input type="password" id="tr-s" autocomplete="off" spellcheck="false" placeholder="секрет з вашого Bybit"></label>' +
-        '<div class="tr-kbtns"><button type="submit" class="tglink-btn"' + (noMaster ? " disabled" : "") + ">🔐 " + (has ? "Замінити" : "Підключити") + " ключі</button>" +
-        (has ? '<button type="button" class="tglink-btn" data-trk="test">🔎 Перевірити</button><button type="button" class="tglink-btn tr-del" data-trk="clear">🗑 Видалити мої ключі</button>' : "") + "</div>" +
+        '<div class="tr-kbtns"><button type="submit" class="tglink-btn"' + (noMaster ? " disabled" : "") + ">" + (has ? "Замінити" : "Підключити") + " ключі</button>" +
+        (has ? '<button type="button" class="tglink-btn" data-trk="test">Перевірити</button><button type="button" class="tglink-btn tr-del" data-trk="clear">Видалити мої ключі</button>' : "") + "</div>" +
       "</form>" +
-      '<p class="muted tr-note">🔐 Ваші ключі — лише для ВАШОГО Trade Manager: ними торгує тільки він і тільки на вашому рахунку. Ключі бота тут не використовуються ніколи. Шифруються на сервері (Fernet), відкритий текст не повертається. Потрібні дозволи <b>Read + Trade</b> (Unified Trading), без виводу коштів.</p>' +
+      '<p class="muted tr-note">Ваші ключі — лише для ВАШОГО Trade Manager: ними торгує тільки він і тільки на вашому рахунку. Ключі бота тут не використовуються ніколи. Шифруються на сервері (Fernet), відкритий текст не повертається. Потрібні дозволи <b>Read + Trade</b> (Unified Trading), без виводу коштів.</p>' +
       '<div id="tr-kmsg" class="tr-msg" style="display:none"></div></div>';
   }
   function trKeysHTML(k) {
     if (!k) return '<div class="muted">Завантаження стану ключів…</div>';
     if (k.owner === "user") return trUserKeysHTML(k);
-    var SRC = { db_encrypted: "🟢 збережено в боті (зашифровано)", env_plain: "🟡 змінна середовища (без шифрування)",
-                env_encrypted: "🟢 змінна середовища (зашифровано)", none: "🔴 не задано" };
+    var SRC = { db_encrypted: "збережено в боті (зашифровано)", env_plain: "змінна середовища (без шифрування)",
+                env_encrypted: "змінна середовища (зашифровано)", none: "не задано" };
     var noMaster = !k.encryption_key_set;
     return '<div class="tr-keys">' +
       '<div class="tr-kv"><span>Біржа</span><b>Bybit (USDT-перпетуали)</b></div>' +
@@ -769,7 +773,11 @@
   var SBR_CHART_TFS = ["15m", "1h", "4h"];   // 02.12: 15m — лише сигнали Score = 100% (напис «· 100%» на панелі прибрано)
   /* 🔷 Фірмова мітка VSV (02.12): лого на графіку замість літери B/S. */
   var VSV_LOGO = (typeof Image !== "undefined") ? new Image() : null;
-  if (VSV_LOGO) { VSV_LOGO.onload = function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} }; VSV_LOGO.src = "img/logo.png"; }
+  if (VSV_LOGO) { VSV_LOGO.onload = function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} }; VSV_LOGO.src = vsvLogoSrc(); }
+  document.addEventListener("vsv:logo", function () {
+    AI_BRAND = vsvBrandImg("ai-brand");
+    if (VSV_LOGO) VSV_LOGO.src = vsvLogoSrc();
+  });
   /* 👁 25.11: монета, відкрита подвійним кліком із VSV SIGNALS (може бути поза
      вашим WATCHLIST) — показується замість обраної, доки графік на весь екран. */
   function curSym() { return IW.view || IW.sel; }
@@ -1008,28 +1016,28 @@
     var an = okA && (IW.anom || []).indexOf(sym) >= 0;
     var trd = trCoinOn(sym), trBook = trDefBook(sym);
     var on = tfs.length > 0 || an || trd;
-    var lbl = tfs.map(function (t) { return String(t).toUpperCase(); }).join("+") + (an ? (tfs.length ? "+" : "") + "⚠" : "") +
-      (trd ? (tfs.length || an ? "+" : "") + (trBook === "real" ? "🏦" : "🧪") : "");
+    var lbl = tfs.map(function (t) { return String(t).toUpperCase(); }).join("+") + (an ? (tfs.length ? "+" : "") + "AN" : "") +
+      (trd ? (tfs.length || an ? "+" : "") + (trBook === "real" ? "TR" : "SIM") : "");
     var tip = on ? "У Telegram по " + sym + ": " + (tfs.length ? "SBR " + tfs.map(function (t) { return String(t).toUpperCase(); }).join("+") : "") +
-      (an ? (tfs.length ? " · " : "") + "⚠ Аномалії обсягу" : "") : "Отримувати сигнали по " + sym + " у Telegram";
+      (an ? (tfs.length ? " · " : "") + "Аномалії обсягу" : "") : "Отримувати сигнали по " + sym + " у Telegram";
     var menu = IW.bellOpen === sym
       ? '<div class="iw-bell-menu" data-bellmenu="' + esc(sym) + '">' +
-          '<div class="t">🔔 ' + esc(sym.replace(/USDT$/, "")) + "</div>" +
+          '<div class="t ntf-label">' + uiIcon("i-bell") + esc(sym.replace(/USDT$/, "")) + "</div>" +
           (okS ? '<div class="t t2">SBR у Telegram</div><div class="iw-bell-tfs">' + SBR_TFS.map(function (tf) {
             return '<label><input type="checkbox" data-belltf="' + tf + '"' + (tfs.indexOf(tf) >= 0 ? " checked" : "") + "> " + tf.toUpperCase() + "</label>";
           }).join("") + "</div>" : "") +
-          (okA ? '<div class="t t2">⚠ Аномалії обсягу у Telegram</div>' +
+          (okA ? '<div class="t t2">Аномалії обсягу у Telegram</div>' +
           '<label class="iw-bell-anom" title="Сетап на вхід за order flow: сценарій ШІ підтверджено (climax / абсорбція / follow-through), тригер свіжий — не старший за 2 свічки, фон order flow за 6 год не проти позиції."><input type="checkbox" data-bellanom="1"' + (an ? " checked" : "") + '><span class="iw-bell-anom-t">сценарій входу<small>LONG / SHORT</small></span></label>' +
           (an ? '<div class="iw-bell-fmt" title="Формат алерту в Telegram (для всіх інструментів): коротке — напрямок, інструмент, ціна сигналу й сетап; повне — ще й етапи сетапу та фон order flow за 6 год.">' +
             ["short", "full"].map(function (f) {
               return '<button type="button" data-bellanomfmt="' + f + '" class="' + ((IW.anom_fmt || "short") === f ? "on" : "") + '">' + (f === "short" ? "коротке" : "повне") + "</button>";
             }).join("") + "</div>" : "") : "") +
           (okT
-            ? '<div class="t t2">🤖 Торгівля за сигналом ⚠</div><div class="iw-bell-trade"><label title="Автоторгівля за сетапом ⚠: немає позиції — вхід · сигнал у бік позиції — утримання, або усереднення (DCA) з кращої ціни · протилежний — реверс (закрити й відкрити зустрічну)"><input type="checkbox" data-belltrade="1"' + (trd ? " checked" : "") + "> торгувати</label>" +
+            ? '<div class="t t2">Торгівля за сигналом аномалій</div><div class="iw-bell-trade"><label title="Автоторгівля за сетапом аномалій: немає позиції — вхід · сигнал у бік позиції — утримання, або усереднення (DCA) з кращої ціни · протилежний — реверс (закрити й відкрити зустрічну)"><input type="checkbox" data-belltrade="1"' + (trd ? " checked" : "") + "> торгувати</label>" +
                 (trd ? trBookSel(sym, "data-belltradebook") : "") + "</div>" +
-                (trd && !TR.enabled ? '<div class="w">⏸ Торгівлю вимкнено головним тумблером у картці «🤖 Торгівля з кабінету».</div>' : "")
+                (trd && !TR.enabled ? '<div class="w">Торгівлю вимкнено головним тумблером у картці «Торгівля з кабінету».</div>' : "")
             : "") +
-          (IW.tg_linked ? "" : '<div class="w">⚠️ Telegram не прив’язано — сигнали не дійдуть. <button class="tglink-btn" data-tglink="1">🔗 Привʼязати</button></div>') +
+          (IW.tg_linked ? "" : '<div class="w">Telegram не прив’язано — сигнали не дійдуть. <button class="tglink-btn" data-tglink="1">' + uiIcon("i-link") + 'Привʼязати</button></div>') +
           '<div class="n">Сигнали приходять у ваш особистий чат із ботом: SBR — після закриття бару, ⚠ — щойно склався сценарій входу.</div></div>'
       : "";
     return { btn: '<span class="iw-bell-wrap"><button type="button" class="iw-bell' + (on ? " on" : "") +
@@ -1097,7 +1105,12 @@
   function applyMine(d) {
     if (!d) return;
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
-    if (d.sig_show) { SIG_SHOW = { vsv: d.sig_show.vsv !== false, qm: d.sig_show.qm !== false }; sigShowApply(); }
+    if (d.sig_show) {
+      var qmSelected = d.sig_show.qm === true && d.sig_show.vsv !== true;
+      SIG_SHOW = { vsv: !qmSelected, qm: qmSelected };
+      try { localStorage.setItem("vsv_sig_source", qmSelected ? "qm" : "vsv"); } catch (e) {}
+      sigShowApply();
+    }
     // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
     try { if (window.VSV_TOOLS && window.VSV_TOOLS.syncWl) window.VSV_TOOLS.syncWl(IW.wl); } catch (e) {}
     var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: IW.show_anom }) !== iwKey();
@@ -1147,7 +1160,7 @@
     var S = String(r.symbol || "").toUpperCase(), on = IW.vsvSetup.indexOf(S) >= 0;
     var tip = on ? "СЕТАП → Telegram увімкнено для цієї монети · клік — вимкнути"
                  : "Клік — надсилати вам у Telegram появу «СЕТАП» по цій монеті (один сигнал на напрямок)";
-    return '<button type="button" class="rec-set-btn' + (on ? " on" : "") + '" data-vsvset="' + esc(S) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(recT(tip) + (on && IW.tg_linked === false ? "\n⚠ Telegram не прив’язано" : "")) + '">' + (on ? "🔔" : "🔕") + "</button>";
+    return '<button type="button" class="rec-set-btn' + (on ? " on" : "") + '" data-vsvset="' + esc(S) + '" aria-pressed="' + (on ? "true" : "false") + '" title="' + esc(recT(tip) + (on && IW.tg_linked === false ? "\n⚠ Telegram не прив’язано" : "")) + '"><svg aria-hidden="true"><use href="' + (on ? "#i-bell" : "#i-bell-off") + '"/></svg></button>';
   }
   document.addEventListener("click", function (e) {
     var b = e.target && e.target.closest ? e.target.closest("#rec-tbl [data-vsvset]") : null;
@@ -2095,10 +2108,10 @@
   function vsvCard(el, box, s, x, y) {
     var S = s.side === "SHORT", ct = sct(s);
     el.innerHTML =
-      '<div class="h ' + (S ? "short" : "long") + '"><span class="tag vsv-tag"><img src="img/logo.png" alt="VSV"></span>' + (S ? "SHORT" : "LONG") +
+      '<div class="h ' + (S ? "short" : "long") + '"><span class="tag vsv-tag"><img src="' + vsvLogoSrc() + '" alt="VSV"></span>' + (S ? "SHORT" : "LONG") +
       '<span class="tf">VSV · ' + esc(ct ? locDM(ct) : "") + " " + esc(ct ? locHM(ct) : "") + "</span>" +
       '<button class="x" aria-label="Закрити">×</button></div>' +
-      '<div class="r vsv-attn"><span>⚡ На графіку відбуваються зміни, що потребують уваги</span></div>';
+      '<div class="r vsv-attn"><span>На графіку відбуваються зміни, що потребують уваги</span></div>';
     el.classList.toggle("is-short", S); el.classList.toggle("is-long", !S); el.classList.remove("is-anom"); el.style.display = "block";
     var bw = box.clientWidth, bh = box.clientHeight, ew = el.offsetWidth, eh = el.offsetHeight;
     var left = Math.min(Math.max(8, x + 14), bw - ew - 8), top = Math.min(Math.max(8, y - eh / 2), bh - eh - 8);
@@ -2304,7 +2317,7 @@
     /* Єдиний вигляд процесу завантаження скрізь: лого → LOADING → круг.
        Жодних додаткових текстів. */
     var n = $("#iw-note"); if (!n) return;
-    n.innerHTML = '<span class="chart-loading"><img src="img/logo-loading.svg?v=264" alt="VSV"><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></span>';
+    n.innerHTML = '<span class="chart-loading"><img src="' + vsvLogoSrc() + '" alt="VSV"><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></span>';
     n.style.display = "";
   }
   function setWait(c) {
@@ -3198,12 +3211,12 @@
       ppCard("Profit factor", pf == null ? (st.gross_profit_usd > 0 ? "∞" : "—") : Number(pf).toFixed(2), 'сер. <span class="pp-up">' + ppUsd(st.avg_win_usd) + '</span> / <span class="pp-dn">' + ppUsd(st.avg_loss_usd) + "</span>", pf == null ? (st.gross_profit_usd > 0 ? "pp-up" : "") : (pf >= 1 ? "pp-up" : "pp-dn"), "") +
       ppCard("Найкраща / найгірша", '<span class="' + (PP.shown ? ppCls(st.best_usd) : "") + '">' + ppUsd(st.best_usd) + "</span>", '<span class="' + ppCls(st.worst_usd) + '">' + ppUsd(st.worst_usd) + "</span> · сер. рух " + ppPct(st.avg_pnl_pct), "", "") +
       ppCard("Комісії (оцінка)", ppAmt("$" + Number(st.total_fees_usd || 0).toFixed(2)), "вхід + вихід" + (st.total_funding_usd ? " · фандинг " + ppAmt("$" + Number(st.total_funding_usd).toFixed(2)) : ""), "", "");
-    var es = st.entry_score_breakdown, eh = $("#pp-es"), parts = [], NM = { good: "✅ сильний", marginal: "🟡 середній", poor: "⚠️ слабкий" };
+    var es = st.entry_score_breakdown, eh = $("#pp-es"), parts = [], NM = { good: "сильний", marginal: "середній", poor: "слабкий" };
     ["good", "marginal", "poor"].forEach(function (k) {
       var b = es && es[k]; if (!b || !b.count) return;
       parts.push("<span>" + NM[k] + ": " + b.count + ' (<b class="' + (b.win_rate >= 50 ? "pp-up" : "pp-dn") + '">' + b.win_rate + '% у плюсі</b>, <b class="' + ppCls(b.avg_pnl_pct) + '">сер. ' + ppPct(b.avg_pnl_pct) + "</b>)</span>");
     });
-    if (eh) { eh.innerHTML = parts.length ? "🧪 Оцінка входу: " + parts.join("") : ""; eh.style.display = parts.length ? "" : "none"; }
+    if (eh) { eh.innerHTML = parts.length ? "Оцінка входу: " + parts.join("") : ""; eh.style.display = parts.length ? "" : "none"; }
   }
   var PP_ALERT = { ok: ["✓ OK", "ok"], against: ["⚠ ПРОТИ", "against"] };
   function ppTimer(t) { var s = Math.max(0, Math.floor(Date.now() / 1000 - t)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); var p = function (n) { return String(n).padStart(2, "0"); }; return (h >= 24 ? Math.floor(h / 24) + "д " + p(h % 24) : p(h)) + ":" + p(m) + ":" + p(s % 60); }
@@ -3215,9 +3228,9 @@
     if (!e) return '<span class="muted">—</span>';
     var prog = (e.prog != null && isFinite(Number(e.prog))) ? Number(e.prog) : (Number(e.pct) || 0);
     var pct = Math.max(0, Math.min(100, prog)), col = prog < 0 ? "#f87171" : exhColor(pct);
-    var tip = "🎯 Ціль (measured move) " + fmtPrice(e.target) + ": " + (prog >= 0 ? "пройдено +" : "просідання −") + Math.abs(Math.round(prog)) + "% шляху від входу";
-    var lab = '<b style="color:' + col + '">' + (prog >= 0 ? "+" : "−") + Math.abs(Math.round(prog)) + "%</b>" + (e.climax ? '<b style="color:#f472b6">💥</b>' : "") + (fd && fd.side !== p.side ? '<b class="pp-blink" style="color:#f87171">⚠</b>' : "");
-    return '<span class="pp-exh' + (prog < 0 ? " neg" : "") + '" title="' + esc(tip) + '"><i><b style="width:' + pct + "%;background-size:" + (pct > 0 ? 10000 / pct : 100) + '% 100%"></b></i>' + lab + (p.exh_trail && p.exh_trail.stop_px != null ? ' <b class="pp-exh-st" title="🎯 Climax-трейл: стоп підтягнуто за кульмінацією">🎯 ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "") + "</span>";
+    var tip = "Ціль (measured move) " + fmtPrice(e.target) + ": " + (prog >= 0 ? "пройдено +" : "просідання −") + Math.abs(Math.round(prog)) + "% шляху від входу";
+    var lab = '<b style="color:' + col + '">' + (prog >= 0 ? "+" : "−") + Math.abs(Math.round(prog)) + "%</b>" + (e.climax ? '<b class="pp-code" style="color:#f472b6" title="Climax-обсяг">CLX</b>' : "") + (fd && fd.side !== p.side ? '<b class="pp-blink pp-code" style="color:#f87171" title="Пружина спрацювала у протилежний бік">!</b>' : "");
+    return '<span class="pp-exh' + (prog < 0 ? " neg" : "") + '" title="' + esc(tip) + '"><i><b style="width:' + pct + "%;background-size:" + (pct > 0 ? 10000 / pct : 100) + '% 100%"></b></i>' + lab + (p.exh_trail && p.exh_trail.stop_px != null ? ' <b class="pp-exh-st" title="Climax-трейл: стоп підтягнуто за кульмінацією">TR ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "") + "</span>";
   }
   function ppLvl(v, done) { return !v ? '<span class="muted">—</span>' : fmtPrice(v).replace("$", "") + (done ? ' <span class="pp-up">✓</span>' : ""); }
   function ppPnlCols(pc, usd) { return '<span class="pp-pnl"><span class="pp-pnl-p" title="Рух ціни від входу (без плеча й комісій); поруч — нетто $ з комісіями">' + ppPct(pc) + "</span>" + (usd != null ? '<span class="pp-pnl-s">·</span><span class="pp-pnl-u"><b class="pp-usd ' + (Number(usd) >= 0 ? "up" : "dn") + '">' + ppUsd(usd) + "</b></span>" : "") + "</span>"; }
@@ -3246,16 +3259,16 @@
     if (t && t.armed_px) {
       var armed = Number(t.armed_px), cur = Number(p.current_price) || armed, stop = Number(t.stop_px) || armed;
       var dist = armed > 0 ? (cur - armed) / armed * 100 * (p.side === "SHORT" ? -1 : 1) : 0;
-      return '<td class="nw"><span class="pp-al pre" title="🔔⏳ Зустрічний сигнал SBR — позицію ведемо трейлінг-стопом · стоп ' + esc(fmtPrice(stop)) + '">🔔⏳ ' + esc(t.tf || "") + " 🛡" + fmtPrice(stop).replace("$", "") + ' <b class="' + ppCls(dist) + '">' + (dist >= 0 ? "+" : "−") + Math.abs(dist).toFixed(2) + "%</b></span></td>";
+      return '<td class="nw"><span class="pp-al pre" title="Зустрічний сигнал SBR — позицію ведемо трейлінг-стопом · стоп ' + esc(fmtPrice(stop)) + '">SBR ' + esc(t.tf || "") + " · SL " + fmtPrice(stop).replace("$", "") + ' <b class="' + ppCls(dist) + '">' + (dist >= 0 ? "+" : "−") + Math.abs(dist).toFixed(2) + "%</b></span></td>";
     }
     var m = p.mmd, a = m && m.alert;
     if (!a) return '<td class="nw"><span class="muted" title="SBR по інструменту ще не розраховано">—</span></td>';
     var al = PP_ALERT[a.level];
     if (al) return '<td class="nw"><span class="pp-al ' + al[1] + '" title="' + esc(a.text || "") + '">' + al[0] + (a.level === "against" && a.tf ? " " + esc(a.tf) : "") + "</span></td>";
     if (a.level === "pre" && a.side) {
-      return '<td class="nw"><span class="pp-al pp-al-now ' + (a.side === "LONG" ? "pp-long" : "pp-short") + '" title="' + esc(a.text || "") + '">🔔 ' + (a.side === "LONG" ? "▲ LONG" : "▼ SHORT") + (a.tf ? " " + esc(a.tf) : "") + "</span></td>";
+      return '<td class="nw"><span class="pp-al pp-al-now ' + (a.side === "LONG" ? "pp-long" : "pp-short") + '" title="' + esc(a.text || "") + '">SBR ' + (a.side === "LONG" ? "▲ LONG" : "▼ SHORT") + (a.tf ? " " + esc(a.tf) : "") + "</span></td>";
     }
-    return '<td class="nw"><span class="pp-al pp-al-now muted" title="' + esc(a.text || "активного сигналу SBR немає") + '">🔔 без сигналу</span></td>';
+    return '<td class="nw"><span class="pp-al pp-al-now muted" title="' + esc(a.text || "активного сигналу SBR немає") + '">SBR · без сигналу</span></td>';
   }
   function ppSlCell(p) {
     var v = p.manual_sl; if (!v) return '<td class="r"><span class="muted">—</span></td>';
@@ -3267,7 +3280,7 @@
   function ppAvgMark(p) {
     var n = Number((p && p.cab_avg_n) || 0);
     if (!n) return "";
-    return '<span class="pp-avg" title="➕ Усереднення (DCA): ' + n + ' докупівель з кращої ціни за сетапом ⚠ · вихід закриває всю позицію">➕' + n + "</span>";
+    return '<span class="pp-avg" title="Усереднення (DCA): ' + n + ' докупівель з кращої ціни за сетапом аномалій · вихід закриває всю позицію">+' + n + "</span>";
   }
   function ppPeak(c) {
     var pk = c.peak_pnl_pct != null ? Number(c.peak_pnl_pct) : null;
@@ -3277,7 +3290,7 @@
     var tip = "MFE — максимальний сприятливий рух від входу" + (fin != null ? " · віддано від піку " + Math.max(0, pk - fin).toFixed(2) + " п.п." : "");
     return '<td class="r ' + ppCls(pk) + '" title="' + esc(tip) + '">' + ppPct(pk) + "</td>";
   }
-  var PP_PIN = '<span class="pp-pin" title="Ручне керування (Manual mode)">📌</span>';
+  var PP_PIN = '<span class="pp-pin" title="Ручне керування (Manual mode)">M</span>';
   function ppRenderOpen(d) {
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; return; }
@@ -3289,7 +3302,7 @@
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td></tr>";
     }).join("");
   }
-  var PP_REASON = { manual: "✋ Закрито вручну", stop_loss: "🛡 Stop Loss", take_profit: "🎯 Take Profit", manual_sl: "🛡 Manual SL", manual_tp: "🎯 Manual TP-2", pilot_target: "🎯 Автопілот: ціль досягнута", breakeven: "🟰 Беззбиток", breakeven_close: "⚖️ Беззбиток", sbr_exit: "🔔 Протилежний сигнал SBR", sbr_trail_exit: "🔔⏳ Трейл після SBR", opposite_ob_exit: "🧱 Новий протилежний OB", mm_flat_exit: "🧮 VSV LiQ ⚖ рівновага", mm_against_exit: "🧮 VSV LiQ проти", reverse_signal: "🔄 Протилежний сигнал (реверс)", mirror_close: "🪞 Дзеркало: бот закрив угоду", reverse_smc: "🔄 Розворот структури", exh_exit: "🎯 Відкат від вершини", ai_trail_exit: "📈 Трейл прибутку ШІ", qm_time: "🔱 QM: вихід за часом", spring_fired_exit: "💥 Пружина вистрілила", ai_exit: "🤖 Вихід ШІ", ai_pro_exit: "🧠 Проф. вихід ШІ", forecast_1h_exit: "🔮 Прогноз 1H проти", forecast_4h_exit: "🔮 Прогноз 4H проти", forecast_1h_confluence: "🔮 Прогноз 1H + розворот", decision_exit: "🧠 Decision проти", signal_exit_and: "🔗 Усі вердикти проти", htf_flip: "📡 Розворот старшого TF", time_stop: "⏱ Вихід за часом", trailing_stop: "📈 Трейлінг-стоп", external_close: "🌐 Закрито на біржі", auto_gate_wait: "⏸ Пауза Auto-gate", bos_2_partial: "✂️ Часткове BOS-2", bos_3_partial: "✂️ Часткове BOS-3", bos_4_partial: "✂️ Часткове BOS-4", fuel_flipped: "⛽ VSV розвернувся", fuel_faded: "⛽ VSV згас" };
+  var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
   function ppPeakShare(c) {
     if (!c || c.reason !== "exh_exit") return null;
@@ -3407,7 +3420,7 @@
   }
   function recNoteHtml(txt) {
     return esc(txt)
-      .replace(/🤖/g, '<img class="ai-brand rec-note-ic" src="img/logo.svg?v=271" alt="VSV AI">')
+      .replace(/🤖/g, function () { return vsvBrandImg("ai-brand rec-note-ic"); })
       .replace(/💥/g, '<img class="rec-note-ic" src="img/forecast-mark.svg" alt="Breakout">');
   }
   function recPhaseIcon(kind) {
@@ -3759,33 +3772,49 @@
   });
   document.addEventListener("vsv:language", function () { if (REC.rows.length) recRender(); });
 
-  /* ── 👁 07.12: які блоки сигналів показувати (особисто, prefs['info'].sig_show) ── */
-  var SIG_SHOW = { vsv: true, qm: true };
+  /* ── Вибір джерела сигналів: завжди активний лише один режим. ── */
+  var SIG_SHOW = { vsv: true, qm: false };
+  try { if (localStorage.getItem("vsv_sig_source") === "qm") SIG_SHOW = { vsv: false, qm: true }; } catch (e) {}
   function sigShowApply() {
+    var selected = SIG_SHOW.qm === true && SIG_SHOW.vsv !== true ? "qm" : "vsv";
+    SIG_SHOW = { vsv: selected === "vsv", qm: selected === "qm" };
     var bar = $("#sig-show"); if (bar) bar.hidden = !(PERMS && pOk("sec_signals"));
     document.querySelectorAll("#sig-show .sig-chip[data-sig]").forEach(function (b) {
-      var on = SIG_SHOW[b.getAttribute("data-sig")] !== false;
-      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
+      var on = b.getAttribute("data-sig") === selected;
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      b.setAttribute("tabindex", on ? "0" : "-1");
     });
     var rc = $("#rec-card"), qc = $("#qm-card");
-    if (rc) rc.classList.toggle("sig-off", SIG_SHOW.vsv === false);
-    if (qc) qc.classList.toggle("sig-off", SIG_SHOW.qm === false);
+    if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv);
+    if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm);
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
-    var k = b.getAttribute("data-sig"), o = {}; SIG_SHOW[k] = SIG_SHOW[k] === false; o[k] = SIG_SHOW[k];
-    sigShowApply(); if (k === "qm" && SIG_SHOW.qm) loadQm();
-    saveMine({ sig_show: o });
+    var k = b.getAttribute("data-sig") === "qm" ? "qm" : "vsv";
+    SIG_SHOW = { vsv: k === "vsv", qm: k === "qm" };
+    try { localStorage.setItem("vsv_sig_source", k); } catch (e) {}
+    sigShowApply();
+    if (k === "qm") loadQm();
+    saveMine({ sig_show: { vsv: SIG_SHOW.vsv, qm: SIG_SHOW.qm } });
+  });
+  document.addEventListener("keydown", function (e) {
+    var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) < 0) return;
+    e.preventDefault();
+    var next = e.key === "Home" ? "vsv" : e.key === "End" ? "qm" : (b.getAttribute("data-sig") === "vsv" ? "qm" : "vsv");
+    var target = document.querySelector('#sig-show .sig-chip[data-sig="' + next + '"]');
+    if (target) { target.click(); target.focus(); }
   });
 
   /* ── 🔱 QUASIMODO (07.12): лише монети біля входу + дорожня карта на графіку ── */
   var QM = { rows: [], f: "all", meta: null, busy: false, map: "" };
   try { QM.f = localStorage.getItem("vsv_qm_f") || "all"; } catch (e) {}
   var QM_STAGES = ["potential", "sweep", "mss", "retest", "signal"];
-  var QM_IC = { potential: "🌱", sweep: "💧", mss: "⚡", retest: "🎯", signal: "🔱" };
+  var QM_IC = { potential: "H1", sweep: "SW", mss: "MS", retest: "RT", signal: "QM" };
   var QM_UA = { potential: "зародження: плече H1 + L1", sweep: "sweep: ліквідність за H1 знято (голова)",
     mss: "MSS: закриття за L1 — структуру зламано", retest: "ретест зони QML", signal: "сигнал: реакцію на ретесті підтверджено" };
-  var QM_ACT = { ok: ["✅", "можна входити", "pos"], late: ["⏳", "запізно", "warn"], nodata: ["·", "немає ціни", "muted"] };
+  var QM_ACT = { ok: ["✓", "можна входити", "pos"], late: ["◷", "запізно", "warn"], nodata: ["—", "немає ціни", "muted"] };
   function qmFp(v) { return v == null || !isFinite(v) ? "—" : fmtPrice(Math.abs(Number(v))); }
   function qmPct(a, b) { return a && b ? ((b / a - 1) * 100) : null; }
   function qmPctTxt(a, b) { var p = qmPct(a, b); return p == null ? "" : (p >= 0 ? "+" : "") + p.toFixed(2) + "%"; }
@@ -3832,9 +3861,11 @@
   function qmRender() {
     var rows = QM.rows || [], n = { all: rows.length, LONG: 0, SHORT: 0 };
     rows.forEach(function (r) { n[r.side] = (n[r.side] || 0) + 1; });
-    var lbl = { all: "Усі", LONG: "🟢 LONG", SHORT: "🔴 SHORT" };
+    var lbl = { all: "Усі", LONG: "LONG", SHORT: "SHORT" };
     document.querySelectorAll("#qm-tabs button[data-d]").forEach(function (b) {
-      var d = b.getAttribute("data-d"); b.textContent = recT(lbl[d]) + " (" + (n[d] || 0) + ")"; b.classList.toggle("on", d === QM.f);
+      var d = b.getAttribute("data-d");
+      var dot = d === "LONG" ? '<span class="dir-dot long" aria-hidden="true"></span>' : d === "SHORT" ? '<span class="dir-dot short" aria-hidden="true"></span>' : "";
+      b.innerHTML = dot + esc(recT(lbl[d])) + " (" + (n[d] || 0) + ")"; b.classList.toggle("on", d === QM.f);
     });
     var vis = rows.filter(function (r) { return QM.f === "all" || r.side === QM.f; });
     var tb = $("#qm-body"); if (!tb) return;
@@ -3849,7 +3880,7 @@
     var b = $("#qm-tg-btn"); if (!b) return;
     var on = !!IW.qm_tg;
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.textContent = (on ? "🔔" : "🔕") + " Telegram";
+    b.innerHTML = '<svg aria-hidden="true"><use href="' + (on ? "#i-bell" : "#i-bell-off") + '"/></svg><span>Telegram</span>';
     b.title = recT(on ? "Сповіщення в Telegram увімкнено: QM готовий до входу" : "Сповіщення в Telegram: QM готовий до входу") +
       (on && IW.tg_linked === false ? "\n⚠ " + recT("Telegram не прив’язано") : "");
   }
@@ -3880,7 +3911,7 @@
     seg(l1, hd, "", "#2962ff");
     seg(hd, ms, "", col);
     var last = ms || hd || l1 || h1, tEnd = (times.signal || times.retest || (last && last.t) || 0) + (tfSec || 3600) * 6;
-    if (r.zone && r.zone.length === 2 && h1) items.push({ type: "rect", t1: h1.t, p1: r.zone[0], t2: tEnd, p2: r.zone[1], color: "#e040fb", label: "QML зона" });
+    if (r.zone && r.zone.length === 2 && h1) items.push({ type: "rect", t1: h1.t, p1: r.zone[0], t2: tEnd, p2: r.zone[1], color: "#35c5d3", label: "QML зона" });
     /* 07.12: підписи — «чипи» з напрямком від точки (над максимумом / під
        мінімумом); розкладку без накладань робить VSV_TOOLS (chart-tools).
        Сигнал окремим текстом не ставимо — його показує позиція Long/Short. */
@@ -3888,9 +3919,9 @@
     var txt = function (t, pr, s, c, dir) { if (t != null && pr != null) items.push({ type: "text", chip: 1, dir: dir, t1: t, p1: pr, text: s, color: c }); };
     if (h1) txt(h1.t, h1.p, "H1 · " + locHM(h1.t), "#f5b83d", up);
     if (l1) txt(l1.t, l1.p, "L1 · " + locHM(l1.t), "#f5b83d", dn);
-    if (hd) txt(hd.t, hd.p, "💧 sweep · голова · " + locHM(hd.t), "#2962ff", up);
-    if (ms) txt(ms.t, ms.p, "⚡ MSS · злам L1 · " + locHM(ms.t), col, dn);
-    if (times.retest && r.qml) txt(times.retest, r.qml, "🎯 ретест · " + locHM(times.retest), "#e040fb", up);
+    if (hd) txt(hd.t, hd.p, "SWEEP · голова · " + locHM(hd.t), "#2962ff", up);
+    if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
+    if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
     if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: "TP1 · 50% — точка 4", dir: dn });
     var tp2 = p.tp2 || p.tgt;
     if (tp2) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: tp2, color: "#00e676", label: "TP2 · " + (p.tp2_kind === "ext" ? "0.618" : "2R") + " — решта", dir: dn });
@@ -4043,7 +4074,7 @@
       var first = !started;
       startSync();
       if (first) syncAccount();
-      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec()])
+      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm()])
         .then(waitInitialCoin)
         .then(revealApp);
     }).catch(function (e) {
@@ -4071,7 +4102,7 @@
           img.onerror = null; img.style.display = "none";
           var d = img.nextElementSibling; if (d && d.classList && d.classList.contains("dot")) d.style.display = "inline-block";
         };
-        img.src = "img/logo.png";
+        img.src = vsvLogoSrc();
       })(imgs[i]);
     }
     var lg = $("#hero-login"); if (lg) lg.href = botUrl("/info-login");

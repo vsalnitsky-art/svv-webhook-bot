@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">VSV Vector</title>
+  <defs>
+    <linearGradient id="vsv-vector-gold" x1="8" y1="8" x2="55" y2="56" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe38a"/>
+      <stop offset=".42" stop-color="#f0b90b"/>
+      <stop offset="1" stop-color="#c88600"/>
+    </linearGradient>
+    <linearGradient id="vsv-vector-cyan" x1="39" y1="10" x2="55" y2="27" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#83f3ea"/>
+      <stop offset="1" stop-color="#20b8c7"/>
+    </linearGradient>
+  </defs>
+  <path d="M5 9h14l13 29L45 9h14L39 55H25L5 9Z" fill="url(#vsv-vector-gold)"/>
+  <path d="m19 9 13 29L45 9h8L36 47h-8L13 9h6Z" fill="#0c1117" fill-opacity=".92"/>
+  <path d="M39 9h20L48 29 39 9Z" fill="url(#vsv-vector-cyan)"/>
+  <path d="M8 9h11l2 5H10L8 9Z" fill="#fff4c7" fill-opacity=".72"/>
+</svg>

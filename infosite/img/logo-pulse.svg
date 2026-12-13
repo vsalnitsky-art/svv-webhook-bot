@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">VSV Pulse</title>
+  <defs>
+    <linearGradient id="vsv-pulse-line" x1="8" y1="10" x2="55" y2="53" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8cf5ed"/>
+      <stop offset=".55" stop-color="#35c5d3"/>
+      <stop offset="1" stop-color="#168a9e"/>
+    </linearGradient>
+    <linearGradient id="vsv-pulse-gold" x1="24" y1="31" x2="41" y2="55" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe18a"/>
+      <stop offset="1" stop-color="#e5a400"/>
+    </linearGradient>
+  </defs>
+  <path d="M7 12h12l13 27L45 12h12L38 54H26L7 12Z" fill="none" stroke="url(#vsv-pulse-line)" stroke-width="4" stroke-linejoin="bevel"/>
+  <path d="M18 25h8l6 12 6-12h8L32 50 18 25Z" fill="url(#vsv-pulse-gold)"/>
+  <path d="M11 7v10M7 12h8M53 7v10M49 12h8" stroke="#f0b90b" stroke-width="2" stroke-linecap="square"/>
+  <circle cx="32" cy="39" r="2.5" fill="#fff3bf"/>
+</svg>

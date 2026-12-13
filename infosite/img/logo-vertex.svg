@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">VSV Vertex</title>
+  <defs>
+    <linearGradient id="vsv-vertex-left" x1="8" y1="9" x2="35" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff0b2"/>
+      <stop offset=".45" stop-color="#f0b90b"/>
+      <stop offset="1" stop-color="#ad7100"/>
+    </linearGradient>
+    <linearGradient id="vsv-vertex-right" x1="55" y1="9" x2="30" y2="54" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8cf5ed"/>
+      <stop offset=".5" stop-color="#35c5d3"/>
+      <stop offset="1" stop-color="#147c91"/>
+    </linearGradient>
+  </defs>
+  <path d="M7 10h15l10 18-7 12L7 10Z" fill="url(#vsv-vertex-left)"/>
+  <path d="m57 10-18 30-7-12L42 10h15Z" fill="url(#vsv-vertex-right)"/>
+  <path d="m25 40 7-12 7 12-7 14-7-14Z" fill="#f5c542"/>
+  <path d="m25 40 7-12v26l-7-14Z" fill="#ffe89a"/>
+  <path d="M7 10h15l3 5H10l-3-5ZM42 10h15l-3 5H39l3-5Z" fill="#e8edf2" fill-opacity=".65"/>
+</svg>
