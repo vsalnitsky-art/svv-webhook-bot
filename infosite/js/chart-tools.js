@@ -9,7 +9,7 @@
   function historyUI(){var u=document.getElementById("tv-undo-draw"),r=document.getElementById("tv-redo-draw");if(u)u.disabled=!HISTORY.past.length;if(r)r.disabled=!HISTORY.future.length}
   function historyReset(){HISTORY.past=[];HISTORY.future=[];historyUI()}
   function historyCommit(before){if(!before)return;var after=clone(T.drawings),a=JSON.stringify(before),b=JSON.stringify(after);if(a===b)return;HISTORY.past.push(before);if(HISTORY.past.length>HISTORY.limit)HISTORY.past.shift();HISTORY.future=[];historyUI()}
-  function historyMove(redo){var from=redo?HISTORY.future:HISTORY.past,to=redo?HISTORY.past:HISTORY.future;if(!from.length)return;var current=clone(T.drawings),next=from.pop();to.push(current);T.drawings=next;T.selected=null;T.edit=null;T.draft=null;save();activate("cursor");historyUI()}
+  function historyMove(redo){var from=redo?HISTORY.future:HISTORY.past,to=redo?HISTORY.past:HISTORY.future;if(!from.length)return;closeFibSettings(false);var current=clone(T.drawings),next=from.pop();to.push(current);T.drawings=next;T.selected=null;T.edit=null;T.draft=null;save();activate("cursor");historyUI()}
   function clone(v){return JSON.parse(JSON.stringify(v))}
   function esc(s){return String(s).replace(/[&<>"']/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
   function uid(){return "d"+Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
@@ -77,6 +77,45 @@
   T.ind.volume=false;T.ind.volanom=false;
   load();
   function priceFmt(v){var iw=currentIW(),d=iw&&iw.prec!=null?iw.prec:4;return Number(v).toFixed(Math.min(d,6))}
+  /* Стандартна модель «Корекції Фібоначчі»: палітра TradingView, незалежні
+     кольори рівнів, заливка, підписи, координати і видимість на таймфреймах. */
+  var FIB_STORE="vsv_fib_defaults_v1";
+  var FIB_LEVEL_DEFS=[
+    {value:0,color:"#787b86",visible:true},{value:.236,color:"#f23645",visible:true},
+    {value:.382,color:"#ff9800",visible:true},{value:.5,color:"#4caf50",visible:true},
+    {value:.618,color:"#089981",visible:true},{value:.786,color:"#00bcd4",visible:true},
+    {value:1,color:"#787b86",visible:true},{value:1.618,color:"#2962ff",visible:false},
+    {value:2.618,color:"#f23645",visible:false},{value:3.618,color:"#9c27b0",visible:false},
+    {value:4.236,color:"#e91e63",visible:false}
+  ];
+  function fibDefaults(){return{
+    trendline:{visible:true,color:"#787b86",width:1,style:"dashed"},
+    extendLeft:false,extendRight:false,reverse:false,log:false,
+    background:true,transparency:80,showLevels:true,showPrices:true,
+    labels:"left",fontSize:12,lineWidth:1,
+    levels:FIB_LEVEL_DEFS.map(function(l){return clone(l)}),
+    visibility:{all:true,seconds:true,minutes:true,hours:true,days:true,weeks:true,months:true}
+  }}
+  var FIB_CUSTOM=null;try{FIB_CUSTOM=JSON.parse(localStorage.getItem(FIB_STORE)||"null")}catch(e){}
+  function validColor(c,f){return /^#[0-9a-fA-F]{6}$/.test(c||"")?String(c).toLowerCase():f}
+  function fibSettings(d){
+    var out=fibDefaults(),sources=[FIB_CUSTOM,d&&d.fib];
+    sources.forEach(function(s){if(!s||typeof s!=="object")return;
+      ["extendLeft","extendRight","reverse","log","background","showLevels","showPrices"].forEach(function(k){if(typeof s[k]==="boolean")out[k]=s[k]});
+      if(s.labels==="left"||s.labels==="center"||s.labels==="right")out.labels=s.labels;
+      if(isFinite(Number(s.fontSize)))out.fontSize=Math.max(8,Math.min(24,Number(s.fontSize)));
+      if(isFinite(Number(s.lineWidth)))out.lineWidth=Math.max(1,Math.min(4,Number(s.lineWidth)));
+      if(isFinite(Number(s.transparency)))out.transparency=Math.max(0,Math.min(100,Number(s.transparency)));
+      if(s.trendline){if(typeof s.trendline.visible==="boolean")out.trendline.visible=s.trendline.visible;out.trendline.color=validColor(s.trendline.color,out.trendline.color);if(isFinite(Number(s.trendline.width)))out.trendline.width=Math.max(1,Math.min(4,Number(s.trendline.width)));if(/^(solid|dashed|dotted)$/.test(s.trendline.style))out.trendline.style=s.trendline.style}
+      if(s.visibility)Object.keys(out.visibility).forEach(function(k){if(typeof s.visibility[k]==="boolean")out.visibility[k]=s.visibility[k]});
+      if(Array.isArray(s.levels)&&s.levels.length)out.levels=s.levels.slice(0,24).map(function(l){return{value:Math.max(-10,Math.min(10,Number(l.value)||0)),color:validColor(l.color,"#787b86"),visible:l.visible!==false}})
+    });
+    return out;
+  }
+  function fibPrice(d,cfg,l){var a=Number(d.p1),b=Number(d.p2),v=cfg.reverse?1-l:l;if(cfg.log&&a>0&&b>0)return Math.exp(Math.log(a)+(Math.log(b)-Math.log(a))*v);return a+(b-a)*v}
+  function fibTfGroup(tf){var s=String(tf||"1h");if(/s$/i.test(s))return"seconds";if(/m$/.test(s))return"minutes";if(/h$/i.test(s))return"hours";if(/d$/i.test(s))return"days";if(/w$/i.test(s))return"weeks";if(/M$/.test(s))return"months";return"minutes"}
+  function fibVisible(d,iw){var v=d.fib&&d.fib.visibility;if(!v||v.all)return true;var g=fibTfGroup(iw&&iw.tf);return v[g]===true}
+  function fibDash(style){return style==="dashed"?"5 4":(style==="dotted"?"1 3":"")}
   function barsBetween(iw,t1,t2,l1,l2){
     var a=null,b=null;if(window.VSV_TIME){a=VSV_TIME.t2l(iw,t1);b=VSV_TIME.t2l(iw,t2)}
     if(a==null)a=Number(l1);if(b==null)b=Number(l2);
@@ -157,11 +196,18 @@
       out='<path class="draw-rect-hit" d="'+ag.path+' Z"/><path class="draw-hit" d="'+ag.path+'"/><path class="draw-rect draw-arc" d="'+ag.path+'"/>'+
         (draft&&d.ph===1?"":handle(ag.ax,ag.ay,2))+handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="fib"){
-      if(x1==null||x2==null||y2==null)return"";
-      var left=Math.min(x1,x2),right=Math.max(x1,x2),levels=[0,.236,.382,.5,.618,.786,1];
-      out='<line class="draw-hit" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>';
-      levels.forEach(function(l){var p=d.p1+(d.p2-d.p1)*l,y=sr.priceToCoordinate(p);if(y==null)return;out+='<line class="fib-line" x1="'+left+'" y1="'+y+'" x2="'+right+'" y2="'+y+'"/><text class="fib-label" x="'+(left+5)+'" y="'+(y-4)+'">'+l.toFixed(3)+' · '+priceFmt(p)+'</text>'});
-      out+='<line class="draw-line" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke-dasharray="3 4"/>'+handle(x1,y1,0)+handle(x2,y2,1);
+      if(x1==null||x2==null||y2==null||!fibVisible(d,iw))return"";
+      var cfg=fibSettings(d),baseLeft=Math.min(x1,x2),baseRight=Math.max(x1,x2),left=cfg.extendLeft?0:baseLeft,right=cfg.extendRight?T.svg.clientWidth:baseRight;
+      var rows=cfg.levels.filter(function(l){return l.visible}).map(function(l){var p=fibPrice(d,cfg,l.value),y=sr.priceToCoordinate(p);return{value:l.value,color:l.color,p:p,y:y}}).filter(function(l){return l.y!=null}).sort(function(a,b){return a.y-b.y});
+      out='<rect class="draw-rect-hit fib-hit" x="'+baseLeft+'" y="'+Math.min(y1,y2)+'" width="'+Math.max(1,baseRight-baseLeft)+'" height="'+Math.max(1,Math.abs(y2-y1))+'"/>';
+      if(cfg.background&&rows.length>1){for(var fi=0;fi<rows.length-1;fi++){var fa=rows[fi],fb=rows[fi+1];out+='<rect class="fib-band" x="'+left+'" y="'+fa.y+'" width="'+Math.max(1,right-left)+'" height="'+Math.max(1,fb.y-fa.y)+'" fill="'+fa.color+'" fill-opacity="'+((100-cfg.transparency)/100)+'"/>'}}
+      rows.forEach(function(l){
+        var dash=fibDash("solid"),parts=[];if(cfg.showLevels)parts.push(Number(l.value).toFixed(3).replace(/\.000$/,""));if(cfg.showPrices)parts.push(priceFmt(l.p));
+        out+='<line class="fib-line" x1="'+left+'" y1="'+l.y+'" x2="'+right+'" y2="'+l.y+'" style="stroke:'+l.color+';stroke-width:'+cfg.lineWidth+'"'+(dash?' stroke-dasharray="'+dash+'"':"")+'/>';
+        if(parts.length){var lx=cfg.labels==="right"?right-6:(cfg.labels==="center"?(left+right)/2:left+6),anchor=cfg.labels==="right"?"end":(cfg.labels==="center"?"middle":"start");out+='<text class="fib-label" x="'+lx+'" y="'+(l.y-4)+'" text-anchor="'+anchor+'" style="fill:'+l.color+';font-size:'+cfg.fontSize+'px">'+esc(parts.join("  "))+'</text>'}
+      });
+      if(cfg.trendline.visible){out+='<line class="draw-hit" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/><line class="draw-line fib-trend" x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" style="stroke:'+cfg.trendline.color+';stroke-width:'+cfg.trendline.width+'" stroke-dasharray="'+fibDash(cfg.trendline.style)+'"/>'}
+      out+=handle(x1,y1,0)+handle(x2,y2,1);
     }else if(d.type==="measure"){
       if(x1==null||x2==null||y2==null)return"";
       var mx=Math.min(x1,x2),my=Math.min(y1,y2),mw=Math.abs(x2-x1),mh=Math.abs(y2-y1);
@@ -281,13 +327,13 @@
     if(!d||!COLORABLE[d.type]||T.tool!=="cursor"||T.edit){if(el)el.hidden=true;return}
     if(!el){
       el=document.createElement("div");el.className="draw-colors";el.setAttribute("role","toolbar");el.setAttribute("aria-label","Колір об’єкта");
-      el.innerHTML='<span class="dc-lbl">Колір</span>'+COLORS.map(function(c){return '<button type="button" class="dc-sw" data-c="'+c+'" style="--sw:'+c+'" title="'+c+'"></button>'}).join("")+'<label class="dc-own" title="Свій колір"><input type="color" value="#f5b83d"></label><button type="button" class="dc-cap" title="Підпис об’єкта">✎ Підпис</button>';
+      el.innerHTML='<span class="dc-lbl">Колір</span>'+COLORS.map(function(c){return '<button type="button" class="dc-sw" data-c="'+c+'" style="--sw:'+c+'" title="'+c+'"></button>'}).join("")+'<label class="dc-own" title="Свій колір"><input type="color" value="#f5b83d"></label><button type="button" class="dc-settings" title="Налаштування Фібоначчі">⚙ Налаштування</button><button type="button" class="dc-cap" title="Підпис об’єкта">✎ Підпис</button>';
       el.addEventListener("pointerdown",function(e){e.stopPropagation()});
-      el.addEventListener("click",function(e){var b=e.target.closest(".dc-sw");if(b)setColor(b.getAttribute("data-c"));if(e.target.closest(".dc-cap"))editCaption()});
+      el.addEventListener("click",function(e){var b=e.target.closest(".dc-sw");if(b)setColor(b.getAttribute("data-c"));if(e.target.closest(".dc-settings"))openFibSettings(T.selected);if(e.target.closest(".dc-cap"))editCaption()});
       el.querySelector("input").addEventListener("input",function(e){setColor(e.target.value)});
       box.appendChild(el);
     }
-    el.hidden=false;var cur=(d.color||"").toLowerCase();
+    el.hidden=false;var cur=(d.color||"").toLowerCase();el.classList.toggle("fib-mode",d.type==="fib");
     el.querySelectorAll(".dc-sw").forEach(function(b){b.classList.toggle("on",b.getAttribute("data-c")===cur)});
     var inp=el.querySelector("input");if(inp&&cur&&inp.value!==cur)inp.value=cur;
     var cb=el.querySelector(".dc-cap");if(cb)cb.textContent=d.type==="text"?"✎ Текст":(d.label?"✎ Підпис ✓":"✎ Підпис");
@@ -324,6 +370,65 @@
     var d=T.selected&&T.drawings.find(function(x){return x.id===T.selected});if(!d)return;
     var before=clone(T.drawings);d.color=c.toLowerCase();historyCommit(before);save();render();
   }
+  /* Діалог «Корекція Фібоначчі» з живим попереднім переглядом. Cancel скасовує
+     лише незастосовані зміни; Apply фіксує одну операцію в історії Undo/Redo. */
+  var FIB_UI=null;
+  function fibCheck(v){return v?' checked=""':""}
+  function fibSel(v,x){return v===x?' selected=""':""}
+  function fibBar(iw,d,n){var v=d["l"+n];if(v==null&&window.VSV_TIME)v=VSV_TIME.t2l(iw,d["t"+n]);return v!=null&&isFinite(Number(v))?Number(v).toFixed(2):"0"}
+  function fibPriceInput(d,n){return Number(d["p"+n]).toFixed(6).replace(/0+$/,"").replace(/\.$/,"")}
+  function fibDialogHTML(d,iw){
+    var c=fibSettings(d),tr=c.trendline,v=c.visibility;
+    var levelRows=c.levels.map(function(l,i){return '<div class="fib-level-row"><label class="fib-level-check" title="Показувати рівень"><input type="checkbox" data-fib-level-on="'+i+'"'+fibCheck(l.visible)+'><span></span></label><input class="fib-level-value" type="number" data-fib-level-value="'+i+'" value="'+l.value+'" step="0.001" min="-10" max="10" aria-label="Значення рівня '+(i+1)+'"><input class="fib-level-color" type="color" data-fib-level-color="'+i+'" value="'+l.color+'" aria-label="Колір рівня '+(i+1)+'"></div>'}).join("");
+    return '<div class="fib-dialog" role="dialog" aria-modal="true" aria-labelledby="fib-dialog-title">'+
+      '<div class="fib-dialog-head"><div><svg><use href="#i-fib"/></svg><h2 id="fib-dialog-title">Корекція Фібоначчі</h2></div><button type="button" class="fib-dialog-x" data-fib-action="cancel" aria-label="Закрити">×</button></div>'+
+      '<div class="fib-tabs" role="tablist"><button type="button" class="on" data-fib-tab="style" role="tab" aria-selected="true">Стиль</button><button type="button" data-fib-tab="coords" role="tab" aria-selected="false">Координати</button><button type="button" data-fib-tab="visibility" role="tab" aria-selected="false">Видимість</button></div>'+
+      '<div class="fib-dialog-body"><section class="fib-panel on" data-fib-panel="style"><div class="fib-style-grid"><div class="fib-levels"><div class="fib-section-title">Рівні</div><div class="fib-level-head"><span></span><span>Коефіцієнт</span><span>Колір</span></div>'+levelRows+'</div><div class="fib-style-options">'+
+      '<div class="fib-section-title">Лінія тренду</div><label class="fib-check"><input type="checkbox" data-fib="trendVisible"'+fibCheck(tr.visible)+'><span>Показувати лінію</span></label><div class="fib-control-row"><label>Колір<input type="color" data-fib="trendColor" value="'+tr.color+'"></label><label>Товщина<select data-fib="trendWidth">'+[1,2,3,4].map(function(n){return'<option value="'+n+'"'+fibSel(tr.width,n)+'>'+n+' px</option>'}).join("")+'</select></label></div><label class="fib-field">Стиль лінії<select data-fib="trendStyle"><option value="solid"'+fibSel(tr.style,"solid")+'>Суцільна</option><option value="dashed"'+fibSel(tr.style,"dashed")+'>Пунктир</option><option value="dotted"'+fibSel(tr.style,"dotted")+'>Крапки</option></select></label>'+
+      '<div class="fib-section-title">Межі й розрахунок</div><label class="fib-check"><input type="checkbox" data-fib="extendLeft"'+fibCheck(c.extendLeft)+'><span>Продовжити лінії ліворуч</span></label><label class="fib-check"><input type="checkbox" data-fib="extendRight"'+fibCheck(c.extendRight)+'><span>Продовжити лінії праворуч</span></label><label class="fib-check"><input type="checkbox" data-fib="reverse"'+fibCheck(c.reverse)+'><span>Реверс рівнів</span></label><label class="fib-check"><input type="checkbox" data-fib="log"'+fibCheck(c.log)+'><span>Рівні за логарифмічною шкалою</span></label>'+
+      '<div class="fib-section-title">Фон</div><label class="fib-check"><input type="checkbox" data-fib="background"'+fibCheck(c.background)+'><span>Заливка між рівнями</span></label><label class="fib-range">Прозорість <output data-fib-transparency-out>'+c.transparency+'%</output><input type="range" data-fib="transparency" min="0" max="100" step="1" value="'+c.transparency+'"></label>'+
+      '<div class="fib-section-title">Підписи</div><label class="fib-field">Розташування<select data-fib="labels"><option value="left"'+fibSel(c.labels,"left")+'>Ліворуч</option><option value="center"'+fibSel(c.labels,"center")+'>По центру</option><option value="right"'+fibSel(c.labels,"right")+'>Праворуч</option></select></label><label class="fib-check"><input type="checkbox" data-fib="showLevels"'+fibCheck(c.showLevels)+'><span>Значення рівнів</span></label><label class="fib-check"><input type="checkbox" data-fib="showPrices"'+fibCheck(c.showPrices)+'><span>Ціни</span></label><div class="fib-control-row"><label>Розмір тексту<select data-fib="fontSize">'+[10,11,12,14,16,18,20].map(function(n){return'<option value="'+n+'"'+fibSel(c.fontSize,n)+'>'+n+' px</option>'}).join("")+'</select></label><label>Товщина рівнів<select data-fib="lineWidth">'+[1,2,3,4].map(function(n){return'<option value="'+n+'"'+fibSel(c.lineWidth,n)+'>'+n+' px</option>'}).join("")+'</select></label></div>'+
+      '</div></div></section><section class="fib-panel" data-fib-panel="coords"><div class="fib-coords-note">Координати прив’язані до часу та ціни, тому об’єкт зберігає форму після зміни таймфрейма й масштабу.</div><div class="fib-coords-grid"><fieldset><legend>Точка 1</legend><label>Бар 1<input type="number" step="0.01" data-fib-coord="l1" value="'+fibBar(iw,d,1)+'"></label><label>Ціна 1<input type="number" step="any" data-fib-coord="p1" value="'+fibPriceInput(d,1)+'"></label></fieldset><fieldset><legend>Точка 2</legend><label>Бар 2<input type="number" step="0.01" data-fib-coord="l2" value="'+fibBar(iw,d,2)+'"></label><label>Ціна 2<input type="number" step="any" data-fib-coord="p2" value="'+fibPriceInput(d,2)+'"></label></fieldset></div></section>'+
+      '<section class="fib-panel" data-fib-panel="visibility"><div class="fib-coords-note">Оберіть групи таймфреймів, на яких відображати цей об’єкт.</div><label class="fib-check fib-vis-all"><input type="checkbox" data-fib-vis="all"'+fibCheck(v.all)+'><span>Усі таймфрейми</span></label><div class="fib-vis-grid">'+[["seconds","Секунди"],["minutes","Хвилини"],["hours","Години"],["days","Дні"],["weeks","Тижні"],["months","Місяці"]].map(function(a){return'<label class="fib-check"><input type="checkbox" data-fib-vis="'+a[0]+'"'+fibCheck(v[a[0]])+(v.all?' disabled=""':"")+'><span>'+a[1]+'</span></label>'}).join("")+'</div></section></div>'+
+      '<div class="fib-dialog-foot"><div class="fib-template-actions"><button type="button" data-fib-action="reset">Скинути</button><button type="button" data-fib-action="default">Зберегти як стандарт</button><span class="fib-template-status" aria-live="polite"></span></div><div class="fib-dialog-actions"><button type="button" data-fib-action="cancel">Скасувати</button><button type="button" data-fib-action="apply">Застосувати</button><button type="button" class="primary" data-fib-action="ok">OK</button></div></div></div>';
+  }
+  function fibTimeAtBar(iw,l){if(window.VSV_TIME){var t=VSV_TIME.l2t(iw,l);if(t!=null)return t}var a=iw.coin&&iw.coin.ohlc;if(!a||!a.length)return null;var last=a.length-1,step=a.length>1?Number(a[last].time)-Number(a[last-1].time):3600;return Number(a[last].time)+(Number(l)-last)*step}
+  function closeFibSettings(restore){
+    if(!FIB_UI)return;var u=FIB_UI;FIB_UI=null;
+    if(restore&&u.d&&u.original){Object.keys(u.d).forEach(function(k){if(!Object.prototype.hasOwnProperty.call(u.original,k))delete u.d[k]});Object.assign(u.d,clone(u.original));render()}
+    if(u.el)u.el.remove();
+  }
+  function readFibDialog(){
+    if(!FIB_UI)return false;var u=FIB_UI,d=u.d,root=u.el,c=fibSettings(d),iw=currentIW();
+    function val(k){var n=root.querySelector('[data-fib="'+k+'"]');return n?n.value:null}
+    function checked(k){var n=root.querySelector('[data-fib="'+k+'"]');return!!(n&&n.checked)}
+    c.trendline.visible=checked("trendVisible");c.trendline.color=validColor(val("trendColor"),c.trendline.color);c.trendline.width=Number(val("trendWidth"));c.trendline.style=val("trendStyle");
+    ["extendLeft","extendRight","reverse","log","background","showLevels","showPrices"].forEach(function(k){c[k]=checked(k)});
+    c.transparency=Number(val("transparency"));c.labels=val("labels");c.fontSize=Number(val("fontSize"));c.lineWidth=Number(val("lineWidth"));
+    c.levels=c.levels.map(function(l,i){var on=root.querySelector('[data-fib-level-on="'+i+'"]'),value=root.querySelector('[data-fib-level-value="'+i+'"]'),color=root.querySelector('[data-fib-level-color="'+i+'"]');return{visible:!!(on&&on.checked),value:value?Number(value.value):l.value,color:validColor(color&&color.value,l.color)}});
+    root.querySelectorAll("[data-fib-vis]").forEach(function(n){c.visibility[n.getAttribute("data-fib-vis")]=n.checked});d.fib=c;
+    var valid=true,nums={};root.querySelectorAll("[data-fib-coord]").forEach(function(n){var key=n.getAttribute("data-fib-coord"),v=Number(n.value),ok=n.value!==""&&isFinite(v)&&(key.charAt(0)!=="p"||v>0);n.classList.toggle("invalid",!ok);if(ok)nums[key]=v;else valid=false});
+    if(valid&&iw){d.l1=nums.l1;d.l2=nums.l2;d.p1=nums.p1;d.p2=nums.p2;d.t1=fibTimeAtBar(iw,nums.l1);d.t2=fibTimeAtBar(iw,nums.l2);if(d.t1==null||d.t2==null)valid=false}
+    var out=root.querySelector("[data-fib-transparency-out]");if(out)out.textContent=c.transparency+"%";
+    return valid;
+  }
+  function applyFibDialog(){if(!FIB_UI||!readFibDialog())return false;historyCommit(FIB_UI.before);save();render();FIB_UI.before=clone(T.drawings);FIB_UI.original=clone(FIB_UI.d);return true}
+  function openFibSettings(id,state){
+    var d=T.drawings.find(function(x){return x.id===id});if(!d||d.type!=="fib")return;
+    closeFibSettings(false);T.selected=d.id;T.tool="cursor";render();
+    var back=document.createElement("div");back.className="fib-settings-backdrop";back.innerHTML=fibDialogHTML(d,currentIW());document.body.appendChild(back);
+    FIB_UI={el:back,d:d,before:state?state.before:clone(T.drawings),original:state?state.original:clone(d)};
+    back.addEventListener("pointerdown",function(e){e.stopPropagation();if(e.target===back)closeFibSettings(true)});
+    back.addEventListener("click",function(e){
+      var tab=e.target.closest("[data-fib-tab]");if(tab){var name=tab.getAttribute("data-fib-tab");back.querySelectorAll("[data-fib-tab]").forEach(function(b){var on=b===tab;b.classList.toggle("on",on);b.setAttribute("aria-selected",on?"true":"false")});back.querySelectorAll("[data-fib-panel]").forEach(function(p){p.classList.toggle("on",p.getAttribute("data-fib-panel")===name)});return}
+      var b=e.target.closest("[data-fib-action]");if(!b)return;var a=b.getAttribute("data-fib-action");
+      if(a==="cancel")closeFibSettings(true);else if(a==="apply")applyFibDialog();else if(a==="ok"){if(applyFibDialog())closeFibSettings(false)}else if(a==="default"){if(readFibDialog()){FIB_CUSTOM=clone(d.fib);try{localStorage.setItem(FIB_STORE,JSON.stringify(FIB_CUSTOM))}catch(x){}var s=back.querySelector(".fib-template-status");if(s)s.textContent="Стандарт збережено"}}else if(a==="reset"){var keep={before:FIB_UI.before,original:FIB_UI.original};d.fib=fibDefaults();closeFibSettings(false);render();openFibSettings(d.id,keep)}
+    });
+    function preview(){back.querySelectorAll("[data-fib-vis]").forEach(function(n){if(n.getAttribute("data-fib-vis")!=="all")n.disabled=back.querySelector('[data-fib-vis="all"]').checked});readFibDialog();render()}
+    back.addEventListener("input",preview);back.addEventListener("change",preview);
+    back.addEventListener("keydown",function(e){if(e.key==="Escape"){e.preventDefault();e.stopPropagation();closeFibSettings(true)}else if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();if(applyFibDialog())closeFibSettings(false)}});
+    setTimeout(function(){var b=back.querySelector('[data-fib-tab="style"]');if(b)b.focus({preventScroll:true})},0);
+  }
   /* ✛ 01.12: пунктирні напрямні від курсора (як у TradingView) — під час малювання,
      лінійки, постановки позиції і перетягування точок; мітки ціни й часу на шкалах. */
   var GUIDE={on:false,el:null};
@@ -358,7 +463,7 @@
     T.drawings.push(d);T.draft=null;T.gestureBefore=null;historyCommit(before);save();select(d.id);activate("cursor");
   }
   function removeSelected(){
-    if(!T.selected)return;var before=clone(T.drawings);T.drawings=T.drawings.filter(function(d){return d.id!==T.selected});T.selected=null;historyCommit(before);save();activate("cursor");
+    if(!T.selected)return;closeFibSettings(false);var before=clone(T.drawings);T.drawings=T.drawings.filter(function(d){return d.id!==T.selected});T.selected=null;historyCommit(before);save();activate("cursor");
   }
   function beginEdit(d,handleIndex,e){
     var wasSelected=T.selected===d.id;
@@ -383,7 +488,7 @@
     render();
   }
   function initDrawings(iw){
-    var box=document.getElementById("iw-box");if(!box)return;
+    var box=document.getElementById("iw-box");if(!box)return;closeFibSettings(false);
     /* Перестворення графіка не повинно накопичувати підписки й observers. */
     if(T.lifecycle){try{T.lifecycle.chart.timeScale().unsubscribeVisibleLogicalRangeChange(T.lifecycle.range)}catch(e){}try{T.lifecycle.chart.unsubscribeCrosshairMove(T.lifecycle.cross)}catch(e){}try{if(T.lifecycle.ro)T.lifecycle.ro.disconnect()}catch(e){}}
     T.lifecycle=null;T.edit=null;T.draft=null;T.gestureBefore=null;T.lastTap=null;
@@ -405,6 +510,7 @@
       T.gestureBefore=clone(T.drawings);
       var d={id:uid(),type:T.tool,symbol:curSym(iw),t1:p.t,p1:p.p,t2:p.t,p2:p.p,l1:p.l,l2:p.l,x1:p.x,x2:p.x,y1:p.y,y2:p.y};
       if(T.tool==="pencil")d.points=[{l:p.l,t:p.t,p:p.p,x:p.x,y:p.y}];
+      if(T.tool==="fib")d.fib=fibSettings(null);
       if(T.tool==="text"){var tp=p,beforeText=T.gestureBefore;T.gestureBefore=null;activate("cursor");textInput(tp.x,tp.y,"",function(ok,v){if(!ok||!v)return;var td={id:uid(),type:"text",symbol:curSym(iw),t1:tp.t,p1:tp.p,l1:tp.l,t2:tp.t,p2:tp.p,l2:tp.l,text:v};T.drawings.push(td);historyCommit(beforeText);save();select(td.id);render()});return}
       if(T.tool==="arc"){d.ph=1;d.color=ARC_COLOR}
       if(T.tool==="hline"){var beforeH=T.gestureBefore;delete d.x1;delete d.x2;delete d.y1;delete d.y2;T.drawings.push(d);T.gestureBefore=null;historyCommit(beforeH);save();select(d.id);activate("cursor")}else{T.draft=d;render()}
@@ -417,12 +523,12 @@
       e.preventDefault();render();
     });
     function up(e){if(T.edit){
-      var ed=T.edit,beforeEdit=ed.before,moved=Math.abs(e.clientX-ed.clientX)+Math.abs(e.clientY-ed.clientY)>6;
+      var ed=T.edit,d=T.drawings.find(function(x){return x.id===ed.id}),beforeEdit=ed.before,moved=Math.abs(e.clientX-ed.clientX)+Math.abs(e.clientY-ed.clientY)>6;
       T.edit=null;historyCommit(beforeEdit);save();paintColors();e.preventDefault();
       /* setPointerCapture перенаправляє native dblclick на сам SVG. Визначаємо
          подвійний клік за id і двома короткими pointerup без переміщення. */
       if(ed.handle==null&&!moved){var now=Date.now(),tap=T.lastTap;
-        if(tap&&tap.id===ed.id&&now-tap.time<=450&&Math.abs(e.clientX-tap.x)+Math.abs(e.clientY-tap.y)<=8){T.lastTap=null;editCaption()}
+        if(tap&&tap.id===ed.id&&now-tap.time<=450&&Math.abs(e.clientX-tap.x)+Math.abs(e.clientY-tap.y)<=8){T.lastTap=null;if(d.type==="fib")openFibSettings(d.id);else editCaption()}
         else T.lastTap={id:ed.id,time:now,x:e.clientX,y:e.clientY};
       }else T.lastTap=null;
       return
@@ -446,7 +552,7 @@
       box.addEventListener("dblclick",function(e){
         var n=e.target&&e.target.closest?e.target.closest(".drawing"):null;if(!n)return;
         var d=T.drawings.find(function(x){return x.id===n.getAttribute("data-id")});if(!d)return;
-        e.preventDefault();e.stopPropagation();select(d.id);render();editCaption();
+        e.preventDefault();e.stopPropagation();select(d.id);render();if(d.type==="fib")openFibSettings(d.id);else editCaption();
       },true);
       box.addEventListener("pointermove",guideMove,true);
       box.addEventListener("pointerleave",guideHide);

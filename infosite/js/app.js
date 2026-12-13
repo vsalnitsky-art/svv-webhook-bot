@@ -284,6 +284,13 @@
     return '<span class="signal-ic" title="' + prettyOpenedBy(raw).replace(/"/g, "&quot;") + '">' + icon + "</span>";
   }
 
+  function tradeSideHtml(side, arrow) {
+    var s = String(side || "").toUpperCase();
+    var cls = s === "LONG" ? " long" : (s === "SHORT" ? " short" : "");
+    var mark = arrow && s === "LONG" ? "▲ " : (arrow && s === "SHORT" ? "▼ " : "");
+    return '<span class="trade-side' + cls + '">' + mark + esc(s || "—") + "</span>";
+  }
+
   function fmtPrice(p) {
     if (p == null || isNaN(p) || Number(p) <= 0) return "—";
     p = Number(p);
@@ -515,7 +522,7 @@
       TR.log.map(function (r) {
         return '<tr data-chart-symbol="' + esc(r.symbol || "") + '"><td>' + esc(new Date((r.ts || 0) * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })) +
           '</td><td class="sym">' + esc(String(r.symbol || "").replace(/USDT$/, "")) +
-          '</td><td class="' + (r.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(r.side || "") +
+          '</td><td class="trade-side-cell">' + tradeSideHtml(r.side) +
           "</td><td>" + esc(TR_BOOK[r.book] || r.book || "") + "</td><td>" + esc(ST[r.status] || r.status || "") +
           '</td><td class="muted">' + esc(r.reason || "") + "</td></tr>";
       }).join("") + "</tbody></table>";
@@ -529,7 +536,7 @@
       var sym = String(p.symbol || ""), pnl = +p.pnl_pct || 0;
       return '<tr data-chart-symbol="' + esc(sym) + '" data-trade-side="' + esc(p.side || "") + '"><td class="sym">' + esc(sym.replace(/USDT$/, "")) + (p.mirror_bot ? ' <span title="🪞 повтор угоди бота">🪞</span>' : "") +
         (p.cab_avg_n ? ' <span class="pp-avg" title="додавань">➕' + (+p.cab_avg_n) + "</span>" : "") +
-        "</td><td>" + esc(TR_BOOK[book]) + '</td><td class="' + (p.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(p.side || "") +
+        "</td><td>" + esc(TR_BOOK[book]) + '</td><td class="trade-side-cell">' + tradeSideHtml(p.side) +
         '</td><td class="r">' + utPx(p.entry_price) + '</td><td class="r">' + utPx(p.current_price) +
         '</td><td class="r ' + (pnl >= 0 ? "pp-long" : "pp-short") + '">' + (pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "%</td>" +
         '<td class="r"><button class="tglink-btn ut-act" data-utadd="' + esc(sym) + '" data-utbook="' + book + '" title="Додати до угоди (розмір — як у нової)">➕</button> ' +
@@ -579,7 +586,7 @@
         (cl.map(function (c) {
           var v = +c.pnl_pct || 0;
           return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td>' + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
-            "</td><td>" + esc(TR_BOOK[c._b]) + '</td><td class="' + (c.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(c.side || "") +
+            "</td><td>" + esc(TR_BOOK[c._b]) + '</td><td class="trade-side-cell">' + tradeSideHtml(c.side) +
             '</td><td class="r ' + (v >= 0 ? "pp-long" : "pp-short") + '">' + (v >= 0 ? "+" : "") + v.toFixed(2) + "%</td><td>" + esc((typeof PP_REASON !== "undefined" && PP_REASON[c.reason]) || c.reason || "") + "</td></tr>";
         }).join("") || '<tr><td colspan="6" class="muted">Ще немає</td></tr>') + "</tbody></table></div>" +
       '<h3 class="pp-h">Лог мого Trade Manager</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><tbody>' +
@@ -3368,11 +3375,20 @@
     return '<td class="r ' + ppCls(pk) + '" title="' + esc(tip) + '">' + ppPct(pk) + "</td>";
   }
   var PP_PIN = '<span class="pp-pin" title="Ручне керування (Manual mode)">M</span>';
+  function ppCoinCell(p) {
+    var pin = p.manual_mode || p.was_manual ? PP_PIN : "";
+    return '<td class="sym pp-coin-cell"><span class="pp-coin">' +
+      '<span class="pp-coin-pin">' + pin + '</span>' +
+      '<span class="pp-coin-sig">' + signalIconHtml(p.opened_by) + '</span>' +
+      '<span class="pp-coin-name">' + tvSym(p.symbol) + '</span>' +
+      '<span class="pp-coin-extra">' + ppAvgMark(p) + '</span></span></td>';
+  }
   function ppRenderOpen(d) {
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; return; }
     tb.innerHTML = rows.map(function (p) {
-      return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '"><td class="sym">' + (p.manual_mode ? PP_PIN : "") + signalIconHtml(p.opened_by) + tvSym(p.symbol) + ppAvgMark(p) + '</td><td class="nw ' + (p.side === "LONG" ? "pp-long" : "pp-short") + '">' + ppObMark(p, "4h") + ppObMark(p, "1h") + esc(p.side) + "</td>" +
+      return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
+        '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + "</td>" +
         '<td class="r">' + fmtPrice(p.entry_price) + '</td><td class="r">' + fmtPrice(p.current_price) + "</td>" +
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
         ppSlCell(p) + '<td class="r">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r">' + ppLvl(p.manual_tp) + "</td>" +
@@ -3402,7 +3418,7 @@
     tb.innerHTML = rows.map(function (c) {
       var pc = Number(c.pnl_pct || 0), t = new Date((c.closed_at || 0) * 1000), p2 = function (n) { return String(n).padStart(2, "0"); };
       return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td><span class="dt-d">' + p2(t.getDate()) + "." + p2(t.getMonth() + 1) + "</span> <span class=\"dt-t\">" + p2(t.getHours()) + ":" + p2(t.getMinutes()) + "</span></td>" +
-        '<td class="sym">' + (c.was_manual ? PP_PIN : "") + signalIconHtml(c.opened_by) + tvSym(c.symbol) + ppAvgMark(c) + '</td><td class="' + (c.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(c.side) + "</td>" +
+        ppCoinCell(c) + '<td class="trade-side-cell">' + tradeSideHtml(c.side) + "</td>" +
         '<td class="r">' + fmtPrice(c.entry_price) + '</td><td class="r">' + fmtPrice(c.exit_price) + "</td>" +
         '<td class="r ' + ppCls(c.net_usd != null ? c.net_usd : pc) + '">' + ppPnlCols(pc, c.net_usd) + "</td>" +
         ppPeak(c) +
@@ -3955,7 +3971,7 @@
   }
   function qmRow(r) {
     var p = r.plan || {}, sd = r.side === "LONG";
-    var side = '<span class="' + (sd ? "pos" : "neg") + '">' + (sd ? "▲ LONG" : "▼ SHORT") + "</span>";
+    var side = tradeSideHtml(r.side, true);
     return '<tr class="qm-row ' + (sd ? "qm-long" : "qm-short") + '" data-qm="' + esc(r.symbol + "|" + r.side) + '" title="Подвійний клік — дорожня карта на графіку">' +
       '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span></td>" +
       "<td>" + side + "</td><td>" + qmSteps(r) + '<br><small class="muted">' + esc(r.stage_ua || "") + "</small></td>" +
