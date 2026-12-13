@@ -472,7 +472,7 @@ def test_watchlist_spring_has_the_same_open_buttons():
     lab = open(os.path.join(ROOT, 'detection', 'signal_labels.py'), encoding='utf-8').read()
     assert "'SPR':              '🌀 Пружина'" in lab
     js = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    assert '"SPR": "🌀 Пружина"' in js and "'SPR': '🌀 Пружина'" in HTML
+    assert '"SPR": "Пружина"' in js and "'SPR': '🌀 Пружина'" in HTML
 
 
 # ── 🏦 ВІДБІР ЗА КАПІТАЛІЗАЦІЄЮ (вимога 07.12) ──

@@ -93,7 +93,7 @@ def test_routes_and_wiring():
         assert k in ix
     a = _src('infosite/js/app.js')
     for k in ('function loadQm', 'function qmRoadmap', 'VT.setOverlay(r.symbol', 'VP.place(m.pos)',
-              'saveMine({ sig_show: o })', 'if (!on && QM.map) qmMapDraw(null)'):
+              'saveMine({ sig_show: { vsv: SIG_SHOW.vsv, qm: SIG_SHOW.qm } })', 'if (!on && QM.map) qmMapDraw(null)'):
         assert k in a
     ct = _src('infosite/js/chart-tools.js')
     assert 'function setOverlay' in ct and 'o.ov=1' in ct

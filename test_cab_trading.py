@@ -218,7 +218,7 @@ def test_averaged_real_closes_everything_on_exchange():
         i = page.index(fn)
         assert 'cabAvgMarkHTML(' in page[i:i + 1400], fn
     app = _src('infosite/js/app.js')
-    assert app.count('ppAvgMark(') >= 3 and 'cab_avg_n' in _src('web/info_portal.py')
+    assert app.count('ppAvgMark(') >= 2 and app.count('ppCoinCell(') >= 3 and 'cab_avg_n' in _src('web/info_portal.py')
 
 
 # ── налаштування кабінету ────────────────────────────────────────────────
@@ -349,7 +349,7 @@ def test_cabinet_ui():
               '/api/me/keys/test', '/api/me/keys/clear', 'trConfirmReal', 'type="password"',
               'TR.keys_allowed', 'trDefBook'):
         assert k in js, k
-    assert re.search(r'"anom": "⚠ Аномалії обсягу"', js)
+    assert re.search(r'"anom": "(⚠ )?Аномалії обсягу"', js)   # 13.12: інфосайт без емодзі
 
 
 if __name__ == '__main__':

@@ -26,7 +26,7 @@ def test_infosite_explains_every_reason_the_bot_knows():
 def test_culmination_is_renamed_everywhere():
     assert 'Кульмінація' not in _fn(SM, 'reasonLabel')
     assert "'exh_exit': '🎯 Відкат від вершини'" in SM and "'exh_exit': '🎯 Відкат від вершини'" in TM
-    assert 'exh_exit: "🎯 Відкат від вершини"' in APP
+    assert 'exh_exit: "Відкат від вершини"' in APP   # 13.12: інфосайт без емодзі
 
 
 def test_peak_share_is_result_over_peak():

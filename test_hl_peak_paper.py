@@ -145,7 +145,7 @@ def test_infosite_paper_like_bot():
     assert '4H▲' in out[1] and '1H▼' in out[1] and '#fbbf24' in out[1]   # 1H проти угоди — бурштин
     assert '▼ SHORT 4H' in out[2] and '—' not in out[2]
     assert 'без сигналу' in out[3]
-    assert '🔔⏳ 1H' in out[4] and '+2.00%' in out[4]
+    assert 'SBR 1H' in out[4] and 'SL ' in out[4] and '+2.00%' in out[4]
 
 
 if __name__ == '__main__':

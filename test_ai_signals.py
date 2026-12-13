@@ -418,7 +418,7 @@ def test_settings_and_ui():
     for r in ("'/api/ai/state'", "'/api/ai/settings'", "'/api/ai/etalon/clear'", "'/api/ai/cleanup'",
               "'/api/ai/episodes-export'"):
         _check(r in _APP, f'API ШІ {r}')
-    _check("'ai':" in _SL and 'ai_exit: "🤖 Вихід ШІ"' in _JS, 'мітки ШІ (бот + інфосайт)')
+    _check("'ai':" in _SL and 'ai_exit: "Вихід ШІ"' in _JS, 'мітки ШІ (бот + інфосайт)')
 
 
 def test_one_bad_coin_does_not_empty_the_view_2211():

@@ -425,7 +425,7 @@ def test_label_is_mirrored_everywhere():
     _check("'ob_alert': '🆕 Новий OB'" in _HTML and "'ob_alert': '🆕'" in _HTML,
            'JS-дзеркало у smart_money.html не синхронне')
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check('"ob_alert": "🆕 Новий OB"' in js and '"ob_alert": "🆕"' in js,
+    _check('"ob_alert": "Новий OB"' in js and '"ob_alert": "OB"' in js,
            'JS-дзеркало в infosite/app.js не синхронне')
     print('✓ мітка 🆕 Новий OB: бекенд + обидва JS-дзеркала')
 

@@ -105,7 +105,7 @@ def test_wiring():
     assert "'ai_trail_exit': '📈 Трейл прибутку ШІ'" in html and 'id="aip-trail"' in html
     assert 'function _aipTrailHTML' in html
     js = open(os.path.join(HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    assert 'ai_trail_exit: "📈 Трейл прибутку ШІ"' in js
+    assert 'ai_trail_exit: "Трейл прибутку ШІ"' in js   # 13.12: інфосайт без емодзі
 
 
 if __name__ == '__main__':

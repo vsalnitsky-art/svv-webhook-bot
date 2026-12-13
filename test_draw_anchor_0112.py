@@ -53,7 +53,7 @@ def test_every_tool_renders_by_time_not_bar_number():
     assert 'window.VSV_TIME.x2l(iw,x)' in ct                 # клік не округлюється до свічки
     assert 't:q.t!=null?q.t+dt:q.t' in ct                    # олівець рухається за часом
     cp = _rd('infosite/js/chart-pro.js')
-    assert 'window.VSV_TIME.x(IW, pos.time)' in cp and 'window.VSV_TIME.at(IW, clickX)' in cp
+    assert 'window.VSV_TIME.x(IW, t)' in cp and 'window.VSV_TIME.at(IW, clickX)' in cp   # 13.12: через posX
     assert 'window.VSV_TIME.at(IW, x)' in cp                 # лінійка
 
 

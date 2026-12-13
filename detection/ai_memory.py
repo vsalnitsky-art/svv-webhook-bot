@@ -202,7 +202,8 @@ def case_from_trade(closed: Dict) -> Optional[Dict]:
     keep = {k: c.get(k) for k in ('symbol', 'side', 'entry_price', 'exit_price', 'pnl_pct', 'peak_pnl_pct',
                                   'mae_pnl_pct', 'reason', 'opened_at', 'closed_at', 'opened_by',
                                   'ai_plan', 'ai_entry', 'ai_exit', 'ai_discharge', 'ai_conf',
-                                  'research', 'research_summary', 'cab_tranches', 'rdy_open')}
+                                  'research', 'research_summary', 'cab_tranches', 'rdy_open',
+                                  'banners_open')}
     return {'key': f"t|{S}|{int(t)}", 'kind': 'trade', 'symbol': S, 'side': c.get('side'),
             'scen': c.get('ai_scenario') or '', 'verdict': ((c.get('ai_exit') or {}).get('verdict') or c.get('reason') or '')[:24],
             'src': 'ai', 't': t, 'done': True, 'res': res, 'r': r,

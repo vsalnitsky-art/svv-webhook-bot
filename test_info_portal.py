@@ -269,7 +269,7 @@ def test_wiring_and_page():
     for old in ('/api/fuel-filter/state', '/api/tm/state', '/api/sm/bias', 'funding-table', 'btc-card'):
         _check(old not in js and old not in html, f'старе наповнення лишилось: {old}')
     _check('id="iw-list"' in html and 'id="iw-box"' in html and ('lightweight-charts@4.1.3' in html or 'js/vendor/lightweight-charts.js' in html), 'розмітка')
-    _check('logo.png' in html and 'id="auth-links"' in html, 'логотип і кабінет лишились')
+    _check(('logo.png' in html or 'logo-vector.svg' in html) and 'id="auth-links"' in html, 'логотип і кабінет лишились')
     _check('class="brand' in html and 'VSV' in html, 'бренд VSV на банері (дизайн v218)')
     _check('id="iw-tfs"' in html and 'id="iw-ob-tf"' in html and 'id="iw-vob-tf"' in html, 'вибір TF')
     _check('createPriceLine' in js and 'title: "POC"' in js and 'setMarkers' in js, 'POC і CHoCH/BOS на графіку')

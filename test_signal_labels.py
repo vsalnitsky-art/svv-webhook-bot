@@ -145,6 +145,12 @@ def _js_files():
 
 def test_both_js_mirrors_match_the_python_icon_maps():
     for rel, src in _js_files():
+        if rel.startswith('infosite'):
+            # 13.12: інфосайт малює текстові коди замість емодзі — ті самі ключі
+            # і той самий пріоритет (двигун перекриває сигнал), інший вигляд.
+            assert set(_js_map(src, 'SIGNAL_ICON_JS')) == set(sl.SIGNAL_ICONS), rel
+            assert set(_js_map(src, 'ENGINE_ICON_OVERRIDE_JS')) == set(sl.ENGINE_ICON_OVERRIDE), rel
+            continue
         assert _js_map(src, 'SIGNAL_ICON_JS') == sl.SIGNAL_ICONS, rel
         assert _js_map(src, 'ENGINE_ICON_OVERRIDE_JS') == sl.ENGINE_ICON_OVERRIDE, rel
 

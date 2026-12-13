@@ -251,7 +251,7 @@ def test_labels_and_gates():
     sl = open(os.path.join(_HERE, 'detection', 'signal_labels.py'), encoding='utf-8').read()
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     _check("'MMR':              '🧩 VSV-Готовність'" in sl and sl.count("'MMR': '🧩'") == 2, 'labels')
-    _check('"MMR": "🧩 VSV-Готовність"' in js and js.count('"MMR": "🧩"') == 2, 'infosite')
+    _check('"MMR": "VSV-Готовність"' in js and js.count('"MMR": "MMR"') == 2, 'infosite')
     _check("'MMR': '🧩 VSV-Готовність'" in _HTML and _HTML.count("'MMR': '🧩'") == 2, 'page')
     _check("('mmr_gate_enabled', 'mmr_gate_banner', 'rdy')" in _SC_SRC, 'пара в MM_GATES')
     _check("'mmr_gate_enabled': False" in _SC_SRC and

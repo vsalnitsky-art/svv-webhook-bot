@@ -6500,6 +6500,47 @@ def register_api_routes(app):
             return _csv_resp(rows, cols, 'ai_episodes.csv')
         return jsonify({'ok': True, 'rows': rows})
 
+    @app.route('/api/tm/banner-stats')
+    def api_tm_banner_stats():
+        """🧭 13.12: закриті угоди за станом банерів на ВІДКРИТТІ:
+        ?book=all|real|paper &days=0 (0 = усі, що є в живому списку)."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        b = request.args.get('book') or 'all'
+        b = b if b in ('all', 'real', 'paper') else 'all'
+        try:
+            days = max(0.0, float(request.args.get('days') or 0))
+        except (TypeError, ValueError):
+            days = 0.0
+        return jsonify({'ok': True, 'stats': tm.banner_stats(b, days)})
+
+    @app.route('/api/tm/banner-export')
+    def api_tm_banner_export():
+        """🧭 13.12: рядок на закриту угоду — результат і стан КОЖНОГО банера
+        на вході (?book=&days=&fmt=csv|json)."""
+        from detection.trade_manager import get_trade_manager
+        from detection import banner_stats as bs
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        b = request.args.get('book') or 'all'
+        b = b if b in ('all', 'real', 'paper') else 'all'
+        try:
+            days = max(0.0, float(request.args.get('days') or 0))
+        except (TypeError, ValueError):
+            days = 0.0
+        rows = bs.export_rows(tm.banner_trades(b, days))
+        if request.args.get('fmt') == 'csv':
+            cols = []
+            for d in rows:
+                for k in d:
+                    if k not in cols:
+                        cols.append(k)
+            return _csv_resp(rows, cols, 'banners_at_open.csv')
+        return jsonify({'ok': True, 'rows': rows})
+
     @app.route('/api/tm/stats')
     def api_tm_stats():
         """📊 Статистика закритих угод за період: ?from=<epoch>&to=<epoch>

@@ -172,7 +172,7 @@ def test_wiring():
     sm = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
     assert "'qm': '🔱 Quasimodo'" in sm and "'qm': '🔱'" in sm and 'id="qm-body"' in sm
     app = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    assert '"qm": "🔱 Quasimodo"' in app and '"qm": "🔱"' in app
+    assert '"qm": "Quasimodo"' in app and '"qm": "QM"' in app   # 13.12: інфосайт без емодзі
     fa = open(os.path.join(ROOT, 'web', 'flask_app.py'), encoding='utf-8').read()
     assert "/api/quasimodo/state" in fa and "init_qm_engine" in fa
 

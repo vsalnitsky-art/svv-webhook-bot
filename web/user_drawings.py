@@ -18,7 +18,12 @@ from __future__ import annotations
 import math
 import re
 
-TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure', 'text', 'arc')   # 02.12: + Дуга
+TYPES = ('trend', 'hline', 'rect', 'fib', 'pencil', 'measure', 'text', 'arc',   # 02.12: + Дуга
+         'path')                                                          # 13.12: + Траєкторія
+POINT_TYPES = ('pencil', 'path')
+_LINE_STYLES = ('solid', 'dashed', 'dotted')
+_VIS_KEYS = ('all', 'seconds', 'minutes', 'hours', 'days', 'weeks', 'months')
+MAX_FIB_LEVELS = 30
 TEXT_MAX = 120             # ✍️ текст на графіку / підпис об'єкта (01.12)
 MAX_PER_COIN = 60          # обʼєктів на монету
 MAX_POINTS = 600           # точок олівця на обʼєкт (довший — проріджуємо)
@@ -71,6 +76,87 @@ def _txt(v) -> str:
     return v.strip()[:TEXT_MAX]
 
 
+def _clamp(v, lo, hi):
+    f = _num(v)
+    return None if f is None else max(lo, min(hi, f))
+
+
+def _vis(v):
+    """ЧИСТА: видимість на таймфреймах — лише відомі ключі й булеві значення."""
+    if not isinstance(v, dict):
+        return None
+    out = {k: v[k] for k in _VIS_KEYS if isinstance(v.get(k), bool)}
+    return out or None
+
+
+def _style(d, out):
+    """13.12: налаштування стилю з діалогу інфосайту (товщина, стиль лінії,
+    шрифт, заливка, видимість на TF) — лише білий список, обмежені значення."""
+    for k, lo, hi in (('width', 1, 8), ('fontSize', 6, 48), ('fontWeight', 100, 900),
+                      ('fillOpacity', 0, 1)):
+        v = _clamp(d.get(k), lo, hi)
+        if v is not None:
+            out[k] = v
+    for k in ('upColor', 'dnColor', 'fillColor'):
+        c = d.get(k)
+        if isinstance(c, str) and _COLOR.match(c):
+            out[k] = c.lower()
+    if d.get('lineStyle') in _LINE_STYLES:
+        out['lineStyle'] = d['lineStyle']
+    for k in ('extendLeft', 'extendRight', 'showPriceLabel', 'background'):
+        if isinstance(d.get(k), bool):
+            out[k] = d[k]
+    vis = _vis(d.get('visibility'))
+    if vis:
+        out['visibility'] = vis
+
+
+def _fib(f):
+    """ЧИСТА: налаштування Фібоначчі (рівні, кольори, підписи, видимість)."""
+    if not isinstance(f, dict):
+        return None
+    out = {}
+    for k in ('extendLeft', 'extendRight', 'reverse', 'log', 'background', 'showLevels', 'showPrices'):
+        if isinstance(f.get(k), bool):
+            out[k] = f[k]
+    if f.get('labels') in ('left', 'center', 'right'):
+        out['labels'] = f['labels']
+    for k, lo, hi in (('fontSize', 8, 24), ('lineWidth', 1, 4), ('transparency', 0, 100)):
+        v = _clamp(f.get(k), lo, hi)
+        if v is not None:
+            out[k] = v
+    tl = f.get('trendline')
+    if isinstance(tl, dict):
+        t = {}
+        if isinstance(tl.get('visible'), bool):
+            t['visible'] = tl['visible']
+        if isinstance(tl.get('color'), str) and _COLOR.match(tl['color']):
+            t['color'] = tl['color'].lower()
+        w = _clamp(tl.get('width'), 1, 4)
+        if w is not None:
+            t['width'] = w
+        if tl.get('style') in _LINE_STYLES:
+            t['style'] = tl['style']
+        out['trendline'] = t
+    lv = []
+    for l in (f.get('levels') if isinstance(f.get('levels'), list) else [])[:MAX_FIB_LEVELS]:
+        if not isinstance(l, dict):
+            continue
+        val = _clamp(l.get('value'), -100, 100)
+        if val is None:
+            continue
+        x = {'value': val, 'visible': l.get('visible') is not False}
+        if isinstance(l.get('color'), str) and _COLOR.match(l['color']):
+            x['color'] = l['color'].lower()
+        lv.append(x)
+    if lv:
+        out['levels'] = lv
+    vis = _vis(f.get('visibility'))
+    if vis:
+        out['visibility'] = vis
+    return out or None
+
+
 def norm_item(d, symbol):
     """ЧИСТА: один обʼєкт з браузера → безпечний запис або None."""
     if not isinstance(d, dict) or d.get('type') not in TYPES:
@@ -90,7 +176,12 @@ def norm_item(d, symbol):
         if not t:
             return None
         out['text'] = t
-    if d['type'] == 'pencil':
+    _style(d, out)
+    if d['type'] == 'fib':
+        fb = _fib(d.get('fib'))
+        if fb:
+            out['fib'] = fb
+    if d['type'] in POINT_TYPES:
         pts = _points(d.get('points'))
         if len(pts) < 2:
             return None

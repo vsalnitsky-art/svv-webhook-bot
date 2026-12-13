@@ -6059,6 +6059,14 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 </tbody>
             </table></div>
             
+            <!-- 🧭 13.12: банери на момент відкриття угоди → статистика -->
+            <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="tm-acc-t" onclick="togglePanel('bnst')" title="Стан кожного банера в момент ВІДКРИТТЯ угоди і результат цих угод: при якому банері / групі банерів угоди найуспішніші. Знімок робиться на КОЖНОМУ відкритті (real і paper, будь-яке джерело). Клік — згорнути / розгорнути."><span class="tm-acc-car" id="bnst-caret">▼</span>🧭 Банери на відкритті угод</span>
+                <select id="bnst-book" onchange="bnstLoad(true)" style="font-size:0.7rem;padding:1px 4px"><option value="all">усі угоди</option><option value="real">🏦 реальні</option><option value="paper">🧪 paper</option></select>
+                <select id="bnst-days" onchange="bnstLoad(true)" style="font-size:0.7rem;padding:1px 4px"><option value="0">увесь час</option><option value="1">1 доба</option><option value="7">7 діб</option><option value="30">30 діб</option></select>
+                <a href="#" onclick="window.open('/api/tm/banner-export?fmt=csv&book='+document.getElementById('bnst-book').value+'&days='+document.getElementById('bnst-days').value);return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
+                <span id="bnst-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
+            <div id="bnst-body"><div id="bnst-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
+
             <!-- Recent Closed -->
             <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px"><span class="tm-acc-t" onclick="togglePanel('tmclosed')" title="Клік — згорнути / розгорнути таблицю (стан памʼятається)"><span class="tm-acc-car" id="tmclosed-caret">▼</span>📜 Recent Closed Trades</span>
                 <span id="tm-closed-src" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span>
@@ -7932,6 +7940,8 @@ function vanomExport(kind) {
 // ⬇ ВИВАНТАЖЕННЯ ДАНИХ (09.12) — ЄДИНИЙ перелік усіх експортів бота.
 // p: які параметри діють ('days' — період, 'book' — книга угод).
 const _EXPORTS = [
+ {g: '💼 Угоди', t: '🧭 Банери на відкритті угод', p: ['days', 'book'], f: {csv: b => '/api/tm/banner-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/banner-export?days=' + b.days + '&book=' + b.book},
+  d: 'Рядок на кожну закриту угоду: результат (рух %, $) і стан КОЖНОГО банера в момент відкриття (LONG / SHORT / рівновага / вимкнено) + чи був він за угодою. Щоб знайти банер або групу банерів, за яких угоди найуспішніші. Дані — з угод, відкритих після 13.12.'},
  {g: '💼 Угоди', t: '📚 Архів закритих угод', p: ['book'], f: {json: b => '/api/trade-archive/export?limit=100000' + (b.book === 'all' ? '' : '&is_paper=' + (b.book === 'paper'))},
   d: 'Кожна закрита угода (real і paper) з постійної таблиці БД: вхід/вихід, PnL, причина закриття, джерело сигналу, знімок показників на вході. Для бектесту і підрахунку результатів за весь час.'},
  {g: '💼 Угоди', t: '🔬 Дослідження угод', p: ['days', 'book'], f: {csv: b => '/api/tm/research-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/research-export?days=' + b.days + '&book=' + b.book},
@@ -7975,6 +7985,70 @@ function expRender() {
     }).join('');
 }
 try { if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', expRender); } catch (e) {}
+
+/* 🧭 13.12: статистика «банери на відкритті угоди». */
+let _bnstAt = 0;
+const _bnstEsc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function _bnstCell(g) {
+    if (!g || !g.n) return '<td style="color:#4b5563;text-align:right">—</td>';
+    const col = g.avg > 0 ? '#4ade80' : (g.avg < 0 ? '#f87171' : '#9ca3af');
+    const dim = g.ok ? '' : 'opacity:0.55;';
+    return `<td style="text-align:right;font-family:monospace;white-space:nowrap;${dim}" title="угод ${g.n} · у плюсі ${g.win} · сума руху ${g.sum}%${g.usd != null ? ' · $' + g.usd : ''}${g.ok ? '' : ' · замало угод для висновку'}">`
+         + `<b style="color:${col}">${g.avg > 0 ? '+' : ''}${g.avg.toFixed(2)}%</b> <span style="color:#9ca3af">${g.win_pct}%</span> <span style="color:#6b7280">·${g.n}</span></td>`;
+}
+function bnstRender(st) {
+    const el = document.getElementById('bnst-content'); if (!el) return;
+    const sum = document.getElementById('bnst-sum');
+    if (!st || !st.n) {
+        if (sum) sum.textContent = '';
+        el.innerHTML = '<div style="padding:6px 2px">Угод зі знімком банерів ще немає' + (st && st.total_closed ? ` (закритих за період ${st.total_closed}, але відкриті ДО 13.12 — знімка банерів у них немає)` : '') + '. Знімок робиться на кожному новому відкритті — статистика зʼявиться після перших закритих угод.</div>';
+        return;
+    }
+    const A = st.all || {};
+    if (sum) sum.textContent = `угод зі знімком ${st.n} з ${st.total_closed} · загалом ${A.avg > 0 ? '+' : ''}${(A.avg || 0).toFixed(2)}% · у плюсі ${A.win_pct}% · висновок — від ${st.min_n} угод`;
+    const N = st.names || {}, ord = st.order || [];
+    let h = '<div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><thead><tr><th>Банер на вході</th><th style="text-align:right">✅ за угодою</th><th style="text-align:right">⛔ проти</th><th style="text-align:right">⚖ рівновага</th><th style="text-align:right">🔌 вимкнено / —</th><th style="text-align:right" title="Сер. рух «за» мінус сер. рух «проти»: наскільки банер розрізняє добрі й погані входи (від 5 угод у кожній групі)">Перевага</th></tr></thead><tbody>';
+    const rows = ord.map(k => ({k, p: (st.per || {})[k] || {groups: {}}})).filter(x => Object.keys(x.p.groups).length);
+    rows.sort((a, b) => (b.p.edge ?? -1e9) - (a.p.edge ?? -1e9));
+    for (const x of rows) {
+        const g = x.p.groups, off = g.off || g.unknown ? {n: (g.off?.n || 0) + (g.unknown?.n || 0), win: (g.off?.win || 0) + (g.unknown?.win || 0), sum: +((g.off?.sum || 0) + (g.unknown?.sum || 0)).toFixed(3)} : null;
+        if (off) { off.avg = off.sum / off.n; off.win_pct = Math.round(1000 * off.win / off.n) / 10; off.ok = off.n >= st.min_n; }
+        const e = x.p.edge;
+        h += `<tr><td style="white-space:nowrap">${_bnstEsc(N[x.k] || x.k)}</td>${_bnstCell(g.with)}${_bnstCell(g.against)}${_bnstCell(g.flat)}${_bnstCell(off)}`
+           + `<td style="text-align:right;font-family:monospace">${e == null ? '<span style="color:#4b5563">—</span>' : `<b style="color:${e > 0 ? '#4ade80' : '#f87171'}">${e > 0 ? '+' : ''}${e.toFixed(2)} п.п.</b>`}</td></tr>`;
+    }
+    h += '</tbody></table></div>';
+    const AG = {all_with: '✅ усі банери з напрямком — за', most_with: '🟢 більшість за', mixed: '⚖ порівну', most_against: '🟠 більшість проти', all_against: '⛔ усі проти', none: '— жоден банер без напрямку'};
+    const ag = st.agree || {};
+    h += '<div style="margin:8px 0 4px;color:#cbd5e1">Скільки банерів було за угодою:</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><tbody>';
+    for (const k of Object.keys(AG)) if (ag[k]) h += `<tr><td>${AG[k]}</td>${_bnstCell(ag[k])}</tr>`;
+    h += '</tbody></table></div>';
+    const lst = (arr, title) => {
+        if (!arr || !arr.length) return `<div style="margin:8px 0 2px;color:#cbd5e1">${title}</div><div style="color:#6b7280">Поки замало угод (потрібно ≥ ${st.min_n} в групі).</div>`;
+        let o = `<div style="margin:8px 0 2px;color:#cbd5e1">${title}</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><thead><tr><th>Група банерів (усі за угодою)</th><th style="text-align:right">сер. рух · у плюсі · угод</th></tr></thead><tbody>`;
+        for (const g of arr) o += `<tr><td>${_bnstEsc(g.name)}</td>${_bnstCell(g)}</tr>`;
+        return o + '</tbody></table></div>';
+    };
+    h += lst(st.best, '🏆 Найкращі групи банерів:') + lst((st.worst || []).filter(g => g.avg < 0), '⚠ Найгірші групи (уникати):');
+    h += '<div style="margin-top:6px;color:#6b7280">Рух % — результат угоди (як у таблиці закритих), «у плюсі» — частка прибуткових за $ (якщо є), інакше за %. Приглушені числа — замало угод для висновку.</div>';
+    el.innerHTML = h;
+}
+async function bnstLoad(force) {
+    const body = document.getElementById('bnst-body');
+    if (!body || body.style.display === 'none' || document.hidden) return;
+    if (!force && Date.now() - _bnstAt < 60000) return;
+    _bnstAt = Date.now();
+    const b = document.getElementById('bnst-book')?.value || 'all', d = document.getElementById('bnst-days')?.value || '0';
+    try {
+        const r = await fetch(`/api/tm/banner-stats?book=${b}&days=${d}`);
+        const j = await r.json();
+        if (!j.ok) { document.getElementById('bnst-content').textContent = '⚠ ' + (j.reason || 'немає даних'); return; }
+        bnstRender(j.stats);
+    } catch (e) { const el = document.getElementById('bnst-content'); if (el) el.textContent = '⚠ немає звʼязку з сервером'; }
+}
+setInterval(() => bnstLoad(false), 20000);
+setTimeout(() => bnstLoad(true), 1500);
+
 function togglePanel(pid) {
     const body = document.getElementById(pid + '-body');
     const car = document.getElementById(pid + '-caret');
@@ -7992,6 +8066,7 @@ function togglePanel(pid) {
     if (open && pid === 'vanom') { try { vanomLoad(); } catch (e) {} }
     if (open && pid === 'qm') { try { qmLoad(); } catch (e) {} }
     if (open && pid === 'aip') { try { aiLoad(); } catch (e) {} }
+    if (open && pid === 'bnst') { try { bnstLoad(true); } catch (e) {} }
     if (open && (pid === 'q4' || pid === 'mm' || pid === 'mmn' || pid === 'mmc' || pid === 'mmf' || pid === 'mmp' || pid === 'mmd' || pid === 'mmr' || pid === 'mms')) {
         try { loadFuelFilterStatus(); } catch (e) {}
     }
@@ -8017,7 +8092,7 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'fund', 'tm', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'fund', 'tm', 'bnst', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.

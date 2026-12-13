@@ -4577,6 +4577,59 @@ class TradeManager:
         if isinstance(v, dict):
             pos['rdy_open'] = {'on': bool(v.get('on')), 'dir': v.get('dir'), 'coin': v.get('coin')}
 
+    def _banners_open_mark(self, symbol: str, pos: Dict) -> None:
+        """🧭 13.12: стан УСІХ банерів на відкритті угоди (`banners_open`) —
+        для статистики «за якого банера / групи банерів угоди найуспішніші».
+        Лише читання готових знімків (FF + VSV Forecast), без мережі; збій
+        будь-якого джерела — його ключ просто None."""
+        if isinstance(pos.get('banners_open'), dict):
+            return
+        snap: Dict = {}
+        try:
+            from detection.fuel_filter import get_fuel_filter
+            ff = get_fuel_filter()
+            if ff is not None and hasattr(ff, 'banners_now'):
+                snap.update(ff.banners_now() or {})
+        except Exception:
+            pass
+        try:
+            import sys as _sys
+            sb = _sys.modules.get('detection.spring_banner')
+            if sb is None:
+                from detection import spring_banner as sb
+            for key, k in (('smc', 'all'), ('smc_scan', 'scan'), ('smc_wl', 'wl')):
+                try:
+                    snap[key] = sb.lean_for(k)
+                except Exception:
+                    snap[key] = None
+        except Exception:
+            pass
+        snap['t'] = time.time()
+        pos['banners_open'] = snap
+
+    def banner_trades(self, book: str = 'all', days: float = 0) -> List[Dict]:
+        """Закриті угоди (real / paper / усі) зі знімком банерів, за N діб."""
+        with self._lock:
+            rows = []
+            if book in ('all', 'real'):
+                rows += [dict(c, book='real') for c in self._closed_trades]
+            if book in ('all', 'paper'):
+                rows += [dict(c, book='paper') for c in self._shadow_closed]
+        if days and days > 0:
+            lo = time.time() - float(days) * 86400
+            rows = [c for c in rows if float(c.get('closed_at') or 0) >= lo]
+        return rows
+
+    def banner_stats(self, book: str = 'all', days: float = 0) -> Dict:
+        """📊 Статистика закритих угод за банерами на вході (`banner_stats.stats`)."""
+        from detection import banner_stats as bs
+        rows = self.banner_trades(book, days)
+        out = bs.stats(rows)
+        out['total_closed'] = len(rows)
+        out['book'] = book
+        out['days'] = days
+        return out
+
     def rdy_stats(self) -> Dict:
         """📊 Закриті угоди (real + paper) за банером «VSV-Готовність» на вході."""
         from detection import ai_signals
@@ -7593,7 +7646,7 @@ class TradeManager:
             'decision': {k: es.get(k) for k in ('verdict', 'recommended', 'prob_long',
                                                  'prob_short', 'headline')} if es else None,
             'ctr_open': pos.get('ctr_open'), 'ff_kind': pos.get('ff_kind'),
-            'rdy_open': pos.get('rdy_open'),
+            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'),
             'ob4h_open': pos.get('ob4h_open'), 'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'), 'manual_tp1': pos.get('manual_tp1'),
             'manual_sl_hist': pos.get('manual_sl_hist'), 'leverage': pos.get('leverage'),
@@ -7856,6 +7909,7 @@ class TradeManager:
         position['ctr_open'] = self._ctr_snapshot(symbol)
         self._spring_open_mark(symbol, position)
         self._rdy_open_mark(symbol, position)
+        self._banners_open_mark(symbol, position)
         # ⚪ POC (Volume Profile) знімок на вході — фіксуємо як на панелі.
         position['entry_poc'] = self._poc_snapshot(symbol, side, entry_price)
 
@@ -7929,6 +7983,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
+            'banners_open': pos.get('banners_open'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -8833,6 +8888,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
+            'banners_open': pos.get('banners_open'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -9199,6 +9255,7 @@ class TradeManager:
         pos['ctr_open'] = self._ctr_snapshot(symbol)
         self._spring_open_mark(symbol, pos)
         self._rdy_open_mark(symbol, pos)
+        self._banners_open_mark(symbol, pos)
         # ⚪ POC (Volume Profile) знімок на вході (paper) — як на панелі.
         pos['entry_poc'] = self._poc_snapshot(symbol, side, entry_price)
         pos['origin_trace'] = self._take_origin_trace(symbol)
@@ -9503,6 +9560,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=True),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
+            'banners_open': pos.get('banners_open'),
             'ctr_close': self._ctr_snapshot(symbol),
             # 🧪 Risk-sizing snapshot (at open) + net $ result (with commissions).
             'paper_sizing': _psz,

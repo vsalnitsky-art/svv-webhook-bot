@@ -151,7 +151,7 @@ def test_labels_mirrors():
     sl = open(os.path.join(_HERE, 'detection', 'signal_labels.py'), encoding='utf-8').read()
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     _check("'MMF':              '🔮 VSV-Local'" in sl and sl.count("'MMF': '🔮'") == 2, 'labels')
-    _check('"MMF": "🔮 VSV-Local"' in js and js.count('"MMF": "🔮"') == 2, 'infosite')
+    _check('"MMF": "VSV-Local"' in js and js.count('"MMF": "MMF"') == 2, 'infosite')
     _check("'MMF': '🔮 VSV-Local'" in _HTML and _HTML.count("'MMF': '🔮'") == 2, 'page')
     print('✓ мітка MMF = 🔮 VSV-Local у Python і обох JS-дзеркалах')
 

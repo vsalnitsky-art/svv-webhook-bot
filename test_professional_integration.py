@@ -205,7 +205,7 @@ def test_reason_labels_and_light_payload():
     html = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
     site = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     _check(tm_src.count("'ai_pro_exit':") >= 2, 'TM close detail + badge')
-    _check("'ai_pro_exit': '🧠 Проф. вихід ШІ'" in html and 'ai_pro_exit: "🧠 Проф. вихід ШІ"' in site,
+    _check("'ai_pro_exit': '🧠 Проф. вихід ШІ'" in html and 'ai_pro_exit: "Проф. вихід ШІ"' in site,
            'Page and infosite labels')
     TM = L._tm_class()
     lite = sys.modules[TM.__module__]._lite_trade({'professional_entry': {'x': 1}, 'side': 'LONG'})

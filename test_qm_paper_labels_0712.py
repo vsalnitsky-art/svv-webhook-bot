@@ -79,9 +79,9 @@ def test_label_everywhere():
     sl = importlib.util.module_from_spec(sp); sp.loader.exec_module(sl)
     assert sl.pretty_opened_by('qm → QMT') == '🔱 Quasimodo → 🧪 QM'
     assert sl.signal_code_of('qm → QMT') == 'qm'
-    for f in ('templates/smart_money.html', 'infosite/js/app.js'):
+    for f, lab in (('templates/smart_money.html', '🧪 QM'), ('infosite/js/app.js', 'QM')):   # 13.12: інфосайт без емодзі
         t = open(os.path.join(ROOT, f), encoding='utf-8').read().replace('"', "'")
-        assert "'QMT': '🧪 QM'" in t and 'QM-тест' not in t, f
+        assert "'QMT': '%s'" % lab in t and 'QM-тест' not in t, f
     html = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
     assert 'id="qm-paper"' in html and 'id="qm-paper-min"' in html and 'paper_min_score' in html
 

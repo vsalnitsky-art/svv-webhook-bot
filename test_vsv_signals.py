@@ -178,7 +178,7 @@ def test_menu_cabinet_and_anom_telegram_label():
     assert 'id="nav-cabinet"' in IDX and 'Мій кабінет' in IDX
     assert 'nc.href = botUrl("/cabinet?from=info")' in APP
     assert '.main-nav a[hidden]{display:none}' in CSS
-    assert '⚠ Аномалії обсягу у Telegram' in APP
+    assert 'Аномалії обсягу у Telegram' in APP
 
 
 VD = IP._vd()

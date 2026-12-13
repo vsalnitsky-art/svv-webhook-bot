@@ -6174,6 +6174,33 @@ class FuelFilterDaemon:
         with self._lock:
             return dict(getattr(self, '_mm_bias_new', {}) or {})
 
+    # 🧭 13.12: банери VSV для статистики «банери на відкритті угоди».
+    BANNER_BOOKS = (('old', '_mm_bias', '_mm_mon_on'), ('new', '_mm_bias_new', '_mmn_on'),
+                    ('ctr', '_mm_bias_ctr', '_mmc_on'), ('fc', '_mm_bias_fc', '_mmf_on'),
+                    ('pull', '_mm_bias_pull', '_mmp_on'), ('dec', '_mm_bias_dec', '_mmd_on'),
+                    ('rdy', '_mm_bias_rdy', '_mmr_on'), ('sbr', '_mm_bias_sbr', '_mms_on'))
+
+    def banners_now(self) -> Dict:
+        """🧭 Поточний ПІДТВЕРДЖЕНИЙ статус кожного банера VSV (лише читання
+        знімків, без мережі): LONG / SHORT / FLAT (рівновага) / OFF (блок
+        вимкнено) / None (даних ще немає)."""
+        out = {}
+        with self._lock:
+            for key, battr, fattr in self.BANNER_BOOKS:
+                b = getattr(self, battr, None) or {}
+                on = getattr(self, fattr, None)
+                if on is False:
+                    out[key] = 'OFF'
+                    continue
+                d = b.get('dir') if isinstance(b, dict) else None
+                if d in ('LONG', 'SHORT'):
+                    out[key] = d
+                elif isinstance(b, dict) and (b.get('coins') or 0) > 0:
+                    out[key] = 'FLAT'
+                else:
+                    out[key] = None
+        return out
+
     def mm4_view(self) -> Dict:
         """🧭 Чотири банери (VSV-Trend · Local · Decision · Готовність) для
         інфосайту — ЛИШЕ читання готових знімків (ті самі `_mm_bias_*`, що
