@@ -16,13 +16,13 @@
     </linearGradient>
     <filter id="forge-shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="2.5" flood-color="#000" flood-opacity=".35"/></filter>
     <style>
-      .forge-rotor{animation:forge-turn 4.4s cubic-bezier(.45,0,.55,1) infinite;transform-origin:0 0}
+      .forge-rotor{animation:forge-turn 4.4s linear infinite;transform-origin:0 0}
       .forge-front{animation:forge-front 4.4s linear infinite}
       .forge-back{opacity:0;animation:forge-back 4.4s linear infinite}
       .forge-visor{animation:forge-pulse 4.4s ease-in-out infinite}
-      @keyframes forge-turn{0%,12%{transform:scaleX(1)}42%{transform:scaleX(.06)}62%{transform:scaleX(-1)}92%,100%{transform:scaleX(1)}}
-      @keyframes forge-front{0%,41%{opacity:1}42%,71%{opacity:0}72%,100%{opacity:1}}
-      @keyframes forge-back{0%,41%{opacity:0}42%,71%{opacity:1}72%,100%{opacity:0}}
+      @keyframes forge-turn{0%{transform:scaleX(1)}6.25%{transform:scaleX(.9239)}12.5%{transform:scaleX(.7071)}18.75%{transform:scaleX(.3827)}25%{transform:scaleX(0)}31.25%{transform:scaleX(-.3827)}37.5%{transform:scaleX(-.7071)}43.75%{transform:scaleX(-.9239)}50%{transform:scaleX(-1)}56.25%{transform:scaleX(-.9239)}62.5%{transform:scaleX(-.7071)}68.75%{transform:scaleX(-.3827)}75%{transform:scaleX(0)}81.25%{transform:scaleX(.3827)}87.5%{transform:scaleX(.7071)}93.75%{transform:scaleX(.9239)}100%{transform:scaleX(1)}}
+      @keyframes forge-front{0%,24.99%{opacity:1}25%,74.99%{opacity:0}75%,100%{opacity:1}}
+      @keyframes forge-back{0%,24.99%{opacity:0}25%,74.99%{opacity:1}75%,100%{opacity:0}}
       @keyframes forge-pulse{0%,100%{opacity:.5}50%{opacity:1}}
       @media(prefers-reduced-motion:reduce){.forge-rotor,.forge-front,.forge-back,.forge-visor{animation:none}.forge-back{opacity:0}}
     </style>

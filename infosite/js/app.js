@@ -141,6 +141,60 @@
     });
   }
 
+  /* Єдине оформлення валюти лише у видимому тексті таблиць. Значення й атрибути
+     не змінюються; спостерігач охоплює також рядки, створені після оновлення. */
+  function vsvTableDollars(table) {
+    if (!table || !table.isConnected) return;
+    var walker = document.createTreeWalker(table, 4, null), text, nodes = [];
+    while ((text = walker.nextNode())) {
+      if (!text.nodeValue || text.nodeValue.indexOf("$") < 0) continue;
+      var parent = text.parentElement;
+      if (!parent || parent.closest(".table-usd,script,style")) continue;
+      nodes.push(text);
+    }
+    nodes.forEach(function (node) {
+      var parts = node.nodeValue.split("$"), frag = document.createDocumentFragment();
+      parts.forEach(function (part, i) {
+        if (part) frag.appendChild(document.createTextNode(part));
+        if (i < parts.length - 1) {
+          var usd = document.createElement("span");
+          usd.className = "table-usd";
+          usd.textContent = "$";
+          frag.appendChild(usd);
+        }
+      });
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  }
+  (function initTableDollars() {
+    document.querySelectorAll("table").forEach(vsvTableDollars);
+    if (!window.MutationObserver || !document.body) return;
+    var pending = [], scheduled = false;
+    function flush() {
+      scheduled = false;
+      var tables = pending.slice(); pending.length = 0;
+      tables.forEach(vsvTableDollars);
+    }
+    function queue(table) {
+      if (!table) return;
+      if (pending.indexOf(table) < 0) pending.push(table);
+      if (!scheduled) { scheduled = true; requestAnimationFrame(flush); }
+    }
+    new MutationObserver(function (records) {
+      records.forEach(function (rec) {
+        if (rec.type === "characterData") {
+          queue(rec.target.parentElement && rec.target.parentElement.closest("table"));
+          return;
+        }
+        Array.prototype.forEach.call(rec.addedNodes, function (node) {
+          if (node.nodeType !== 1) return;
+          queue(node.tagName === "TABLE" ? node : node.closest("table"));
+          if (node.querySelectorAll) node.querySelectorAll("table").forEach(queue);
+        });
+      });
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+  })();
+
   /* SpotHQ Cryptocurrency Icons: SVG за тикером; невідомі / нові монети
      автоматично отримують локальний generic без битих зображень. */
   function coinIcon(sym, extra) {
@@ -216,7 +270,7 @@
     return out.join(" → ") + tail;
   }
   // Фірмова іконка ШІ та єдине джерело активного варіанта логотипа.
-  function vsvLogoSrc() { return window.VSV_LOGO_SRC || "img/logo-vector.svg?v=322"; }
+  function vsvLogoSrc() { return window.VSV_LOGO_SRC || "img/logo-vector.svg?v=325"; }
   function vsvBrandImg(cls) { return '<img class="' + (cls || "ai-brand") + '" src="' + vsvLogoSrc() + '" alt="VSV AI">'; }
   function uiIcon(id, cls) { return '<svg class="' + (cls || "inline-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
   var AI_BRAND = vsvBrandImg("ai-brand");
@@ -225,6 +279,7 @@
     if (!raw) return "";
     if (signalCodeOf(raw) === "ai") return aiBrand(prettyOpenedBy(raw));
     var code = signalCodeOf(raw), engine = engineCodeOf(raw);
+    if (code === "qm") return '<span class="signal-ic signal-ic-qm" title="' + esc(prettyOpenedBy(raw)) + '">' + uiIcon("i-qm", "signal-ic-qm-svg") + "</span>";
     var icon = ENGINE_ICON_OVERRIDE_JS[engine] || SIGNAL_ICON_JS[code] || "SIG";
     return '<span class="signal-ic" title="' + prettyOpenedBy(raw).replace(/"/g, "&quot;") + '">' + icon + "</span>";
   }
@@ -458,7 +513,7 @@
     var ST = { opened: "✅ відкрито", reversed: "🔄 реверс", hold: "⏸ уже в угоді", rejected: "⛔ не відкрито" };
     return '<table class="pp-tbl tr-log"><thead><tr><th>Час</th><th>Монета</th><th>Сигнал</th><th>Книга</th><th>Дія</th><th>Деталі</th></tr></thead><tbody>' +
       TR.log.map(function (r) {
-        return "<tr><td>" + esc(new Date((r.ts || 0) * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })) +
+        return '<tr data-chart-symbol="' + esc(r.symbol || "") + '"><td>' + esc(new Date((r.ts || 0) * 1000).toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit" })) +
           '</td><td class="sym">' + esc(String(r.symbol || "").replace(/USDT$/, "")) +
           '</td><td class="' + (r.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(r.side || "") +
           "</td><td>" + esc(TR_BOOK[r.book] || r.book || "") + "</td><td>" + esc(ST[r.status] || r.status || "") +
@@ -472,7 +527,7 @@
   function utPosRows(rows, book) {
     return (rows || []).map(function (p) {
       var sym = String(p.symbol || ""), pnl = +p.pnl_pct || 0;
-      return '<tr><td class="sym">' + esc(sym.replace(/USDT$/, "")) + (p.mirror_bot ? ' <span title="🪞 повтор угоди бота">🪞</span>' : "") +
+      return '<tr data-chart-symbol="' + esc(sym) + '" data-trade-side="' + esc(p.side || "") + '"><td class="sym">' + esc(sym.replace(/USDT$/, "")) + (p.mirror_bot ? ' <span title="🪞 повтор угоди бота">🪞</span>' : "") +
         (p.cab_avg_n ? ' <span class="pp-avg" title="додавань">➕' + (+p.cab_avg_n) + "</span>" : "") +
         "</td><td>" + esc(TR_BOOK[book]) + '</td><td class="' + (p.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(p.side || "") +
         '</td><td class="r">' + utPx(p.entry_price) + '</td><td class="r">' + utPx(p.current_price) +
@@ -523,13 +578,13 @@
       '<h3 class="pp-h">Закриті угоди</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><thead><tr><th>Закрито</th><th>Монета</th><th>Книга</th><th>Бік</th><th class="r">PnL</th><th>Причина</th></tr></thead><tbody>' +
         (cl.map(function (c) {
           var v = +c.pnl_pct || 0;
-          return "<tr><td>" + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
+          return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td>' + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
             "</td><td>" + esc(TR_BOOK[c._b]) + '</td><td class="' + (c.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(c.side || "") +
             '</td><td class="r ' + (v >= 0 ? "pp-long" : "pp-short") + '">' + (v >= 0 ? "+" : "") + v.toFixed(2) + "%</td><td>" + esc((typeof PP_REASON !== "undefined" && PP_REASON[c.reason]) || c.reason || "") + "</td></tr>";
         }).join("") || '<tr><td colspan="6" class="muted">Ще немає</td></tr>') + "</tbody></table></div>" +
       '<h3 class="pp-h">Лог мого Trade Manager</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><tbody>' +
         (lg.map(function (e) {
-          return "<tr><td>" + esc(locDM(e.t || 0)) + '</td><td class="sym">' + esc(String(e.symbol || "").replace(/USDT$/, "")) + '</td><td class="muted">' + esc(e.detail || e.event || "") + "</td></tr>";
+          return '<tr data-chart-symbol="' + esc(e.symbol || "") + '"><td>' + esc(locDM(e.t || 0)) + '</td><td class="sym">' + esc(String(e.symbol || "").replace(/USDT$/, "")) + '</td><td class="muted">' + esc(e.detail || e.event || "") + "</td></tr>";
         }).join("") || '<tr><td class="muted">Подій ще немає</td></tr>') + "</tbody></table></div></div>";
   }
   function utMsg(t, bad) {
@@ -632,7 +687,7 @@
     if (TR.books.indexOf("paper") >= 0 && TR.enabled && n - nReal && !tm.test_mode) warn.push("Test Mode вимкнено — 🧪 paper-угоди не відкриються");
     var rows = (IW.wl || []).map(function (sym) {
       var on = !!TR.coins[sym];
-      return "<tr><td class=\"sym\">" + esc(sym.replace(/USDT$/, "")) + '</td><td><label class="tr-chk"><input type="checkbox" data-trcoin="' + esc(sym) + '"' + (on ? " checked" : "") + "> торгувати</label></td><td>" +
+      return '<tr data-chart-symbol="' + esc(sym) + '"><td class="sym">' + esc(sym.replace(/USDT$/, "")) + '</td><td><label class="tr-chk"><input type="checkbox" data-trcoin="' + esc(sym) + '"' + (on ? " checked" : "") + "> торгувати</label></td><td>" +
         (on ? trBookSel(sym, "data-trbook") : '<span class="muted">—</span>') + "</td></tr>";
     }).join("");
     body.innerHTML =
@@ -1891,11 +1946,23 @@
      графік розгорнутий (вихід із повного екрана повертає вашу монету). */
   function recOpenOnChart(sym) {
     sym = String(sym || "").toUpperCase(); if (!sym || !pOk("sec_terminal")) return;
+    if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
     if ((IW.wl || []).indexOf(sym) >= 0) {
       if (sym !== IW.sel || IW.view) { IW.sel = sym; IW.view = ""; IW.sig = ""; IW.coin = null; renderList(); loadCoin(true); saveMine({ sel: sym }); }
     } else if (sym !== curSym()) { IW.view = sym; IW.sig = ""; IW.coin = null; renderList(); loadCoin(true); }
     setFull(true);
   }
+  /* Подвійний клік по будь-якому рядку таблиці з монетою відкриває її графік.
+     VSV SIGNALS і QUASIMODO мають власні обробники нижче (QM додає дорожню карту). */
+  document.addEventListener("dblclick", function (e) {
+    var tr = e.target && e.target.closest ? e.target.closest('tr[data-chart-symbol]') : null;
+    if (!tr || e.target.closest("button,input,select,textarea,label,[contenteditable='true']")) return;
+    var sym = tr.getAttribute("data-chart-symbol"); if (!sym) return;
+    e.preventDefault();
+    try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
+    recOpenOnChart(sym);
+    if (tr.hasAttribute("data-trade-side")) qmOpenCached(sym, tr.getAttribute("data-trade-side"));
+  });
   /* ⭐ 01.12: клік по іконці монети в VSV SIGNALS → монета у ваш WATCHLIST
      (той самий /api/me/watchlist {add}, що й пошук; ліміт перевіряє сервер). */
   function recToast(t, err) {
@@ -3305,7 +3372,7 @@
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; return; }
     tb.innerHTML = rows.map(function (p) {
-      return "<tr><td class=\"sym\">" + (p.manual_mode ? PP_PIN : "") + signalIconHtml(p.opened_by) + tvSym(p.symbol) + ppAvgMark(p) + '</td><td class="nw ' + (p.side === "LONG" ? "pp-long" : "pp-short") + '">' + ppObMark(p, "4h") + ppObMark(p, "1h") + esc(p.side) + "</td>" +
+      return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '"><td class="sym">' + (p.manual_mode ? PP_PIN : "") + signalIconHtml(p.opened_by) + tvSym(p.symbol) + ppAvgMark(p) + '</td><td class="nw ' + (p.side === "LONG" ? "pp-long" : "pp-short") + '">' + ppObMark(p, "4h") + ppObMark(p, "1h") + esc(p.side) + "</td>" +
         '<td class="r">' + fmtPrice(p.entry_price) + '</td><td class="r">' + fmtPrice(p.current_price) + "</td>" +
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
         ppSlCell(p) + '<td class="r">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r">' + ppLvl(p.manual_tp) + "</td>" +
@@ -3334,7 +3401,7 @@
     if (!rows.length) { tb.innerHTML = '<tr><td colspan="8" class="muted">Закритих угод немає</td></tr>'; return; }
     tb.innerHTML = rows.map(function (c) {
       var pc = Number(c.pnl_pct || 0), t = new Date((c.closed_at || 0) * 1000), p2 = function (n) { return String(n).padStart(2, "0"); };
-      return "<tr><td><span class=\"dt-d\">" + p2(t.getDate()) + "." + p2(t.getMonth() + 1) + "</span> <span class=\"dt-t\">" + p2(t.getHours()) + ":" + p2(t.getMinutes()) + "</span></td>" +
+      return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td><span class="dt-d">' + p2(t.getDate()) + "." + p2(t.getMonth() + 1) + "</span> <span class=\"dt-t\">" + p2(t.getHours()) + ":" + p2(t.getMinutes()) + "</span></td>" +
         '<td class="sym">' + (c.was_manual ? PP_PIN : "") + signalIconHtml(c.opened_by) + tvSym(c.symbol) + ppAvgMark(c) + '</td><td class="' + (c.side === "LONG" ? "pp-long" : "pp-short") + '">' + esc(c.side) + "</td>" +
         '<td class="r">' + fmtPrice(c.entry_price) + '</td><td class="r">' + fmtPrice(c.exit_price) + "</td>" +
         '<td class="r ' + ppCls(c.net_usd != null ? c.net_usd : pc) + '">' + ppPnlCols(pc, c.net_usd) + "</td>" +
@@ -3820,6 +3887,36 @@
   /* ── 🔱 QUASIMODO (07.12): лише монети біля входу + дорожня карта на графіку ── */
   var QM = { rows: [], f: "all", meta: null, busy: false, map: "" };
   try { QM.f = localStorage.getItem("vsv_qm_f") || "all"; } catch (e) {}
+  var QM_CACHE_KEY = "vsv_qm_roadmaps_v1", QM_CACHE_LIMIT = 40, QM_CACHE_MEM = {};
+  function qmCacheRead() {
+    var out = Object.assign({}, QM_CACHE_MEM);
+    try {
+      var saved = JSON.parse(localStorage.getItem(QM_CACHE_KEY) || "{}");
+      if (saved && typeof saved === "object" && !Array.isArray(saved)) Object.assign(out, saved);
+    } catch (e) {}
+    return out;
+  }
+  function qmCachePut(rows, meta) {
+    var cache = qmCacheRead(), now = Date.now(), changed = false;
+    (rows || []).forEach(function (r) {
+      if (!r || !r.symbol || !r.side || (!r.plan && !r.h1)) return;
+      cache[String(r.symbol).toUpperCase() + "|" + r.side] = { row: r, tf: (meta || {}).tf || "1h", savedAt: now };
+      changed = true;
+    });
+    if (!changed) return;
+    Object.keys(cache).sort(function (a, b) { return (Number(cache[b].savedAt) || 0) - (Number(cache[a].savedAt) || 0); })
+      .slice(QM_CACHE_LIMIT).forEach(function (k) { delete cache[k]; });
+    QM_CACHE_MEM = cache;
+    try { localStorage.setItem(QM_CACHE_KEY, JSON.stringify(cache)); } catch (e) {}
+  }
+  function qmCacheGet(sym, side) {
+    sym = String(sym || "").toUpperCase(); side = String(side || "").toUpperCase();
+    var cache = qmCacheRead(), exact = cache[sym + "|" + side];
+    if (exact && exact.row) return exact;
+    var keys = Object.keys(cache).filter(function (k) { return k.indexOf(sym + "|") === 0 && cache[k] && cache[k].row; });
+    keys.sort(function (a, b) { return (Number(cache[b].savedAt) || 0) - (Number(cache[a].savedAt) || 0); });
+    return keys.length ? cache[keys[0]] : null;
+  }
   var QM_STAGES = ["potential", "sweep", "mss", "retest", "signal"];
   var QM_IC = { potential: "i-qm-h1", sweep: "i-qm-sweep", mss: "i-qm-mss", retest: "i-qm-retest", signal: "i-qm-signal" };
   var QM_CODE = { potential: "H1", sweep: "SW", mss: "MS", retest: "RT", signal: "QM" };
@@ -3905,7 +4002,7 @@
     QM.busy = true;
     return api("/api/info/qm").then(function (d) {
       if (!d || !d.ok) { card.style.display = "none"; return d; }
-      card.style.display = ""; QM.rows = d.rows || []; QM.meta = d; qmRender(); qmMapRefresh(); return d;
+      card.style.display = ""; QM.rows = d.rows || []; QM.meta = d; qmCachePut(QM.rows, QM.meta); qmRender(); qmMapRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { QM.busy = false; return d; });
   }
   /* ЧИСТА: об'єкти дорожньої карти сетапу (існуючі інструменти малювання).
@@ -3944,11 +4041,11 @@
     return { items: items, pos: pos };
   }
   var QM_TF_SEC = { "15m": 900, "30m": 1800, "1h": 3600, "4h": 14400 };
-  function qmMapDraw(r) {
+  function qmMapDraw(r, cachedTf) {
     var VT = window.VSV_TOOLS, VP = window.VSV_PRO;
     if (VP && VP.removeTag) VP.removeTag("qm");
     if (!r) { if (VT && VT.clearOverlay) VT.clearOverlay(); QM.map = ""; return; }
-    var m = qmRoadmap(r, QM_TF_SEC[(QM.meta || {}).tf] || 3600); if (!m) return;
+    var m = qmRoadmap(r, QM_TF_SEC[cachedTf || (QM.meta || {}).tf] || 3600); if (!m) return;
     if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items);
     if (VP && VP.place && m.pos) { m.pos.symbol = r.symbol; VP.place(m.pos); }
   }
@@ -3958,11 +4055,19 @@
     var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === QM.map; })[0];
     if (r && JSON.stringify([r.stage, r.plan]) !== QM.mapSig) { QM.mapSig = JSON.stringify([r.stage, r.plan]); qmMapDraw(r); }
   }
+  function qmOpenCached(sym, side) {
+    var cached = qmCacheGet(sym, side); if (!cached) return false;
+    var r = cached.row, key = r.symbol + "|" + r.side;
+    QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
+    setTimeout(function () { if (QM.map === key && curSym() === r.symbol) qmMapDraw(r, cached.tf); }, 60);
+    return true;
+  }
   function qmOpen(key) {
     var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === key; })[0]; if (!r) return;
+    qmCachePut([r], QM.meta);
     recOpenOnChart(r.symbol);
     QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
-    setTimeout(function () { qmMapDraw(r); }, 60);
+    setTimeout(function () { qmMapDraw(r, (QM.meta || {}).tf); }, 60);
   }
   document.addEventListener("dblclick", function (e) {
     var tr = e.target.closest ? e.target.closest("#qm-body tr[data-qm]") : null; if (!tr) return;

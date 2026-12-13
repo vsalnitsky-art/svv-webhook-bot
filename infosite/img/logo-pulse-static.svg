@@ -16,13 +16,13 @@
     </linearGradient>
     <filter id="nexus-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
     <style>
-      .nexus-rotor{animation:nexus-turn 3.6s cubic-bezier(.45,0,.55,1) infinite;transform-origin:0 0}
+      .nexus-rotor{animation:nexus-turn 3.6s linear infinite;transform-origin:0 0}
       .nexus-front{animation:nexus-front 3.6s linear infinite}
       .nexus-back{opacity:0;animation:nexus-back 3.6s linear infinite}
       .nexus-orbit{animation:nexus-orbit 14s linear infinite;transform-origin:80px 77px}
-      @keyframes nexus-turn{0%,8%{transform:scaleX(1)}40%{transform:scaleX(.07)}60%{transform:scaleX(-1)}92%,100%{transform:scaleX(1)}}
-      @keyframes nexus-front{0%,39%{opacity:1}40%,69%{opacity:0}70%,100%{opacity:1}}
-      @keyframes nexus-back{0%,39%{opacity:0}40%,69%{opacity:1}70%,100%{opacity:0}}
+      @keyframes nexus-turn{0%{transform:scaleX(1)}6.25%{transform:scaleX(.9239)}12.5%{transform:scaleX(.7071)}18.75%{transform:scaleX(.3827)}25%{transform:scaleX(0)}31.25%{transform:scaleX(-.3827)}37.5%{transform:scaleX(-.7071)}43.75%{transform:scaleX(-.9239)}50%{transform:scaleX(-1)}56.25%{transform:scaleX(-.9239)}62.5%{transform:scaleX(-.7071)}68.75%{transform:scaleX(-.3827)}75%{transform:scaleX(0)}81.25%{transform:scaleX(.3827)}87.5%{transform:scaleX(.7071)}93.75%{transform:scaleX(.9239)}100%{transform:scaleX(1)}}
+      @keyframes nexus-front{0%,24.99%{opacity:1}25%,74.99%{opacity:0}75%,100%{opacity:1}}
+      @keyframes nexus-back{0%,24.99%{opacity:0}25%,74.99%{opacity:1}75%,100%{opacity:0}}
       @keyframes nexus-orbit{to{transform:rotate(360deg)}}
       @media(prefers-reduced-motion:reduce){.nexus-rotor,.nexus-front,.nexus-back,.nexus-orbit{animation:none}.nexus-back{opacity:0}}
     </style>

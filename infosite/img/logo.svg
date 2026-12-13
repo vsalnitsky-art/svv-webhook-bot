@@ -16,13 +16,15 @@
     </linearGradient>
     <filter id="sentinel-shadow" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="3" stdDeviation="3" flood-color="#000" flood-opacity=".32"/></filter>
     <style>
-      .coin-rotor{animation:sentinel-spin 4s cubic-bezier(.45,0,.55,1) infinite;transform-origin:0 0}
+      .coin-rotor{animation:sentinel-spin 4s linear infinite;transform-origin:0 0}
       .coin-front{animation:sentinel-front 4s linear infinite}
       .coin-back{opacity:0;animation:sentinel-back 4s linear infinite}
       .sensor{animation:sentinel-scan 4s ease-in-out infinite}
-      @keyframes sentinel-spin{0%,10%{transform:scaleX(1)}40%{transform:scaleX(.08)}60%{transform:scaleX(-1)}90%,100%{transform:scaleX(1)}}
-      @keyframes sentinel-front{0%,39%{opacity:1}40%,69%{opacity:0}70%,100%{opacity:1}}
-      @keyframes sentinel-back{0%,39%{opacity:0}40%,69%{opacity:1}70%,100%{opacity:0}}
+      /* Рівномірний поворот 0–360°: scaleX наближає cos(кут), без пауз
+         і прискорень. Зміна боку відбувається при нульовій ширині монети. */
+      @keyframes sentinel-spin{0%{transform:scaleX(1)}6.25%{transform:scaleX(.9239)}12.5%{transform:scaleX(.7071)}18.75%{transform:scaleX(.3827)}25%{transform:scaleX(0)}31.25%{transform:scaleX(-.3827)}37.5%{transform:scaleX(-.7071)}43.75%{transform:scaleX(-.9239)}50%{transform:scaleX(-1)}56.25%{transform:scaleX(-.9239)}62.5%{transform:scaleX(-.7071)}68.75%{transform:scaleX(-.3827)}75%{transform:scaleX(0)}81.25%{transform:scaleX(.3827)}87.5%{transform:scaleX(.7071)}93.75%{transform:scaleX(.9239)}100%{transform:scaleX(1)}}
+      @keyframes sentinel-front{0%,24.99%{opacity:1}25%,74.99%{opacity:0}75%,100%{opacity:1}}
+      @keyframes sentinel-back{0%,24.99%{opacity:0}25%,74.99%{opacity:1}75%,100%{opacity:0}}
       @keyframes sentinel-scan{0%,100%{opacity:.55}50%{opacity:1}}
       @media(prefers-reduced-motion:reduce){.coin-rotor,.coin-front,.coin-back,.sensor{animation:none}.coin-back{opacity:0}}
     </style>

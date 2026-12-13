@@ -29,9 +29,9 @@
   var logoPicker = document.getElementById("logo-picker");
   var logoOptions = Array.prototype.slice.call(document.querySelectorAll(".logo-option[data-logo]"));
   var logoAssets = {
-    vector: "img/logo-vector.svg?v=322",
-    pulse: "img/logo-pulse.svg?v=322",
-    vertex: "img/logo-vertex.svg?v=322"
+    vector: "img/logo-vector.svg?v=325",
+    pulse: "img/logo-pulse.svg?v=325",
+    vertex: "img/logo-vertex.svg?v=325"
   };
 
   function selectedLogo() {
