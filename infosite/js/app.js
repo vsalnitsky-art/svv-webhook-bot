@@ -391,9 +391,11 @@
                    "ly_poc", "ly_shl", "ly_pd", "ly_vol", "ly_liq", "ntf_sbr", "ntf_anom", "trade_paper", "trade_real", "trade_mirror"];
   // 🧪 PAPER — ЛИШЕ АДМІНІСТРАТОР (вимога 24.11, `user_perms.ADMIN_ONLY`): поки
   // права не прийшли або не дано явно — не показуємо нічого про paper.
-  var PERM_ADMIN_ONLY = ["sec_paper", "trade_paper"];
+  // 15.12: перегляд тестових угод (sec_paper) видає адміністратор (деф. вимк) —
+  // як і торгівля paper, показується лише явним «так».
+  var PERM_EXPLICIT = ["sec_paper", "trade_paper"];
   function pOk(k) {
-    if (PERM_ADMIN_ONLY.indexOf(k) >= 0) return !!(PERMS && PERMS[k] === true);
+    if (PERM_EXPLICIT.indexOf(k) >= 0) return !!(PERMS && PERMS[k] === true);
     return !PERMS || PERMS[k] !== false;
   }
   function permSig(p) { return PERM_KEYS.map(function (k) { return p && p[k] === false ? "0" : "1"; }).join(""); }
