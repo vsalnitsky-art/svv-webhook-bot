@@ -1379,3 +1379,12 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .sig-chip{display:inline-flex;align-items:center;gap:6px}.sig-chip .sig-cnt{min-width:18px;height:16px;padding:0 5px;border-radius:8px;background:var(--accent-2,#2dd4bf);color:#071016;font:700 10px var(--mono);line-height:16px;text-align:center;text-decoration:none;display:inline-block}
 .sig-chip:not(.on) .sig-cnt{background:var(--line);color:var(--txt-dim)}
 .chart-loading-sub{font:500 11px var(--sans,inherit);color:var(--muted);letter-spacing:0;max-width:300px;text-align:center}
+/* 14.12: структура графіка у верхньому ряду (CHoCH/BOS · HH/HL · High/Low · QM) + індикатор сетапу QM */
+.iw-layers-top{display:inline-flex;align-items:center;gap:4px;border-left:0;padding-left:0}
+.iw-layers-top button{height:26px;font-size:9px;padding:0 7px}
+.iw-layers-top .ly-qm{position:relative;display:inline-flex;align-items:center;gap:4px}
+.iw-layers-top .ly-qm.none{opacity:.65}
+.iw-layers-top .ly-qm.on{color:#35c5d3;border-color:#35c5d3}
+.iw-layers-top .qm-dot{width:7px;height:7px;border-radius:50%;display:inline-block;box-shadow:0 0 6px currentColor}
+.iw-layers-top .qm-dot.l{background:#00e676;color:#00e676}
+.iw-layers-top .qm-dot.s{background:#ff1744;color:#ff1744}

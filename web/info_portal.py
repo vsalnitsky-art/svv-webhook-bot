@@ -3606,8 +3606,11 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
         px = prices.get(r.get('symbol'))
         act = qm_actuality(r.get('side'), plan, px)
         dec = qm_decision(r)
-        if dec and dec['state'] == 'notrade':
-            continue          # 13.12: бот угоду не розглядає — на сайті не радимо
+        if dec and dec['state'] in ('notrade', 'check'):
+            # 13.12: бот угоду не розглядає — на сайті не радимо.
+            # 14.12 (кейс XRP): «перевіряємо VOB» = вердикту VOB 15m / 5m ще НЕМАЄ;
+            # невідомо ≠ «можна» — рядок з'явиться лише після перевірки бота.
+            continue
         if act['state'] != 'ok' and not (dec and dec['state'] == 'exec' and act['state'] in ('late', 'nodata')):
             continue          # 07.12: запізно / пройшов TP1 / за SL / без ціни — на сайті не показуємо
         d['plan'], d['act'], d['price'], d['dec'] = plan, act, px, dec

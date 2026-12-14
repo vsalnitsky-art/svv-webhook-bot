@@ -14,8 +14,8 @@ def _ip():
 
 def test_clean_boot_defaults():
     assert 'ob_tf: "off", vob_tf: "off", hl_tf: "off"' in APP
-    assert 'show_imb: false' in APP and 'show_shl: false' in APP
-    assert 'show_poc: false, show_struct: false, cleanBoot: true' in APP
+    assert 'show_imb: false' in APP
+    assert 'show_poc: false, show_struct: true, cleanBoot: true' in APP
     assert 'if (IW.cleanBoot)' in APP
     assert 'T.ind.ema20=false;T.ind.ema50=false;T.ind.ema200=false;' in CT
     assert 'id="iw-poc-on"' in HTML
@@ -50,6 +50,30 @@ def test_qm_decision_check_state():
     assert ip.qm_decision({'stage': 'signal', 'v5': {'state': 'wait5'}})['state'] == 'trigger'
     assert ip.qm_decision({'stage': 'mss'})['state'] == 'retest'
     assert 'check: ["i-clock-plain"' in APP
+
+
+def test_boot_buttons_and_top_row_1412():
+    # VOB / OB / HH-HL / IMB / POC вимкнені, CHoCH/BOS і High/Low — увімкнені
+    i = APP.index('var CHART_BOOT'); boot = APP[i:i + 300]
+    assert 'vob_tf: "off"' in boot and 'ob_tf: "off"' in boot and 'hl_tf: "off"' in boot
+    assert 'show_struct: true' in boot and 'show_shl: true' in boot and 'show_poc: false' in boot
+    # збережений на сервері вибір не «вмикає» кнопки після старту
+    assert 'else if (IW.chartOwn)' in APP and 'chartKeysNow()' in APP
+    # верхній ряд — поруч із Long / Short
+    assert HTML.index('id="tv-short"') < HTML.index('id="iw-layers-top"') < HTML.index('id="iw-fs"')
+    j = APP.index('var top = $("#iw-layers-top")'); top = APP[j:j + 600]
+    for k in ('show_struct', 'hlCtl()', 'shlCtl()', 'qmBtn()'):
+        assert k in top, k
+    assert '#iw-layers-top [data-layer]' in APP
+    assert 'data-layer="show_poc"' in HTML
+    assert 'function qmSetupOf' in APP and 'qm-dot' in APP
+
+
+def test_qm_unchecked_rows_hidden_1412():
+    ip = _ip()
+    src = open(os.path.join(ROOT, 'web/info_portal.py'), encoding='utf-8').read()
+    i = src.index('def qm_near_rows'); body = src[i:i + 4000]
+    assert "dec['state'] in ('notrade', 'check')" in body
 
 
 if __name__ == '__main__':

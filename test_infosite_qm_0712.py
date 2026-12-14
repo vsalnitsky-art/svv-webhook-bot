@@ -73,7 +73,9 @@ def test_planned_levels_for_retest_and_long_mirror():
 
 def test_near_rows_only_near_entry_and_fresh():
     ip = _ip()
-    rows = [_row(stage='potential'), _row(stage='sweep'), _row(stage='mss'), _row(stage='retest'),
+    # 14.12: ретест без вердикту VOB 15m / 5m («перевіряємо») — не показуємо
+    rows = [_row(stage='potential'), _row(stage='sweep'), _row(stage='mss'),
+            _row(stage='retest', v5={'state': 'wait5'}), _row(stage='retest', key='X2'),
             _row(stage='signal', sig_t=0), _row(stage='broken')]
     out = ip.qm_near_rows(rows, now=ip.QM_SIG_FRESH + 10, prices={'XAGUSDT': 46.2})
     assert [r['stage'] for r in out] == ['retest', 'mss']

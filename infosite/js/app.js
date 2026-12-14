@@ -826,8 +826,8 @@
   var POC_TFS = ["15m", "1h", "4h"];
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
-             tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: false, show_sbr: false, show_shl: false, shl_tf: "1h", show_anom: false,
-             show_poc: false, show_struct: false, cleanBoot: true,
+             tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: false, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
+             show_poc: false, show_struct: true, cleanBoot: true, chartOwn: false,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
   var SBR_TFS = ["1h", "4h"];   // TF особистих 🔔 підписок (02.12: лише 1H / 4H; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
@@ -1143,16 +1143,32 @@
     if (pd) pd.disabled = !IW.show_poc; if (pt) pt.disabled = !IW.show_poc;
     var lay = $("#iw-layers");
     if (lay) lay.innerHTML =
-      (pOk("ly_struct") ? '<button type="button" data-layer="show_struct" class="ly-struct ' + (IW.show_struct ? "on" : "") + '" title="Структура — CHoCH / BOS (зміна і продовження структури ринку)">CHoCH/BOS</button>' : "") +
       (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців">IMB</button>' : "") +
-      (pOk("ly_hl") ? hlCtl() : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
-      (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "") +
+      (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
+    // 14.12: структура графіка — у ВЕРХНЬОМУ ряду, поруч із Long / Short
+    var top = $("#iw-layers-top");
+    if (top) top.innerHTML =
+      (pOk("ly_struct") ? '<button type="button" data-layer="show_struct" class="ly-struct ' + (IW.show_struct ? "on" : "") + '" title="Структура — CHoCH / BOS (зміна і продовження структури ринку)">CHoCH/BOS</button>' : "") +
+      (pOk("ly_hl") ? hlCtl() : "") +
       (pOk("ly_shl") ? shlCtl() : "") +
-      (pOk("sec_signals") ? '<button type="button" data-layer="show_qm" class="ly-qm ' + (IW.show_qm ? "on" : "") + '" title="QM — дорожня карта патерну Quasimodo монети: активний патерн бота і збережена хронологія угод QM (H1 → L1 → голова → MSS, зона QML, вхід / SL / TP1)">QM</button>' : "");
+      (pOk("sec_signals") ? qmBtn() : "");
     liqUi();
   }
 
+  /* 14.12: кнопка QM показує, чи є по монеті СЕТАП QM (рядок таблиці Quasimodo —
+     патерн, що пройшов перевірку VOB 15m / 5m бота): зелена крапка + напрямок. */
+  function qmSetupOf(sym) {
+    var S = String(sym || "").toUpperCase(), rows = (typeof QM !== "undefined" && QM && QM.rows) || [];
+    for (var i = 0; i < rows.length; i++) if (String(rows[i].symbol || "").toUpperCase() === S) return rows[i];
+    return null;
+  }
+  function qmBtn() {
+    var r = qmSetupOf(curSym()), dot = r ? '<i class="qm-dot ' + (r.side === "LONG" ? "l" : "s") + '"></i>' : "";
+    var tip = r ? "QM — є сетап по монеті: " + (r.side === "LONG" ? "▲ LONG" : "▼ SHORT") + " · клік — дорожня карта на графіку"
+                : "QM — сетапу Quasimodo по цій монеті зараз немає · клік — збережена дорожня карта патерну / угод QM";
+    return '<button type="button" data-layer="show_qm" class="ly-qm ' + (IW.show_qm ? "on " : "") + (r ? "has" : "none") + '" title="' + esc(tip) + '">' + dot + "QM</button>";
+  }
   // 🏁 High/Low + вибір TF (24.11, як у HH/HL і SBR).
   function shlCtl() {
     var on = !!IW.show_shl;
@@ -1170,6 +1186,12 @@
       HL_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === cur ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("") + "</select></span>";
   }
 
+  /* 14.12: стан кнопок графіка на старті інфосайту: чистий 1H, VOB / OB / HH-HL / IMB / POC
+     вимкнені, CHoCH/BOS і High/Low — увімкнені. */
+  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: false };
+  function chartKeysNow() {
+    var o = {}; Object.keys(CHART_BOOT).forEach(function (k) { o[k] = IW[k]; }); return o;
+  }
   function applyMine(d) {
     if (!d) return;
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
@@ -1184,8 +1206,12 @@
     /* 14.12: на старті інфосайту — ЧИСТИЙ графік 1H: усі шари вимкнені,
        збережений вибір кнопок графіка на старті не застосовується. */
     if (IW.cleanBoot) {
-      IW.cleanBoot = false;
-      d = Object.assign({}, d, { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: false });
+      IW.cleanBoot = false; IW.chartOwn = true;
+      d = Object.assign({}, d, CHART_BOOT);
+    } else if (IW.chartOwn) {
+      // 14.12: кнопки графіка в цій сесії — лише клік людини; збережений на сервері
+      // вибір більше НЕ повертає їх (раніше VOB «вмикався сам» після першого ж запиту).
+      d = Object.assign({}, d, chartKeysNow());
     }
     var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: IW.show_anom }) !== iwKey();
     IW.sel = d.sel || "";
@@ -1198,6 +1224,8 @@
     if (d.poc_tf) IW.poc_tf = d.poc_tf;
     if (typeof d.show_imb === "boolean") IW.show_imb = d.show_imb;
     if (typeof d.show_shl === "boolean") IW.show_shl = d.show_shl;
+    if (typeof d.show_struct === "boolean") IW.show_struct = d.show_struct;
+    if (typeof d.show_poc === "boolean") IW.show_poc = d.show_poc;
     if (d.shl_tf) IW.shl_tf = d.shl_tf;
     if (d.sbr && typeof d.sbr === "object") IW.sbr = d.sbr;
     if (Array.isArray(d.anom)) IW.anom = d.anom.slice();
@@ -1348,7 +1376,7 @@
       IW.sig = ""; renderTfBar(); loadCoin(false, true);
       var tb = {}; tb[tk] = IW[tk]; saveMine(tb); return;
     }
-    var lyr = e.target.closest ? e.target.closest("#iw-layers [data-layer], #iw-poc-on") : null;
+    var lyr = e.target.closest ? e.target.closest("#iw-layers [data-layer], #iw-layers-top [data-layer], #iw-poc-on") : null;
     if (lyr) {
       var k = lyr.getAttribute("data-layer");
       IW[k] = !IW[k]; renderTfBar();
@@ -4149,7 +4177,7 @@
     QM.busy = true;
     return api("/api/info/qm").then(function (d) {
       if (!d || !d.ok) { if (showQm) card.style.display = "none"; return d; }
-      QM.rows = d.rows || []; QM.meta = d; sigCountPaint();      // 14.12: лічильник — і коли QM не обрано
+      QM.rows = d.rows || []; QM.meta = d; sigCountPaint(); renderTfBar();      // 14.12: лічильник + кнопка QM на графіку
       if (!showQm) return d;
       card.style.display = ""; qmCachePut(QM.rows, QM.meta); qmRender(); qmMapRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { QM.busy = false; return d; });
