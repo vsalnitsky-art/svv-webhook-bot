@@ -3483,10 +3483,12 @@ def qm_plan(r):
     if (r or {}).get('stage') not in ('mss', 'retest', 'signal'):
         return None                # 08.12: до MSS плану немає — патерн ще не підтверджено
     lv = (r or {}).get('lv')
-    if isinstance(lv, dict) and lv.get('entry') and lv.get('sl') and lv.get('tp2'):
-        # 08.12: ЄДИНЕ джерело рівнів — `quasimodo.plan_levels` (рушій кладе в рядок)
-        return {'entry': float(lv['entry']), 'sl': float(lv['sl']), 'tgt': float(lv.get('tgt') or lv['tp2']),
-                'tp1': lv.get('tp1'), 'tp2': float(lv['tp2']), 'tp2_kind': lv.get('tp2_kind'), 'tp1_kind': lv.get('tp1_kind'),
+    if isinstance(lv, dict) and lv.get('entry') and lv.get('sl') and (lv.get('tp2') or lv.get('tp1')):
+        # 08.12: ЄДИНЕ джерело рівнів — `quasimodo.plan_levels` (рушій кладе в рядок).
+        # 13.12: TP-2 у QM не використовується → ціль угоди = TP-1.
+        _t2 = float(lv['tp2']) if lv.get('tp2') else None
+        return {'entry': float(lv['entry']), 'sl': float(lv['sl']), 'tgt': float(lv.get('tgt') or _t2 or lv['tp1']),
+                'tp1': lv.get('tp1'), 'tp2': _t2, 'tp2_kind': lv.get('tp2_kind') if _t2 else None, 'tp1_kind': lv.get('tp1_kind'),
                 'rr1': lv.get('rr1'), 'rr2': lv.get('rr2'), 'risk': float(lv['risk']),
                 'risk_pct': lv.get('risk_pct'), 'planned': bool(lv.get('planned'))}
     sg = -1 if side == 'SHORT' else 1
@@ -3511,7 +3513,7 @@ def qm_plan(r):
     if risk <= 0:
         return None
     return {'entry': float(entry), 'sl': float(sl), 'tgt': float(tgt), 'tp1': r.get('tp1'),
-            'tp2': float(tgt), 'tp2_kind': '2r',
+            'tp2': None, 'tp2_kind': None,
             'risk': risk, 'risk_pct': round(risk / abs(float(entry)) * 100, 2), 'planned': planned}
 
 
@@ -3524,18 +3526,24 @@ def qm_actuality(side, plan, price):
         return {'state': 'nodata', 'r_now': None, 'rr_now': None, 'why': 'немає ціни'}
     sg = -1 if side == 'SHORT' else 1
     e, sl, risk = plan['entry'], plan['sl'], plan['risk']
-    tgt = plan.get('tp2') or plan['tgt']          # 08.12: фінальна ціль угоди = TP2
+    # 13.12: TP-2 у QM не використовується — фінальна ціль = TP-1 (далі трейл ШІ)
+    tgt = plan.get('tp2') or plan.get('tp1') or plan['tgt']
     r_now = round((price - e) * sg / risk, 2)
     to_sl, to_tgt = (price - sl) * sg, (tgt - price) * sg
     rr_now = round(to_tgt / to_sl, 2) if to_sl > 0 else None
     tp1 = plan.get('tp1')
     if to_sl <= 0:
         return {'state': 'stop', 'r_now': r_now, 'rr_now': None, 'why': 'ціна за SL — сетап зламано'}
+    if to_tgt <= 0 and not plan.get('tp2') and tp1:
+        return {'state': 'tp1', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже пройшла TP1 — рух відпрацьовано'}
     if to_tgt <= 0:
-        return {'state': 'tgt', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже за TP2 — рух відпрацьовано'}
+        return {'state': 'tgt', 'r_now': r_now, 'rr_now': rr_now,
+                'why': 'ціна вже за ціллю (TP1) — рух відпрацьовано' if not plan.get('tp2') else 'ціна вже за TP2 — рух відпрацьовано'}
     if tp1 and (price - float(tp1)) * sg >= 0:
         return {'state': 'tp1', 'r_now': r_now, 'rr_now': rr_now, 'why': 'ціна вже пройшла TP1 — рух відпрацьовано'}
-    if r_now > QM_LATE_R or (rr_now is not None and rr_now < QM_MIN_RR_NOW):
+    # 13.12: без TP-2 R:R «до TP-1» рішення не ухвалює (вимога: R:R не вирішує) —
+    # «запізно» лише коли ціна пішла від входу далі QM_LATE_R.
+    if r_now > QM_LATE_R or (plan.get('tp2') and rr_now is not None and rr_now < QM_MIN_RR_NOW):
         return {'state': 'late', 'r_now': r_now, 'rr_now': rr_now,
                 'why': 'ціна відійшла від входу — R:R з поточної ціни слабкий'}
     return {'state': 'ok', 'r_now': r_now, 'rr_now': rr_now, 'why': ''}
@@ -3630,7 +3638,7 @@ def qm_map_from_ctx(ctx, sym=None):
         try:
             e, sl = float(ctx['entry']), float(ctx['sl'])
             plan = {'entry': e, 'sl': sl, 'tp1': ctx.get('tp1'), 'tp2': ctx.get('tp2'),
-                    'tgt': ctx.get('tp2'), 'tp2_kind': ctx.get('tp2_kind'), 'rr1': ctx.get('rr1'),
+                    'tgt': ctx.get('tp2') or ctx.get('tp1'), 'tp2_kind': ctx.get('tp2_kind'), 'rr1': ctx.get('rr1'),
                     'risk_pct': ctx.get('risk_pct'), 'planned': False, 'tp1_kind': ctx.get('tp1_kind')}
         except (TypeError, ValueError):
             plan = None
@@ -3817,8 +3825,10 @@ def qm_tg_text(r):
         lv.append(f"🛑 SL <code>{_vsv_px(p['sl'])}</code>")
     if p.get('tp1'):
         lv.append(f"🎯 TP1 <code>{_vsv_px(p['tp1'])}</code>")
-    if p.get('tp2') or p.get('tgt'):
-        lv.append(f"🏁 TP2 <code>{_vsv_px(p.get('tp2') or p['tgt'])}</code>")
+    if p.get('tp2'):
+        lv.append(f"🏁 TP2 <code>{_vsv_px(p['tp2'])}</code>")
+    elif p.get('tp1'):
+        lv.append("після TP1 → беззбиток + трейл ШІ")
     if lv:
         lines.append(' · '.join(lv))
     meta = [f"Score {float(r.get('score') or 0):.0f} {_html_escape(str(r.get('grade') or ''))}".strip()]

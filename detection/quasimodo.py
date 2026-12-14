@@ -693,6 +693,10 @@ def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, 
     return True, ''
 
 
+# 13.12: TP-2 у QM вимкнено — після TP-1 решту веде ШІ (беззбиток + трейлінг).
+USE_TP2 = False
+
+
 def pick_targets(side: str, entry, risk, tp1, ext) -> Dict:
     """ЄДИНЕ правило цілей угоди QM (08.12). TP-1 (частковий, `pilot_tp1_close_pct`
     = 50%) = точка 4; TP-2 (повний вихід решти) = розширення 0.618 ноги «голова →
@@ -718,6 +722,13 @@ def pick_targets(side: str, entry, risk, tp1, ext) -> Dict:
             tp2, kind = ex, 'ext'
         else:
             tp2, kind, t1 = t1, 'p4', None
+    if not USE_TP2:
+        # 13.12: TP-2 НЕ використовуємо (вимога). Ціль одна — TP-1 (50%), решту після
+        # TP-1 веде ШІ (беззбиток + трейл). Точка 4 позаду входу → TP-1 = 2R.
+        if t1 is None:
+            t1 = tp2 if kind == 'p4' else tgt
+        return {'tp1': t1, 'tp2': None, 'tp2_kind': None, 'tgt': tgt,
+                'rr1': rr(t1), 'rr2': None}
     return {'tp1': t1, 'tp2': tp2, 'tp2_kind': kind, 'tgt': tgt,
             'rr1': rr(t1), 'rr2': rr(tp2)}
 
@@ -759,7 +770,8 @@ def plan_levels(d: Dict) -> Optional[Dict]:
 def trade_targets(d: Dict) -> Dict:
     """Цілі угоди (Quantum Algo) — через `pick_targets` (одне правило). ЧИСТА."""
     lv = plan_levels(d) or {}
-    return {'tp1': lv.get('tp1'), 'tp2': lv.get('tp2'), 'tp2_kind': lv.get('tp2_kind') or '2r'}
+    return {'tp1': lv.get('tp1'), 'tp2': lv.get('tp2'),
+            'tp2_kind': (lv.get('tp2_kind') or '2r') if lv.get('tp2') is not None else None}
 
 
 def last_swing(bars: List[Dict], side: str, after: float, n: int = TRAIL_PIVOT) -> Optional[float]:
@@ -831,7 +843,7 @@ def signal_text(S: str, d: Dict, src: str) -> str:
     return (f"🔱 <b>Quasimodo</b> · {ic} <b>{side}</b> · #{S}\n"
             f"💵 Вхід: <code>{fp(d.get('entry'))}</code> · QML <code>{fp(d.get('qml'))}</code>\n"
             f"🛑 SL: <code>{fp(d.get('sl'))}</code> · 🎯 TP1: <code>{fp(d.get('tp1'))}</code>"
-            f" · TP2: <code>{fp(trade_targets(d).get('tp2'))}</code>"
+            + (f" · TP2: <code>{fp(trade_targets(d).get('tp2'))}</code>" if trade_targets(d).get('tp2') is not None else '')
             + (f" · R:R {d.get('rr1')}" if d.get('rr1') is not None else '') + "\n"
             f"📊 Score {d.get('score')} ({d.get('grade')}) · {SRC_UA.get(src, src)}")
 
@@ -977,7 +989,8 @@ def qm_journey(qm: Optional[Dict]) -> List[Dict]:
         v5 = (qm.get('vob') or {}).get('side')
         txt = (f"🔱 QM вхід {qm.get('side') or ''} @ {fp(qm.get('entry'))} · Score {qm.get('score')} ({qm.get('grade')})"
                f" · VOB 15m {v15 or '—'} · VOB 5m {v5 or '—'} · SL {fp(qm.get('sl'))}"
-               f" · TP-1 {fp(qm.get('tp1'))} · TP-2 {fp(qm.get('tp2'))}" + (f' · {tr}' if tr else ''))
+               f" · TP-1 {fp(qm.get('tp1'))}" + (f" · TP-2 {fp(qm.get('tp2'))}" if qm.get('tp2') is not None else
+                                                 ' · після TP-1 → беззбиток + трейл ШІ') + (f' · {tr}' if tr else ''))
         out.append({'t': float(et), 'event': 'qm', 'source': 'QM', 'side': qm.get('side'),
                     'detail': txt, 'x': {'stage': 'entry'}})
     return out
@@ -1674,7 +1687,11 @@ class QmEngine:
         except Exception:
             lv = {}
         rp = None
-        if lv.get('rr2') is not None:
+        if lv.get('rr2') is None and lv.get('rr1') is not None:
+            # 13.12: TP-2 немає — решту веде трейл ШІ; для оцінки тесту беремо 2R
+            # тіні як очікування залишку (так само, як колишній TP-2 = 2R).
+            rp = round(0.5 * lv['rr1'] + 0.5 * TARGET_R, 2)
+        elif lv.get('rr2') is not None:
             rp = round(0.5 * lv['rr1'] + 0.5 * lv['rr2'], 2) if lv.get('rr1') is not None else lv['rr2']
         g_ok, g_why = trade_gate(dict(d, rr_plan=rp),
                                  dict(s, min_rr=s.get('paper_min_rr', 1.0), rr_basis='plan'),
@@ -1973,13 +1990,14 @@ class QmEngine:
             lv['manual_sl'] = d['sl']
         if tg.get('tp2') is not None:
             lv['manual_tp'] = tg['tp2']
-        if tg.get('tp1') is not None and tg.get('tp2') is not None and tg['tp1'] != tg['tp2']:
-            lv['manual_tp1'] = tg['tp1']
+        tp1 = tg.get('tp1')
+        if tp1 is not None and tp1 != tg.get('tp2'):
+            lv['manual_tp1'] = tp1
         if lv:
             try:
                 tm.update_manual_sl_tp(S, is_shadow=shadow, origin='auto',
                                        origin_label='🔱 QM · ' + ('TP-1 ½ проти тренду' if d.get('tp1_kind') == 'mid'
-                                                                 else 'TP2 0.618' if tg.get('tp2_kind') == 'ext' else 'патерн'),
+                                                                 else 'TP2 0.618' if tg.get('tp2_kind') == 'ext' else 'TP-1 → БЗ + трейл ШІ'),
                                        quiet=True, origin_tf=self._settings.get('tf'), **lv)
             except Exception as e:
                 self._stat['last_err'] = f'рівні {S}: {e}'[:200]

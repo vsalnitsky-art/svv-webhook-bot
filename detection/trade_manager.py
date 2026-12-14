@@ -121,6 +121,11 @@ def paper_fill(side, kind, level, current):
     return current if level_hit(side, kind, level, current, current) else level
 
 
+# 13.12: буфер беззбитку угоди 🔱 QM після TP-1: раунд-трип taker 2×0.055% +
+# запас на проковзування ринкового виходу — щоб стоп у БЗ не дав мінус.
+QM_BE_BUF_PCT = 0.2
+
+
 def breakeven_with_fees(side, entry, buf_pct):
     """⚖️ Рівень БЕЗЗБИТКУ з запасом на біржові комісії.
 
@@ -163,13 +168,98 @@ def _trade_fees(c) -> float:
     """Комісії угоди: факт біржі (real) або оцінка paper (`paper_result`)."""
     ex = c.get('exchange') or {}
     v = ex.get('fees_usd') if ex else (c.get('paper_result') or {}).get('fees_usd')
+    if v is None and not ex and c.get('partial'):
+        v = c.get('fees_usd')                      # ✂️ частина реальної угоди (оцінка)
     try:
         return float(v or 0)
     except (TypeError, ValueError):
         return 0.0
 
 
-def closed_stats(trades) -> Dict:
+def real_part_row(side, entry, qty, px, pct, fee_pct=None, reason='', t=None) -> Optional[Dict]:
+    """✂️ 14.12 ЧИСТА: часткове закриття РЕАЛЬНОЇ угоди (TP-1 50%…) — реалізований
+    результат частини: брутто = к-сть × (вихід − вхід), комісія виходу — оцінка
+    taker (факт біржі потім замінює підсумок угоди closedPnl)."""
+    try:
+        e, x, q = float(entry), float(px), float(qty)
+    except (TypeError, ValueError):
+        return None
+    if e <= 0 or x <= 0 or q <= 0:
+        return None
+    dm = 1.0 if side == 'LONG' else -1.0
+    g = q * (x - e) * dm
+    f = q * x * fee_pct_sane(FEE_PCT_BYBIT if fee_pct is None else fee_pct) / 100.0
+    return {'t': float(t or time.time()), 'px': x, 'pct': round(float(pct or 0), 2),
+            'coins': round(q, 10), 'gross_usd': round(g, 4), 'fee_usd': round(f, 4),
+            'net_usd': round(g - f, 4), 'move_pct': round((x - e) / e * 100 * dm, 4),
+            'reason': reason}
+
+
+def merge_real_parts(closed: Dict, parts) -> Dict:
+    """✂️ 14.12 ЧИСТА: фінальний запис реальної угоди з частковими виходами —
+    $ і рух % УСІЄЇ угоди (частини + залишок), як closedPnl біржі. Рух залишку —
+    у `exit_pnl_pct`. Без частин — запис без змін."""
+    parts = [p for p in (parts or []) if isinstance(p, dict)]
+    if not parts:
+        return closed
+    try:
+        e = float(closed.get('entry_price') or 0)
+        qty = float(closed.get('qty') or 0)
+        rem = float(closed.get('remaining_qty_at_close') or 0)
+        x = float(closed.get('exit_price') or 0)
+    except (TypeError, ValueError):
+        return closed
+    dm = 1.0 if closed.get('side') == 'LONG' else -1.0
+    pg = sum(float(p.get('gross_usd') or 0) for p in parts)
+    rem_g = rem * (x - e) * dm
+    out = dict(closed)
+    out['real_parts'] = parts
+    out['exit_pnl_pct'] = closed.get('pnl_pct')
+    out['pnl_usd'] = round(pg + rem_g, 2)
+    if e > 0 and qty > 0:
+        out['pnl_pct'] = round((pg + rem_g) / (e * qty) * 100, 4)
+    out['parts_n'] = len(parts)
+    return out
+
+
+def part_rows_of(positions: Dict, shadow: bool) -> List[Dict]:
+    """✂️ 14.12 ЧИСТА: часткові виходи ще ВІДКРИТИХ угод — окремі рядки закритих
+    угод (позначка ✂️, `partial: True`). Коли угода закриється повністю, частини
+    входять у її фінальний запис, і ці рядки зникають — без подвійного рахунку."""
+    out = []
+    for sym, pos in (positions or {}).items():
+        if not isinstance(pos, dict):
+            continue
+        parts = pos.get('paper_parts') if shadow else pos.get('real_parts')
+        for i, p in enumerate(parts or []):
+            if not isinstance(p, dict):
+                continue
+            try:
+                e = float(pos.get('entry_price') or 0)
+                x = float(p.get('px') or 0)
+            except (TypeError, ValueError):
+                continue
+            mv = p.get('move_pct')
+            if mv is None and e > 0 and x > 0:
+                mv = (x - e) / e * 100 * (1.0 if pos.get('side') == 'LONG' else -1.0)
+            row = {'symbol': sym, 'side': pos.get('side'), 'entry_price': e, 'exit_price': x,
+                   'opened_at': pos.get('opened_at'), 'closed_at': float(p.get('t') or 0),
+                   'pnl_pct': round(float(mv or 0), 4), 'reason': p.get('reason') or 'partial',
+                   'opened_by': pos.get('opened_by', ''), 'partial': True, 'part_open': True,
+                   'part_no': i + 1, 'part_pct': p.get('pct'), 'part': p,
+                   'remaining_pct': round(float(pos.get('remaining_qty', 1.0) or 0) * 100, 1) if shadow else None}
+            if shadow:
+                row['paper_result'] = {'net_usd': p.get('net_usd'), 'fees_usd': p.get('fee_usd'),
+                                       'gross_usd': p.get('gross_usd')}
+            else:
+                row['pnl_usd'] = round(float(p.get('net_usd') or 0), 2)
+                row['fees_usd'] = p.get('fee_usd')
+            out.append(row)
+    out.sort(key=lambda r: r['closed_at'])
+    return out
+
+
+def _cs_base(trades) -> Dict:
     """ЧИСТА: підсумок закритих угод — ЄДИНЕ джерело для панелі статистики
     (весь час і будь-який період рахуються ОДНІЄЮ функцією). pnl_usd — для
     звірених із Bybit угод це closedPnl біржі (нетто з комісіями й фандингом)."""
@@ -208,6 +298,26 @@ def closed_stats(trades) -> Dict:
         'not_exchange': sum(1 for c in trades if c.get('pnl_source') != 'exchange'),
         'total_fees_usd': round(fees, 4),
     }
+
+
+def closed_stats(trades, partials=None) -> Dict:
+    """ЧИСТА: підсумок закритих угод. ✂️ 14.12 `partials` — часткові виходи ще
+    відкритих угод (TP-1 50%): реалізований $ і комісії входять у P&L, але угодою
+    (N / W / L) вони не рахуються — угода ще не закрита."""
+    st = _cs_base(trades)
+    parts = [p for p in (partials or []) if isinstance(p, dict)]
+    usd = [_trade_usd(p) for p in parts]
+    fees = sum(_trade_fees(p) for p in parts)
+    st['partial_n'] = len(parts)
+    st['partial_usd'] = round(sum(usd), 2)
+    if parts:
+        st['total_pnl_usd'] = round(st['total_pnl_usd'] + sum(usd), 2)
+        st['gross_profit_usd'] = round(st['gross_profit_usd'] + sum(v for v in usd if v > 0), 2)
+        st['gross_loss_usd'] = round(st['gross_loss_usd'] + sum(v for v in usd if v < 0), 2)
+        gp, gl = st['gross_profit_usd'], st['gross_loss_usd']
+        st['profit_factor'] = round(gp / abs(gl), 2) if gl < 0 else None
+        st['total_fees_usd'] = round(st['total_fees_usd'] + fees, 4)
+    return st
 
 
 def exchange_period_stats(records, bot_trades, skew_sec=60, tail_sec=180) -> Dict:
@@ -511,21 +621,29 @@ def paper_funding_step(st, rate, next_t, now, opened_at):
     минулого разу. → (rate_до_розрахунку | None, момент, новий st)."""
     st = dict(st or {})
     pn, pr = float(st.get('next_t') or 0), st.get('rate')
+    done = float(st.get('done') or 0)          # 14.12: момент, уже розрахований
     settle = None
     try:
         now, oa = float(now), float(opened_at or 0)
     except (TypeError, ValueError):
         return None, 0.0, st
-    if pn > 0 and now >= pn and pr is not None and oa < pn:
+    if pn > 0 and pn > done and now >= pn and pr is not None and oa < pn:
         settle = float(pr)
+        done = pn
     try:
         nt = float(next_t or 0)
     except (TypeError, ValueError):
         nt = 0.0
+    # 🐞 14.12 (лог LTCUSDT 00:00:04 і 00:00:16 — фандинг ДВІЧІ): тікер біржі ще
+    # кілька секунд віддає СТАРИЙ nextFundingTime → момент, що вже розраховано,
+    # повертався в стан і списувався вдруге. Тепер розрахований момент `done`
+    # пам'ятаємо, і моменти ≤ done вже ніколи не розраховуються.
     if nt > 0 and rate is not None:
-        st = {'next_t': nt, 'rate': float(rate)}
+        st = {'next_t': nt, 'rate': float(rate), 'done': done}
     elif settle is not None:
-        st = {}
+        st = {'done': done}
+    elif done:
+        st['done'] = done
     return settle, pn, st
 
 
@@ -2647,7 +2765,9 @@ class TradeManager:
         s = self._settings
         # 🔌 Тумблер (дефолт OFF). Вимкнено → стоп лишається там, де стояв:
         # часткова фіксація сама по собі стоп не рухає.
-        if not s.get('tp1_move_to_be'):
+        # 13.12: угода 🔱 QM — беззбиток ЗАВЖДИ (TP-2 немає, решту веде ШІ трейлом).
+        qm = self._qm_owned(pos)
+        if not s.get('tp1_move_to_be') and not qm:
             return
         try:
             from detection import trade_pilot
@@ -2658,6 +2778,8 @@ class TradeManager:
             buf = float(s.get('be_commission_buffer_pct', 0.12) or 0.0)
         except (TypeError, ValueError):
             buf = 0.12
+        if qm:
+            buf = max(buf, QM_BE_BUF_PCT)   # комісії + проковзування: БЗ не в мінус
         be = breakeven_with_fees(side, pos.get('entry_price'), buf)
         if be is None:
             return
@@ -2680,7 +2802,8 @@ class TradeManager:
         r = self.update_manual_sl_tp(
             symbol, manual_sl=be, is_shadow=is_shadow,
             origin=self.SRC_AUTO,
-            origin_label=f'Беззбиток після TP-1 (+{buf:g}% комісії)') or {}
+            origin_label=(f'🔱 QM · беззбиток після TP-1 (+{buf:g}%)' if qm
+                          else f'Беззбиток після TP-1 (+{buf:g}% комісії)')) or {}
         if r.get('ok'):
             pos['sl_breakeven'] = True
             # 🏷 Беззбиток — рівень від ВХОДУ, а не від блоку: TF-бейдж знімаємо
@@ -8077,6 +8200,7 @@ class TradeManager:
             'entry_score': pos.get('entry_score'),
         }
         
+        closed = merge_real_parts(closed, pos.get('real_parts'))   # ✂️ 14.12: TP-1 у підсумку угоди
         self._research_attach(closed, pos)   # 🔬 до локу: читає БД аномалій
         with self._lock:
             self._positions.pop(symbol, None)
@@ -9011,6 +9135,7 @@ class TradeManager:
             'ff_exit_close': self._ff_exit_snapshot(symbol),
         }
 
+        closed = merge_real_parts(closed, pos.get('real_parts'))   # ✂️ 14.12: TP-1 у підсумку угоди
         self._research_attach(closed, pos)   # 🔬 до локу: читає БД аномалій
         with self._lock:
             self._positions.pop(symbol, None)
@@ -9059,8 +9184,23 @@ class TradeManager:
             return
         
         new_remaining = remaining - close_qty
-        pos['remaining_qty'] = new_remaining
+        _rp = real_part_row(pos['side'], pos['entry_price'], close_qty, exit_price, pct, reason=reason)
+        with self._lock:
+            pos['remaining_qty'] = new_remaining
+            if _rp:
+                pos.setdefault('real_parts', []).append(_rp)   # ✂️ 14.12: у закриті угоди і P&L
         self._persist_positions()
+        if _rp:
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'closed',
+                             f'✂️ частина {pct:g}% ({_rp["coins"]:g} монет) @ {self._fmt_price(exit_price)} · '
+                             f'рух {_rp["move_pct"]:+.2f}% · реалізовано ≈{_rp["net_usd"]:+.2f}$ '
+                             f'(брутто {_rp["gross_usd"]:+.2f}$ − комісія ≈{_rp["fee_usd"]:.2f}$) · '
+                             f'залишок {new_remaining:g}', side=pos['side'], source='TM',
+                             extra={'reason': reason, 'part': _rp})
+            except Exception:
+                pass
         
         entry = pos['entry_price']
         if pos['side'] == 'LONG':
@@ -10503,7 +10643,9 @@ class TradeManager:
             closed = [_lite_trade(c) for c in self._closed_trades[-STATE_CLOSED_LIMIT:]]
 
             # Stats — real (ТА САМА closed_stats, що й статистика за період)
-            real_stats = closed_stats(self._closed_trades)
+            # ✂️ 14.12: часткові виходи ще відкритих угод — окремі рядки + у P&L
+            real_parts = part_rows_of(self._positions, False)
+            real_stats = closed_stats(self._closed_trades, real_parts)
             
             # Shadow positions snapshot
             shadow_positions = []
@@ -10537,7 +10679,8 @@ class TradeManager:
             
             # Stats — shadow: ТА САМА closed_stats, що й для реальних (панель
             # 🧪 P&L paper малює ті самі картки; $ = нетто paper з комісіями).
-            sh_stats = closed_stats(self._shadow_closed)
+            sh_parts = part_rows_of(self._shadow_positions, True)
+            sh_stats = closed_stats(self._shadow_closed, sh_parts)
             
             # Entry Score validation stats — break down win rate by verdict
             # so the user can see whether the scorer's "good" predictions
@@ -10553,6 +10696,8 @@ class TradeManager:
                 'errors': self._errors,
                 'positions': positions,
                 'closed_trades': closed,
+                'closed_parts': real_parts,
+                'shadow_closed_parts': sh_parts,
                 'stats': {**real_stats, 'entry_score_breakdown': entry_stats},
                 'shadow_positions': shadow_positions,
                 'price_feed': self.price_feed_health(),
@@ -10597,19 +10742,23 @@ class TradeManager:
         closed_stats, що панель «за весь час»."""
         with self._lock:
             src = list(self._shadow_closed if shadow else self._closed_trades)
+            parts = part_rows_of(getattr(self, '_shadow_positions' if shadow else '_positions', None) or {}, shadow)
         lo = float(t_from) if t_from not in (None, '') else None
         hi = float(t_to) if t_to not in (None, '') else None
         sel = [c for c in src
                if (lo is None or float(c.get('closed_at') or 0) >= lo)
                and (hi is None or float(c.get('closed_at') or 0) < hi)]
-        st = closed_stats(sel)
+        psel = [c for c in parts
+                if (lo is None or float(c.get('closed_at') or 0) >= lo)
+                and (hi is None or float(c.get('closed_at') or 0) < hi)]
+        st = closed_stats(sel, psel)
         st['entry_score_breakdown'] = self._compute_entry_score_stats(sel)
         st['from'], st['to'] = lo, hi
         st['oldest_at'] = float(src[0].get('closed_at') or 0) if src else None
         # 💰 База «% депозиту»: баланс на ПОЧАТОК періоду = поточний баланс
         # мінус усе, що закрилось ВІДТОДІ (і в періоді, і після нього).
         st['pnl_since_from_usd'] = round(sum(
-            _trade_usd(c) for c in src
+            _trade_usd(c) for c in list(src) + parts
             if lo is None or float(c.get('closed_at') or 0) >= lo), 2)
         return st
 

@@ -1144,7 +1144,7 @@
       (pOk("ly_sbr") ? sbrCtl() : "") +
       (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "") +
       (pOk("ly_shl") ? shlCtl() : "") +
-      (pOk("sec_signals") ? '<button type="button" data-layer="show_qm" class="ly-qm ' + (IW.show_qm ? "on" : "") + '" title="QM — дорожня карта патерну Quasimodo монети: активний патерн бота і збережена хронологія угод QM (H1 → L1 → голова → MSS, зона QML, вхід / SL / TP1 / TP2)">QM</button>' : "");
+      (pOk("sec_signals") ? '<button type="button" data-layer="show_qm" class="ly-qm ' + (IW.show_qm ? "on" : "") + '" title="QM — дорожня карта патерну Quasimodo монети: активний патерн бота і збережена хронологія угод QM (H1 → L1 → голова → MSS, зона QML, вхід / SL / TP1)">QM</button>' : "");
     liqUi();
   }
 
@@ -2337,12 +2337,28 @@
   /* 🧠 13.12: вердикт Decision по монеті — у шапці графіка, у два рядки
      (той самий `compute_decision`, що банер Decision бота; кеш сервера 30с). */
   var DEC = { sym: "", d: null, at: 0, busy: false };
+  /* 13.12: другий рядок — фактори «за» окремими пунктами ✓ і застереження «попри …» ⚠,
+     без суцільного речення, що обрізалось «…». Повний текст — у підказці. */
+  function decParts(raw) {
+    var t = String(raw || "").trim(), m = t.match(/^(.*?)\s*→\s*підтверджують\s+(LONG|SHORT)\s*(?:\((.*)\))?\s*$/);
+    if (!m) return { plain: t };
+    var why = String(m[3] || "").replace(/^попри\s+/i, "");
+    return { pros: m[1].split(/\s+\+\s+/).filter(Boolean), side: m[2], why: why };
+  }
+  function decHilite(x) { return esc(x).replace(/\b(LONG|SHORT)\b/g, function (m) { return '<b class="' + (m === "LONG" ? "pos" : "neg") + '">' + m + "</b>"; }); }
   function decHead(sym) {
     var d = DEC.sym === sym ? DEC.d : null;
     if (!d || !d.ok || !pOk("sec_terminal")) return "";
     var rec = String(d.recommended || "NEUTRAL"), cls = rec === "LONG" ? "long" : rec === "SHORT" ? "short" : "flat";
-    var l2 = esc(d.rationale || "").replace(/\b(LONG|SHORT)\b/g, function (m) { return '<b class="' + (m === "LONG" ? "pos" : "neg") + '">' + m + "</b>"; });
-    return '<span class="iw-dec dec-' + cls + '" title="' + esc(recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)")) + '">' +
+    var pr = decParts(d.rationale), l2 = "";
+    if (pr.pros) {
+      l2 = pr.pros.map(function (x) { return '<span class="iw-dec-pro">✓ ' + decHilite(x) + "</span>"; }).join("") +
+        (pr.why ? '<span class="iw-dec-why">⚠ ' + "<span>попри</span> " + decHilite(pr.why) + "</span>" : "");
+    } else if (pr.plain) l2 = '<span class="iw-dec-pro">' + decHilite(pr.plain) + "</span>";
+    var tip = recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)") + (d.rationale ? "\n" + d.rationale : "");
+    /* 13.12: уся шапка — у ДВА рядки: 1-й — монета · ціна · PD · POC · OHLC,
+       2-й — вердикт Decision на всю ширину (CSS: order + flex-basis 100%). */
+    return '<span class="iw-dec dec-' + cls + '" title="' + esc(tip) + '">' +
       '<span class="iw-dec-l1"><b class="iw-dec-h">' + esc(d.headline) + "</b>" + (d.verdict_ua ? '<span class="iw-dec-v v-' + esc(d.verdict || "") + '">' + esc(d.verdict_ua) + "</span>" : "") + "</span>" +
       (l2 ? '<span class="iw-dec-l2">' + l2 + "</span>" : "") + "</span>";
   }
@@ -4040,8 +4056,7 @@
       "<td>" + qmScoreCell(r) + "</td>" +
       "<td>" + (p.planned ? '<small class="muted">план </small>' : "") + qmFp(p.entry) + '<br><small class="muted">QML ' + qmFp(r.qml) + "</small></td>" +
       '<td class="neg">' + qmFp(p.sl) + '<br><small class="muted">' + (p.risk_pct != null ? "ризик " + p.risk_pct + "%" : "") + "</small></td>" +
-      '<td class="pos" title="TP1 = точка 4 (екстремум імпульсу) — закриває 50% угоди">' + qmFp(p.tp1) + '<br><small class="muted">' + esc(qmPctTxt(p.entry, p.tp1)) + (p.rr1 != null ? " · " + p.rr1 + "R" : "") + "</small></td>" +
-      '<td class="pos" title="TP2 — закриває все, що лишилось: розширення 0.618 ноги «голова → точка 4», якщо ≥ 2R, інакше 2R">' + qmFp(p.tp2 || p.tgt) + '<br><small class="muted">' + (p.tp2_kind === "ext" ? "0.618" : "2R") + " " + esc(qmPctTxt(p.entry, p.tp2 || p.tgt)) + "</small></td>" +
+      '<td class="pos" title="TP1 = точка 4 (екстремум імпульсу) — закриває 50% угоди; далі SL у беззбиток і трейлінг-стоп ШІ">' + qmFp(p.tp1) + '<br><small class="muted">' + esc(qmPctTxt(p.entry, p.tp1)) + (p.rr1 != null ? " · " + p.rr1 + "R" : "") + "</small></td>" +
       "<td>" + qmAct(r) + "</td></tr>";
   }
   function qmRender() {
@@ -4057,7 +4072,7 @@
     var tb = $("#qm-body"); if (!tb) return;
     var m = QM.meta || {};
     tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
-      '<tr><td colspan="9" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, по яких бот ухвалює рішення про вхід") + "</td></tr>";
+      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, по яких бот ухвалює рішення про вхід") + "</td></tr>";
     var note = $("#qm-note");
     if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
   }
@@ -4109,8 +4124,8 @@
     if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
     if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: p.tp1_kind === "mid" ? "TP1 · 50% — ½ QML→точка 4 (проти тренду)" : "TP1 · 50% — точка 4", dir: dn });
-    var tp2 = p.tp2 || p.tgt;
-    if (tp2) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: tp2, color: "#00e676", label: "TP2 · " + (p.tp2_kind === "ext" ? "0.618" : "2R") + " — решта", dir: dn });
+    /* 13.12: TP2 у QM не використовується — ціль позиції = TP1 (далі БЗ + трейл ШІ) */
+    var tp2 = p.tp1 || p.tgt;
     var pos = null;
     if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);

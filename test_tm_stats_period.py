@@ -57,7 +57,7 @@ def test_get_state_stats_come_from_closed_stats():
     src = open(os.path.join(_HERE, 'detection', 'trade_manager.py'), encoding='utf-8').read()
     i = src.index('    def get_state(self)')
     body = src[i:src.index('\n    def ', i + 10)]
-    _check('closed_stats(self._closed_trades)' in body, '«за весь час» мусить рахуватись тією ж функцією')
+    _check('closed_stats(self._closed_trades' in body, '«за весь час» мусить рахуватись тією ж функцією')
     print('✓ «Усе» і будь-який період рахує ОДНА closed_stats')
 
 
@@ -228,7 +228,7 @@ def test_paper_stats_use_paper_net_usd_and_fees():
     src = open(os.path.join(_HERE, 'detection', 'trade_manager.py'), encoding='utf-8').read()
     i = src.index('    def get_state(self)')
     body = src[i:src.index('\n    def ', i + 10)]
-    _check('closed_stats(self._shadow_closed)' in body, 'shadow_stats — та сама closed_stats')
+    _check('closed_stats(self._shadow_closed' in body, 'shadow_stats — та сама closed_stats')
     print('✓ paper-статистика: нетто paper з комісіями, та сама closed_stats')
 
 

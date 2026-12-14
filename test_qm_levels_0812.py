@@ -7,6 +7,7 @@ import test_quasimodo_0712 as base
 import test_qm_paper_labels_0712 as pl
 
 qm = base.qm
+qm.USE_TP2 = True   # 13.12: TP-2 у QM вимкнено; тут перевіряється старе правило цілей
 ROOT = base.ROOT
 
 
@@ -104,9 +105,10 @@ def test_site_skips_gated_rows_and_shows_tp2():
     app = _src('infosite/js/app.js')
     assert 'function qmScoreCell' in app and 'rec-score-ring' in app[app.index('function qmScoreCell'):]
     rm = app[app.index('function qmRoadmap'):app.index('var QM_TF_SEC')]
-    assert 'TP2 · ' in rm and 'target: tp2' in rm
+    # 13.12: TP2 у QM не використовується — ні лінії на карті, ні колонки
+    assert 'TP2 · ' not in rm and 'tp2 = p.tp1' in rm
     html = _src('infosite/index.html')
-    assert '<th>TP1</th><th>TP2</th>' in html
+    assert '<th>TP1</th><th>TP2</th>' not in html and '<th>TP1</th><th>Рішення по входу</th>' in html
     bot = _src('templates/smart_money.html')
     assert 'qm-paper-rr' in bot and 'paper_min_rr' in bot
 

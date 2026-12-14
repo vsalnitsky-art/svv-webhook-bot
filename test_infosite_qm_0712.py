@@ -50,7 +50,7 @@ def test_xag_case_from_screenshot_is_worked_out():
     assert ip.qm_near_rows([r], now=1100, prices={'XAGUSDT': 45.40}) == []
     # ціна біля входу — можна
     ok = ip.qm_actuality('SHORT', plan, 46.15)
-    assert ok['state'] == 'ok' and ok['rr_now'] > 1.5
+    assert ok['state'] == 'ok' and ok['rr_now'] > 0     # 13.12: ціль = TP1 (TP2 немає)
     # ціна за SL — зламано
     assert ip.qm_actuality('SHORT', plan, 47.5)['state'] == 'stop'
     # ціна між входом і TP1, але R:R з поточної ціни < 1 — запізно
@@ -117,7 +117,7 @@ def test_roadmap_objects_under_node():
     types = [i['type'] for i in out['items']]
     assert types.count('trend') == 3 and 'rect' in types and 'hline' in types and types.count('text') >= 5
     p = out['pos']
-    assert p['type'] == 'short' and p['entry'] == 46.09 and p['stop'] == 47.38 and p['target'] == 43.5
+    assert p['type'] == 'short' and p['entry'] == 46.09 and p['stop'] == 47.38 and p['target'] == 45.61   # 13.12: ціль = TP1 (TP2 немає)
     assert p['time'] == 18000 and p['tag'] == 'qm'
 
 

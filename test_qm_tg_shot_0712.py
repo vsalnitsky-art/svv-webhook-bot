@@ -20,8 +20,9 @@ def _row(stage, price_side='SHORT', **kw):
 
 
 def test_late_and_past_tp1_are_hidden():
-    # кейс зі скріна: STRK SHORT, план 0.07046, ціна 0.05106 — уже за ціллю 2R → не показуємо
-    assert ip.qm_actuality('SHORT', ip.qm_plan(_row('mss')), 0.05106)['state'] == 'tgt'
+    # кейс зі скріна: STRK SHORT, план 0.07046, ціна 0.05106 — пішла далеко від входу → не показуємо
+    # (13.12: TP-2 немає, ціль = TP1 0.04861, ціна до неї ще не дійшла → «запізно»)
+    assert ip.qm_actuality('SHORT', ip.qm_plan(_row('mss')), 0.05106)['state'] == 'late'
     assert ip.qm_actuality('SHORT', ip.qm_plan(_row('mss', tp1=0.069)), 0.0685)['state'] == 'tp1'
     rows = ip.qm_near_rows([_row('mss')], 2000, prices={'STRKUSDT': 0.05106})
     assert rows == []
@@ -49,7 +50,7 @@ def test_tg_baseline_dedup_and_phases():
     new, st = ip.qm_tg_new([dict(other, stage='signal')], st, 500)
     assert len(new) == 1
     txt = ip.qm_tg_text(sig)
-    assert 'СИГНАЛ ВХОДУ' in txt and '#STRKUSDT' in txt and 'SL' in txt and 'TP2' in txt
+    assert 'СИГНАЛ ВХОДУ' in txt and '#STRKUSDT' in txt and 'SL' in txt and 'TP2' not in txt
     assert 'біля зони QML' in ip.qm_tg_text(r)
 
 

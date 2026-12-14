@@ -3,6 +3,7 @@ R:R до входу НЕ вирішує (рахується на вході), т
 import test_quasimodo_0712 as base
 
 qm = base.qm
+qm.USE_TP2 = True   # 13.12: TP-2 у QM вимкнено; тут перевіряється старе правило цілей
 
 
 def _d(side='SHORT', stage='signal'):

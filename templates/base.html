@@ -6,13 +6,14 @@
     <meta name="theme-color" content="#000000">
     <title>{% block title %}VSV Trading Intelligence{% endblock %}</title>
     <link rel="icon" type="image/png" href="/favicon.ico">
+    <script src="/static/js/vsv-logo.js?v=1"></script>
     <link rel="apple-touch-icon" href="/favicon.ico">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="/info/css/style.css?v=288">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/vsv-theme.css') }}?v=303">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/vsv-theme.css') }}?v=304">
     <script src="{{ url_for('static', filename='js/vsv-boot.js') }}?v=2"></script>
     {% block head %}{% endblock %}
 </head>
@@ -34,7 +35,7 @@
     <nav class="navbar vsv-navbar" aria-label="Основна навігація">
         <div class="nav-main">
             <a class="nav-brand" href="{{ url_for('smart_money_page') }}" aria-label="VSV — Smart Money">
-                <span class="brand-mark"><img src="/info/img/logo.png" alt="VSV"></span>
+                <span class="brand-mark"><img src="/info/img/logo-vector.svg?v=325" alt="VSV"></span>
                 <span class="brand-copy"><b>VSV</b><small>TRADING INTELLIGENCE</small></span>
             </a>
             <div class="nav-links">
@@ -71,7 +72,7 @@
     <script src="/info/js/i18n-dictionaries.js?v=276"></script>
     <script src="/info/js/i18n-patterns.js?v=275"></script>
     <script src="/info/js/i18n-market.js?v=275"></script>
-    <script src="/info/js/i18n-ui.js?v=297"></script>
+    <script src="/info/js/i18n-ui.js?v=298"></script>
     <script src="/info/js/i18n.js?v=275"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>

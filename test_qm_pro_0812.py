@@ -7,6 +7,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 spec = importlib.util.spec_from_file_location('qm', os.path.join(ROOT, 'detection', 'quasimodo.py'))
 qm = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(qm)
+qm.USE_TP2 = True   # 13.12: TP-2 у QM вимкнено; тут перевіряється старе правило цілей
 spec2 = importlib.util.spec_from_file_location('tq', os.path.join(ROOT, 'test_quasimodo_0712.py'))
 tq = importlib.util.module_from_spec(spec2)
 spec2.loader.exec_module(tq)

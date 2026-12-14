@@ -493,3 +493,22 @@ body.vsv-bot-body .empty-state{padding:12px}
   body.vsv-bot-body .sm-layout{grid-template-columns:minmax(0,1fr) 276px!important}
   body.vsv-bot-body .sm-layout>.sm-watchlist{order:2}
 }
+/* 13.12 вибір лого на сторінках бота (дзеркало інфосайту) */
+.vsv-logo-wrap{position:relative;display:flex;align-items:center;margin-right:6px}
+.vsv-logo-btn{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid #2a2f38;border-radius:8px;background:#121418;cursor:pointer}
+.vsv-logo-btn:hover{border-color:#4b5563}
+.vsv-logo-btn img{width:22px;height:22px;object-fit:contain}
+.vsv-logo-pop{position:absolute;z-index:200;top:40px;right:0;width:300px;padding:10px;background:#15171c;border:1px solid #2a2f38;border-radius:8px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+.vsv-logo-pop[hidden]{display:none}
+.vsv-logo-head{display:flex;flex-direction:column;padding:2px 4px 9px;border-bottom:1px solid #22262e}
+.vsv-logo-head b{font-size:12.5px;color:#e5e7eb}.vsv-logo-head small{font-size:10px;color:#8b93a7}
+.vsv-logo-opt{display:grid;grid-template-columns:50px minmax(0,1fr) 14px;align-items:center;gap:10px;width:100%;min-height:58px;margin-top:4px;padding:5px 8px;text-align:left;background:transparent;border:1px solid transparent;border-radius:6px;color:#c9ced8;cursor:pointer}
+.vsv-logo-opt:hover{background:#1c2027}
+.vsv-logo-opt.on{background:rgba(250,204,21,.07);border-color:rgba(250,204,21,.35);color:#fff}
+.vsv-logo-opt .pv{display:grid;place-items:center;width:48px;height:48px;background:#0d0f12;border:1px solid #22262e;border-radius:6px}
+.vsv-logo-opt .pv img{width:42px;height:42px;object-fit:contain}
+.vsv-logo-opt>span:nth-child(2){display:flex;flex-direction:column;min-width:0}
+.vsv-logo-opt b{font-size:12px}.vsv-logo-opt small{font-size:9.5px;color:#8b93a7}
+.vsv-logo-opt>i{width:12px;height:12px;border:1px solid #3a404b;border-radius:50%}
+.vsv-logo-opt.on>i{border:4px solid #facc15}
+.nav-brand .brand-mark img,.topbar .brand img{object-fit:contain}

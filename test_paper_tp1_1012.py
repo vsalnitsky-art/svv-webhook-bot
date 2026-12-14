@@ -48,7 +48,7 @@ def test_lot_floor_and_split():
 def test_funding_like_bybit():
     # ставка 0.01% · розрахунок о 1000 · позиція відкрита ДО нього
     r, at, st = tm.paper_funding_step({}, 0.0001, 1000, 900, 100)
-    _ok(r is None and st == {'next_t': 1000, 'rate': 0.0001}, 'перший погляд — лише запам’ятати')
+    _ok(r is None and st.get('next_t') == 1000 and st.get('rate') == 0.0001 and not st.get('done'), 'перший погляд — лише запам’ятати')
     r, at, st = tm.paper_funding_step(st, 0.0002, 1000 + 28800, 1001, 100)
     _ok(r == 0.0001 and at == 1000 and st['next_t'] == 29800, 'розрахунок за ставкою ДО моменту')
     r, at, _ = tm.paper_funding_step({'next_t': 1000, 'rate': 0.0001}, 0.0, 29800, 1001, 1500)

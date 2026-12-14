@@ -1815,10 +1815,11 @@ body.full{align-items:flex-start;justify-content:flex-start}
 .fullcard{max-width:1560px!important;width:calc(100vw - 32px);margin:16px auto!important}
 </style>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/css/vsv-theme.css?v=303">
+<link rel="stylesheet" href="/static/css/vsv-theme.css?v=304">
+<script src="/static/js/vsv-logo.js?v=1"></script>
 </head><body class="vsv-bot-body vsv-auth-body {{ 'full' if full else '' }}">
 <div class="card {{ 'fullcard' if full else '' }}" style="max-width:{{width or 400}}px">
-{% if not full %}<img class="brandlogo" src="/info/img/logo.png" alt="VSV" onerror="this.style.display='none'">{% endif %}
+{% if not full %}<img class="brandlogo" src="/info/img/logo-vector.svg?v=325" alt="VSV" onerror="this.style.display='none'">{% endif %}
 {{body|safe}}</div>
 <script>{{script|safe}}</script>
 <script src="/static/js/vsv-theme.js?v=300"></script></body></html>"""

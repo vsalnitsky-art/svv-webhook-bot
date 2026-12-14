@@ -22,6 +22,7 @@
 import json
 import os
 import threading
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional, Tuple
@@ -2881,6 +2882,12 @@ def _anom_send_default(symbol, text):
     return ip.anom_personal_send(symbol, text)
 
 
+def block_sig(why) -> str:
+    """ЧИСТА (14.12): «суть» причини відмови — без чисел, щоб анти-флуд 🧾 Логу
+    не плутав «R 0.61» і «R 0.6» (або «3 / 90 хв» і «4 / 90 хв») з новою причиною."""
+    return re.sub(r'[-−+]?\d+(?:[.,]\d+)?', '#', str(why or ''))
+
+
 class AiEngine:
     def __init__(self, db=None, md=None, scanner=None, tm=None, clock=time.time,
                  anom_subs=None, anom_send=None, anom_alarm=None, anom_trade=None):
@@ -3886,7 +3893,11 @@ class AiEngine:
         """Власна відмова ШІ → 🧾 Лог ОДИН раз (та сама причина — раз на 15 хв)."""
         k = f'{S}|{side}'
         last = self._ai_block.get(k)
-        if last and last[0] == why and now - float(last[1] or 0) < BLOCK_LOG_GAP:
+        # 🐞 14.12 (лог: XAU SHORT 85 рядків, XAG SHORT 62 за ніч): у причині стоять
+        # ЧИСЛА (R 0.61 / 0.6, стоп −1.026% / −1.004%, «0 / 90 хв»), тож «та сама
+        # причина» щотакту виглядала новою. Порівнюємо СУТЬ — причину без чисел.
+        sig = block_sig(why)
+        if last and block_sig(last[0]) == sig and now - float(last[1] or 0) < BLOCK_LOG_GAP:
             return
         self._ai_block[k] = [why, now]
         self._ai_log(S, 'rejected', f'🤖 ШІ {side}: {why}', side=side)
