@@ -1429,3 +1429,8 @@ body.pp-none .pm-pp{display:none!important}
 .ut-open-k{font-size:11px;font-weight:600;color:var(--txt-dim);margin-right:4px}
 .ut-grp{border:1px solid var(--line);border-radius:6px;padding:8px 10px 10px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px}
 .ut-grp legend{font-size:11px;font-weight:600;color:var(--txt-dim);padding:0 4px}
+/* 15.12: ✋ «Відкрити угоду» — у шапці PAPER поруч із «Період» (місце тримається на «Бот») */
+.pp-open-slot{display:flex;align-items:center}.pp-open-slot:empty{display:none}
+.pp-open-slot .ut-open{margin:0;padding:4px 8px;gap:6px}.pp-open-slot .ut-open input{width:90px;padding:5px 8px}
+.pp-open-slot .ut-open .tglink-btn{padding:5px 10px}
+#pp-log-slot .pp-h{margin-top:14px}

@@ -23,8 +23,10 @@ def _fn(js, name):
 def test_one_card_with_tabs():
     js = _src('infosite/js/app.js')
     tabs = _fn(js, 'utTabs')
-    for k in ('"paper"', '"real"', '"set"', '"log"'):
+    for k in ('"paper"', '"real"', '"set"'):
         assert k in tabs, k
+    # 15.12 (друга правка): журнал — не вкладка, а блок після закритих угод
+    assert '"log"' not in tabs
     rt = _fn(js, 'renderTrade')
     # PAPER переноситься всередину, а не малюється вдруге
     assert 'ppDock($("#ut-pp-host"))' in rt and 'data-utpanel="paper"' in rt
@@ -58,9 +60,58 @@ def test_open_bar_book_is_fixed_by_tab():
 
 def test_translations():
     i18n = _src('infosite/js/i18n-ui.js')
-    for k in ('🧪 Тестовий рахунок', '🏦 Реальний рахунок', '⚙ Налаштування', '🧾 Журнал',
+    for k in ('🧪 Тестовий рахунок', '🏦 Реальний рахунок', '⚙ Налаштування',
               '✋ Відкрити угоду', 'Відкриті реальні угоди'):
         assert re.search(re.escape('"' + k + '"'), i18n), k
+
+
+
+
+def test_open_bar_beside_period_and_log_after_closed_1512():
+    """15.12: ✋ «Відкрити угоду» — у шапці PAPER одразу за «Період» (місце
+    тримається на «Бот» → шапка не стрибає); журнал — після закритих угод."""
+    html = _src('infosite/index.html')
+    assert html.index('id="pp-period"') < html.index('id="pp-open-slot"') < html.index('id="pp-kpis"')
+    assert html.index('id="pp-closed-body"') < html.index('id="pp-log-slot"') < html.index('</section>', html.index('id="pp-closed-body"'))
+    js = _src('infosite/js/app.js')
+    dock = _fn(js, 'ppDock')
+    assert '#pp-open-slot' in dock and 'utOpenBar("paper")' in dock
+    ex = _fn(js, 'utPaperExtrasPaint')
+    assert 'visibility' in ex and '#pp-log-slot' in ex and 'utLogBlock' in ex
+    real = _fn(js, 'utRealHTML')
+    assert real.index('Закриті реальні угоди') < real.index('utLogBlock(d)')
+
+
+def test_user_paper_price_without_keys_1512():
+    """15.12: «Could not fetch current price» — тестовий рахунок без ключів
+    бере публічну ціну бота (ключі користувача / бота не змішуються)."""
+    src = _src('detection/user_tm.py')
+    a = src.index('def _get_current_price'); b = src.index('def _paper_lot')
+    body = src[a:b]
+    assert 'super()._get_current_price' in body and '_bot_tm()' in body
+    import detection.user_tm as ut
+
+    class _Bot:
+        def _get_current_price(self, s, cache_only=False):
+            return 100.0 if s == 'BTCUSDT' else None
+
+        def _paper_lot(self, s):
+            return 0.001, 0.001
+    t = ut.UserTradeManager.__new__(ut.UserTradeManager)
+    t.bybit = None; t.scanner = None; t.owner_uid = 7
+    old = ut._bot_tm
+    ut._bot_tm = lambda: _Bot()
+    try:
+        import detection.price_feed as pf
+        oldf = pf.get_price_feed
+        pf.get_price_feed = lambda b=None: None
+        try:
+            assert t._get_current_price('BTCUSDT') == 100.0
+            assert t._paper_lot('BTCUSDT') == (0.001, 0.001)
+        finally:
+            pf.get_price_feed = oldf
+    finally:
+        ut._bot_tm = old
 
 
 if __name__ == '__main__':

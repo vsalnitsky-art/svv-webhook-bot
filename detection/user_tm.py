@@ -170,6 +170,49 @@ class UserTradeManager(TradeManager):
             pass
         self.mirror_sync(force=True)
 
+    # ── ціна (15.12: «Could not fetch current price» на тестовому рахунку) ──
+    def _feed(self):
+        """Спільна ⚡ стрічка цін бота — і для рахунку БЕЗ ключів біржі
+        (тестовий термінал): ціна публічна, ключі для неї не потрібні."""
+        try:
+            from detection.price_feed import get_price_feed
+            return get_price_feed(None)
+        except Exception:
+            return None
+
+    def _get_current_price(self, symbol: str, cache_only: bool = False):
+        """Ціна з власних джерел; немає (немає ключів → немає конектора, монети
+        нема в скані) → ціна Trade Manager бота. Це ПУБЛІЧНА ринкова ціна:
+        ключі бота тут не використовуються ні для чого, крім читання тікера."""
+        try:
+            p = super()._get_current_price(symbol, cache_only=cache_only)
+        except Exception:
+            p = None
+        if p:
+            return p
+        bt = _bot_tm()
+        if bt is None or bt is self:
+            return None
+        try:
+            p = bt._get_current_price(symbol, cache_only=cache_only)
+        except Exception:
+            p = None
+        if p:
+            self._px_note(symbol, 'bot', time.time())
+        return p or None
+
+    def _paper_lot(self, symbol: str):
+        """Крок лоту без власного конектора — з інструментів бота (публічні)."""
+        if self.bybit is not None:
+            return super()._paper_lot(symbol)
+        bt = _bot_tm()
+        if bt is None or bt is self:
+            return 0.0, 0.0
+        try:
+            return bt._paper_lot(symbol)
+        except Exception:
+            return 0.0, 0.0
+
     # ── ізоляція ──────────────────────────────────────────────────────────
     @staticmethod
     def _ai_owned(pos) -> bool:

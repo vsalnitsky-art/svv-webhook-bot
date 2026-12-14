@@ -532,7 +532,6 @@
     if (ppSources().length) out.push(["paper", TR.is_admin ? "🧪 Тестові угоди бота" : "🧪 Тестовий рахунок"]);
     if (!TR.is_admin && bk.indexOf("real") >= 0) out.push(["real", "🏦 Реальний рахунок"]);
     out.push(["set", TR.is_admin ? "⚙ Trade Manager бота" : "⚙ Налаштування"]);
-    if (!TR.is_admin && UT.d) out.push(["log", "🧾 Журнал"]);
     return out;
   }
   function utTab() {
@@ -563,7 +562,23 @@
           return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td>' + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
             '</td><td class="trade-side-cell">' + tradeSideHtml(c.side) +
             '</td><td class="r ' + (v >= 0 ? "pp-long" : "pp-short") + '">' + (v >= 0 ? "+" : "") + v.toFixed(2) + "%</td><td>" + esc((typeof PP_REASON !== "undefined" && PP_REASON[c.reason]) || c.reason || "") + "</td></tr>";
-        }).join("") || '<tr><td colspan="5" class="muted">Ще немає</td></tr>') + "</tbody></table></div>";
+        }).join("") || '<tr><td colspan="5" class="muted">Ще немає</td></tr>') + "</tbody></table></div>" +
+      utLogBlock(d);
+  }
+  // 🧾 Журнал — одразу ПІСЛЯ таблиці закритих угод (15.12), а не окремою вкладкою.
+  function utLogBlock(d) {
+    return '<h3 class="pp-h"><span class="section-title">🧾 Журнал</span></h3>' + utLogHTML(d);
+  }
+  /* ✋ «Відкрити угоду» стоїть у шапці PAPER поруч із «Період» (15.12). Місце під
+     нею тримається і на «Бот» (visibility), щоб шапка не стрибала при
+     перемиканні «Мої / Бот»; лише одне джерело без власних угод — прибрано. */
+  function utPaperExtrasPaint() {
+    var src = ppSrc(), own = !TR.is_admin && !IW.isAdmin && src === "own";
+    var hasOwn = ppSources().indexOf("own") >= 0 && !TR.is_admin && !IW.isAdmin;
+    var ob = $("#ut-open-paper");
+    if (ob) { ob.style.display = hasOwn ? "" : "none"; ob.style.visibility = own ? "visible" : "hidden"; }
+    var lg = $("#pp-log-slot");
+    if (lg) lg.innerHTML = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : "";
   }
   function utSetHTML(d) {
     var tm = TR.tm || {};
@@ -612,7 +627,10 @@
   function ppDock(host) {
     var pc = $("#pp-card"), anchor = $("#pp-anchor"); if (!pc) return;
     var to = host || anchor; if (!to || pc.parentNode === to) return;
-    to.appendChild(pc); pc.classList.toggle("pp-docked", !!host); ppFitTradeTables();
+    to.appendChild(pc); pc.classList.toggle("pp-docked", !!host);
+    var slot = $("#pp-open-slot"); if (slot) slot.innerHTML = host ? '<div id="ut-open-paper" style="display:none">' + utOpenBar("paper") + "</div>" : "";
+    var lg = $("#pp-log-slot"); if (lg && !host) lg.innerHTML = "";
+    ppFitTradeTables();
   }
   function utTabCount(k) {
     if (k === "paper") return PP.last && PP.last.positions ? PP.last.positions.length : 0;
@@ -632,8 +650,7 @@
   function utPaint() {
     var r = $("#ut-p-real"); if (r) r.innerHTML = utRealHTML(UT.d);
     var s = $("#ut-p-set"); if (s && !(s.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) s.innerHTML = utSetHTML(UT.d);
-    var l = $("#ut-p-log"); if (l) l.innerHTML = utLogHTML(UT.d);
-    var ob = $("#ut-open-paper"); if (ob) ob.style.display = (!TR.is_admin && ppSrc() === "own") ? "" : "none";
+    utPaperExtrasPaint();
     var dl = $("#ut-syms"); if (dl) dl.innerHTML = (IW.wl || []).map(function (x) { return '<option value="' + esc(x.replace(/USDT$/, "")) + '">'; }).join("");
     if (TR._shellSig && TR._shellSig !== utShellSig()) { renderTrade(); return; }
     utTabsPaint();
@@ -743,10 +760,9 @@
       body.innerHTML = '<div class="pp-period ut-tabs" id="ut-tabs" role="tablist"></div>' +
         '<datalist id="ut-syms"></datalist>' +
         '<div id="tr-msg" class="tr-msg" style="display:none"></div><div id="ut-msg" class="tr-msg" style="display:none"></div>' +
-        '<div class="ut-panel" data-utpanel="paper"><div id="ut-open-paper" style="display:none">' + utOpenBar("paper") + '</div><div id="ut-pp-host"></div></div>' +
+        '<div class="ut-panel" data-utpanel="paper"><div id="ut-pp-host"></div></div>' +
         '<div class="ut-panel" data-utpanel="real" id="ut-p-real"></div>' +
-        '<div class="ut-panel" data-utpanel="set" id="ut-p-set"></div>' +
-        '<div class="ut-panel" data-utpanel="log" id="ut-p-log"></div>';
+        '<div class="ut-panel" data-utpanel="set" id="ut-p-set"></div>';
       TR._shellSig = sig;
       if (ppSources().length) { ppDock($("#ut-pp-host")); loadPaper(); }
     }
@@ -3383,7 +3399,7 @@
     var t = $("#pp-title"), sm = $("#pp-sub");
     if (t) t.textContent = src === "own" ? "P&L · Мої тестові угоди" : "P&L · Тестові угоди бота";
     if (sm) sm.textContent = src === "own" ? "Ваш власний віртуальний рахунок" : "Результати без реального ризику";
-    var ob = $("#ut-open-paper"); if (ob) ob.style.display = (!IW.isAdmin && src === "own") ? "" : "none";
+    if (typeof utPaperExtrasPaint === "function") utPaperExtrasPaint();
     var sw = $("#pp-src");
     if (sw) {
       sw.style.display = L.length > 1 ? "" : "none";
