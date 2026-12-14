@@ -101,10 +101,22 @@ def test_decision_colors_like_bot_and_stc_label():
     js = fn + "console.log(JSON.stringify(['CTR перепроданість (STC 0)','HTF SHORT','Ціна в Premium','Equilibrium','LONG'].map(decSideCls)))"
     out = json.loads(subprocess.run(['node', '-e', js], capture_output=True, text=True).stdout)
     assert out == [' pos', ' neg', ' neg', ' eq', ' pos'], out
-    pe = R('detection/position_evaluator.py'); dc = R('detection/decision_center.py')
-    assert 'CTR {zone} (STC {stc_v:.0f})' in pe and '({zone}, STC {stc_v})' in dc
+    # 14.12 (друга правка): STC — СЛОВАМИ, а не числом («STC 0» читалось як «нічого»)
+    import importlib.util as _u
+    sp = _u.spec_from_file_location('pe_w', 'detection/position_evaluator.py')
+    pe = _u.module_from_spec(sp); sp.loader.exec_module(pe)
+    w = pe.ctr_zone_words
+    assert [w(0), w(10), w(20), w(50), w(80), w(90), w(100)] == [
+        'максимальна перепроданість', 'сильна перепроданість', 'помірна перепроданість',
+        'середина циклу CTR', 'помірна перекупленість', 'сильна перекупленість',
+        'максимальна перекупленість']
+    assert pe._score_ctr_zone('LONG', {'stc': 0}, 20)[1] == 'CTR максимальна перепроданість: +20'
+    dc = R('detection/decision_center.py')
+    assert 'STC {' not in dc and 'STC {' not in R('detection/position_evaluator.py')
+    assert '_ctr_words(' in dc
     i18 = R('infosite/js/i18n-ui.js')
-    for k in ('"CTR перепроданість (STC {})"', '"перекупленість, STC {}"'):
+    for k in ('"CTR максимальна перепроданість"', '"максимальна перекупленість"',
+              '"CTR максимальна перепроданість: {}"'):
         assert k in i18, k
 
 

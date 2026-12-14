@@ -63,6 +63,21 @@ from typing import Dict, List, Optional, Tuple
 import math
 
 
+def _ctr_words(stc) -> str:
+    """Стан CTR словами — ЄДИНЕ правило в position_evaluator.ctr_zone_words."""
+    try:
+        from detection.position_evaluator import ctr_zone_words
+    except Exception:
+        import importlib.util as _u, os as _o, sys as _s
+        m = _s.modules.get('vsv_pe_words')
+        if m is None:
+            sp = _u.spec_from_file_location(
+                'vsv_pe_words', _o.path.join(_o.path.dirname(__file__), 'position_evaluator.py'))
+            m = _u.module_from_spec(sp); sp.loader.exec_module(m); _s.modules['vsv_pe_words'] = m
+        ctr_zone_words = m.ctr_zone_words
+    return ctr_zone_words(stc)
+
+
 # Softmax temperature — calibrated so probabilities reflect ADVISORY
 # confidence, not false certainty. Higher temp = cooler, less extreme.
 #   |scoreΔ|=10  →  ~56/44
@@ -143,7 +158,8 @@ def _build_rationale(recommended: str,
             side_lbl = 'LONG' if side > 0 else 'SHORT' if side < 0 else 'змішаний'
             bits.append(f"Прогноз {side_lbl} {forecast.get('confidence')}%")
         if ctr and ctr.get('last_dir'):
-            bits.append(f"CTR {ctr['last_dir']} (STC {int(ctr.get('stc', 0))})")
+            _w = _ctr_words(ctr.get('stc'))
+            bits.append(f"CTR {ctr['last_dir']}" + (f" ({_w})" if _w else ''))
         if not bits:
             return "Немає сильних напрямкових сигналів — чекати збігу"
         return "Змішані сигнали: " + ", ".join(bits) + " — чіткої переваги немає"
@@ -183,9 +199,8 @@ def _build_rationale(recommended: str,
     # When the score was capped for riding into a CTR cycle extreme, say so
     # plainly — this is the single most important caveat for the trader.
     if ctr_conflict:
-        stc_v = int((ctr or {}).get('stc', 0))
-        zone = 'перепроданість' if stc_v <= 50 else 'перекупленість'
-        base += f" — ⚠ обмежено: вхід у зону розвороту CTR ({zone}, STC {stc_v})"
+        _w = _ctr_words((ctr or {}).get('stc'))
+        base += " — ⚠ обмежено: вхід у зону розвороту CTR" + (f" ({_w})" if _w else '')
     return base
 
 

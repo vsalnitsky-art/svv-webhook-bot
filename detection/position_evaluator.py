@@ -303,6 +303,35 @@ def _score_ctr_alignment(side: str, ctr: Optional[Dict], weight: float) -> Tuple
     return score, label
 
 
+# 14.12: STC — осцилятор 0..100. Число «STC 0» читалось як «нічого немає», хоча це
+# МАКСИМАЛЬНА перепроданість. Тому показуємо СЛОВАМИ (число — лише в підказці).
+CTR_ZONE_WORDS = (
+    (5, 'максимальна перепроданість'), (15, 'сильна перепроданість'),
+    (25, 'помірна перепроданість'), (75, 'середина циклу CTR'),
+    (85, 'помірна перекупленість'), (95, 'сильна перекупленість'),
+    (101, 'максимальна перекупленість'),
+)
+
+
+def ctr_zone_words(stc) -> str:
+    """ЧИСТА: стан циклу CTR словами за STC (0 = максимальна перепроданість,
+    100 = максимальна перекупленість). Немає значення → ''."""
+    try:
+        v = float(stc)
+    except (TypeError, ValueError):
+        return ''
+    if v < 25:
+        for lim, w in CTR_ZONE_WORDS[:3]:
+            if v <= lim:
+                return w
+    if v <= 75:
+        return CTR_ZONE_WORDS[3][1]
+    for lim, w in CTR_ZONE_WORDS[4:]:
+        if v < lim:
+            return w
+    return CTR_ZONE_WORDS[-1][1]
+
+
 def _score_ctr_zone(side: str, ctr: Optional[Dict], weight: float) -> Tuple[float, str]:
     """CTR zone is reversal-risk indicator (independent of cycle direction):
         STC ≥ 75 (Overbought) → reversal-down risk
@@ -341,12 +370,12 @@ def _score_ctr_zone(side: str, ctr: Optional[Dict], weight: float) -> Tuple[floa
         sign = 1 if side == 'LONG' else -1
         score = weight * intensity * sign
     else:
-        return 0.0, f'CTR зона: середина ({stc_v:.0f}%)'
+        return 0.0, 'CTR зона: середина циклу'
 
     # STC is a 0..100 oscillator → show as % so the number reads clearly.
     # 14.12: STC — осцилятор 0..100, а НЕ «відсоток перепроданості»: STC 0 —
     # це МАКСИМАЛЬНА перепроданість, а «(0%)» читалось як «її немає».
-    label = f"CTR {zone} (STC {stc_v:.0f}): {'+' if score >= 0 else ''}{score:.0f}"
+    label = f"CTR {ctr_zone_words(stc_v)}: {'+' if score >= 0 else ''}{score:.0f}"
     return score, label
 
 
