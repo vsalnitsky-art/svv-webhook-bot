@@ -615,7 +615,9 @@ SBR_TFS = ('1h', '4h')       # SBR — TF рушія бота («останні�
 # 🔔 02.12 (ЗАМІЩУЄ 16.11/17.11): вибір SBR на інфосайті — ЛИШЕ 1H і 4H, і для
 # особистих підписок WATCHLIST, і для графіка. Сигнали обраного TF стають на
 # свічку графіка будь-якого TF (snapSec), інший TF рахує фоновий потік.
-SBR_SUB_TFS = SBR_TFS
+# 🔔 15.12: особисті підписки — ще й 15M (лише сигнали Score = 100%, те саме правило,
+# що на графіку: `SBR_MIN_SCORE`).
+SBR_SUB_TFS = ('15m',) + SBR_TFS
 SBR_CHART = '1h'             # дефолт вибору SBR на графіку
 SBR_CHART_TFS = ('15m',) + SBR_TFS
 # 🔔 02.12 (друга правка): 15m повернуто ЛИШЕ для графіка і ЛИШЕ сигнали Score = 100%.
@@ -1764,13 +1766,24 @@ def sbr_tfs_map(subs):
     return out
 
 
+def sbr_sub_score_ok(tf, sig):
+    """ЧИСТА: сигнал TF зі стелею Score (15m — лише 100%) проходить у підписку?"""
+    ms = SBR_MIN_SCORE.get(str(tf).lower())
+    if ms is None:
+        return True
+    try:
+        return float((sig or {}).get('score') or 0) >= ms - 1e-6
+    except (TypeError, ValueError):
+        return False
+
+
 def sbr_recipients(subs, symbol, items):
     """ЧИСТА: {chat_id: [(tf, сигнал)…]} — хто що отримує з цих сигналів."""
     S = norm_symbol(symbol)
     out = {}
     for chat, sub in subs or []:
         tfs = sbr_norm(sub).get(S) or []
-        got = [(tf, sig) for tf, sig in items if tf in tfs]
+        got = [(tf, sig) for tf, sig in items if tf in tfs and sbr_sub_score_ok(tf, sig)]
         if got:
             out[str(chat)] = got
     return out
@@ -1909,6 +1922,9 @@ _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at'
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
                       'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price')
 _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
+# 👤 15.12: окремий кеш на КОЖЕН Trade Manager (бот + особисті TM користувачів) —
+# інакше знімок однієї книги віддавався б іншому власнику.
+_paper_caches = {}
 
 
 def paper_pos_view(p, spring=None):
@@ -1948,10 +1964,11 @@ def _paper_snapshot(tm):
     Кеш живе ≤ PAPER_TTL І лише поки склад книги не змінився."""
     now = time.time()
     sig = paper_book_sig(tm)
+    cache = paper_cache_for(tm)
     with _lock:
-        if (_paper_cache['data'] and now - _paper_cache['at'] < PAPER_TTL
-                and sig is not None and sig == _paper_cache['sig']):
-            return _paper_cache['data']
+        if (cache['data'] and now - cache['at'] < PAPER_TTL
+                and sig is not None and sig == cache['sig']):
+            return cache['data']
     st = tm.get_state()
     pos = st.get('shadow_positions') or []
     spr = {}
@@ -2013,8 +2030,31 @@ def _paper_snapshot(tm):
         'test_mode': bool((st.get('settings') or {}).get('test_mode', True)),
     }
     with _lock:
-        _paper_cache.update(at=now, data=data, sig=sig)
+        cache.update(at=now, data=data, sig=sig)
     return data
+
+
+def paper_cache_for(tm):
+    """Кеш знімка paper-книги САМЕ цього Trade Manager (бот — спільний
+    `_paper_cache`, користувач — свій запис за uid власника)."""
+    uid = getattr(tm, 'owner_uid', None)
+    if uid is None:
+        return _paper_cache
+    with _lock:
+        return _paper_caches.setdefault(str(uid), {'at': 0.0, 'data': None, 'sig': None})
+
+
+def paper_source(perms, is_admin, want_own):
+    """ЧИСТА: чию paper-книгу показати → 'bot' | 'own' | None (немає права).
+    Адміністратор — завжди бот (його тестова книга і є книга бота).
+    Користувач: own — його власна (право 🧪 «Тестовий термінал»), bot —
+    перегляд книги бота (право «P&L тестових угод бота»)."""
+    p = perms or {}
+    if is_admin:
+        return 'bot' if p.get('sec_paper', True) else None
+    if want_own:
+        return 'own' if p.get('term_paper') else None
+    return 'bot' if p.get('sec_paper') else None
 
 
 # ── 💧 ПРОФІЛЬ ЛІКВІДНОСТІ на графіку кабінету (вимога 09.11) ──────────────
@@ -4008,18 +4048,39 @@ def register_info_portal(app):
             return jsonify({'ok': True, 'same': True, 'sig': p['sig']})
         return jsonify(ohlc_since(p, a.get('since')))
 
+    def _paper_tm():
+        """→ (TM, 'bot'|'own', відповідь-відмова|None). `?own=1` — ВЛАСНА
+        тестова книга користувача (його особистий TM, 15.12)."""
+        u = _me()
+        own = request.args.get('own') in ('1', 'true')
+        src = paper_source(_perms(u), bool(getattr(u, 'is_admin', False)), own)
+        if src is None:
+            return None, None, _no('term_paper' if own else 'sec_paper')
+        if src == 'own':
+            try:
+                from detection import user_tm
+                tm = user_tm.ensure(u.id, u.email)
+            except Exception:
+                tm = None
+            if tm is None:
+                return None, src, jsonify({'ok': False, 'reason': 'Ваш тестовий рахунок ще не створено'})
+            return tm, src, None
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return None, src, jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        return tm, src, None
+
     @app.route('/api/info/paper')
     def api_info_paper():
         """🧪 Тестові угоди бота: віртуальний рахунок, статистика за період
         (?from&to — межі дня рахує сторінка за годинником ПК), відкриті й
         останні закриті paper-угоди. Лише читання."""
-        if not _perms().get('sec_paper'):
-            return _no('sec_paper')
-        from detection.trade_manager import get_trade_manager
-        tm = get_trade_manager()
-        if not tm:
-            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        tm, src, err = _paper_tm()
+        if err is not None:
+            return err
         d = dict(_paper_snapshot(tm))
+        d['source'] = src
         a = request.args
         if a.get('from') or a.get('to'):
             try:
@@ -4082,12 +4143,9 @@ def register_info_portal(app):
     @app.route('/api/info/paper/days')
     def api_info_paper_days():
         """📅 Дні з закритими paper-угодами — для календаря."""
-        if not _perms().get('sec_paper'):
-            return _no('sec_paper')
-        from detection.trade_manager import get_trade_manager
-        tm = get_trade_manager()
-        if not tm:
-            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        tm, _src, err = _paper_tm()
+        if err is not None:
+            return err
         r = jsonify({'ok': True, 'items': tm.trade_days(shadow=True)})
         r.headers['Cache-Control'] = 'no-store'
         return r

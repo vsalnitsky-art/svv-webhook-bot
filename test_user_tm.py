@@ -133,23 +133,11 @@ def test_user_keys_are_per_owner_and_refuse_bot_keys():
 def test_keys_route_split_by_owner():
     src = _src('web/user_trading.py')
     ko = _fn('web/user_trading.py', 'keys_owner')
-    assert "return 'bot'" in ko and "'user' if user_books(u)" in ko
+    assert "return 'bot'" in ko and "'user' if 'real' in user_books(u)" in ko   # 15.12: ключі — лише для реальних
     km = src[src.index('def _keys_mod'):src.index('def _out')]
     assert 'exchange_keys' in km and 'user_keys' in km
     # ключі користувача викликаються ЛИШЕ з його uid
     assert 'm.save(u.id, k, sc)' in src and 'm.status(u.id)' in src
-
-
-def test_user_trades_never_go_to_bot_tm():
-    plan = _fn('web/user_trading.py', 'trade_plan')
-    assert 'is_admin_sub(t)' in plan
-    import importlib
-    UT = _load('web.user_trading_t2', 'web/user_trading.py')
-    subs = [(1, 'adm@x', {'enabled': True, 'coins': {'BTCUSDT': 'real'}, 'admin': True}),
-            (2, 'u@x', {'enabled': True, 'coins': {'BTCUSDT': 'real'}, 'admin': False})]
-    assert UT.trade_plan(subs, 'BTCUSDT') == {'real': ['adm@x']}
-    assert UT.user_plan(subs, 'BTCUSDT') == [(2, 'u@x', 'real')]
-    assert 'admin=bool(u.is_admin)' in _src('web/auth.py')
 
 
 # ── 👤 ізоляція TM ─────────────────────────────────────────────────────────
@@ -241,7 +229,7 @@ def test_tm_appears_only_after_approval_and_keys():
     g = _src('web/user_trading.py')
     assert "'need_keys': True" in g
     js = _src('infosite/js/app.js')
-    assert '(TR.tm || {}).need_keys' in js and 'Підключіть <b>свої</b> ключі API' in js
+    assert '(TR.tm || {}).need_keys' in js and 'підключіть <b>свої</b> ключі API' in js and 'trKeysLink()' in js
 
 
 def test_bot_tm_does_not_touch_ff_or_ai_from_user_tm():
@@ -275,7 +263,6 @@ def test_paper_is_admin_only_for_user_tm():
     assert not any(str(k).startswith('paper_') or k == 'test_mode' for k in v['settings'])
     assert v['meta']['mirror_book'] == 'real'
     assert UT.paper_strip({'leverage': 5, 'paper_deposit': 1}, ('paper', 'real')) == {'leverage': 5, 'paper_deposit': 1}
-    assert UT.trade_apply({}, {'coin': {'symbol': 'BTC', 'on': True}}, default='real')['coins'] == {'BTCUSDT': 'real'}
 
 
 def test_price_feed_watch_is_per_owner():
@@ -287,6 +274,18 @@ def test_price_feed_watch_is_per_owner():
     assert f._watch == {'BTCUSDT', 'XRPUSDT'}
     f.watch(set(), owner='#u1')
     assert f._watch == {'BTCUSDT'}
+
+
+def test_keys_turn_real_trading_on_and_off():
+    """15.12: «Якщо активує користувач АПІ ключі, тоді і відповідно
+    активується реальна торгівля» — і вимикається, коли ключі видалено."""
+    UTM = _load('detection.user_tm_keys_t', 'detection/user_tm.py')
+    assert UTM.real_on_for_keys(True, ('real',)) is True
+    assert UTM.real_on_for_keys(True, ('paper', 'real')) is True
+    assert UTM.real_on_for_keys(False, ('real',)) is False
+    assert UTM.real_on_for_keys(True, ('paper',)) is False          # без права на реальну — ні
+    body = _fn('detection/user_tm.py', 'on_keys_changed')
+    assert "real_on_for_keys(has_keys(uid), t.books())" in body and "update_settings({'enabled': want})" in body
 
 
 if __name__ == '__main__':

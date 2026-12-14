@@ -221,42 +221,30 @@ def test_averaged_real_closes_everything_on_exchange():
     assert app.count('ppAvgMark(') >= 2 and app.count('ppCoinCell(') >= 3 and 'cab_avg_n' in _src('web/info_portal.py')
 
 
-# ── налаштування кабінету ────────────────────────────────────────────────
-def test_trade_norm_and_apply():
-    wl = ['BTCUSDT', 'ETHUSDT']
-    t = UT.trade_norm({'enabled': 1, 'coins': {'btc': 'real', 'SOLUSDT': 'paper', 'eth': 'x'}}, wl)
-    assert t == {'enabled': True, 'coins': {'BTCUSDT': 'real', 'ETHUSDT': 'paper'}}, t
-    t = UT.trade_apply(t, {'coin': {'symbol': 'ETHUSDT', 'on': True, 'book': 'real'}}, wl)
-    assert t['coins']['ETHUSDT'] == 'real'
-    t = UT.trade_apply(t, {'coin': {'symbol': 'BTCUSDT', 'on': False}, 'enabled': False}, wl)
-    assert t == {'enabled': False, 'coins': {'ETHUSDT': 'real'}}, t
-    t = UT.trade_apply(t, {'coin': {'symbol': 'SOLUSDT', 'on': True}}, wl)
-    assert 'SOLUSDT' not in t['coins']                                  # лише монети WATCHLIST
-    t = UT.trade_apply({}, {'coin': {'symbol': 'BTCUSDT', 'on': True}}, wl)
-    assert t['coins'] == {'BTCUSDT': 'paper'}                           # книга за замовчуванням
-
-
-def test_execute_one_action_per_book():
-    subs = [(1, 'a@x', {'enabled': True, 'coins': {'BTCUSDT': 'real'}}),
-            (2, 'b@x', {'enabled': True, 'coins': {'BTCUSDT': 'real', 'ETHUSDT': 'paper'}}),
-            (3, 'c@x', {'enabled': False, 'coins': {'BTCUSDT': 'paper'}})]
-    assert UT.trade_plan(subs, 'btc') == {'real': ['a@x', 'b@x']}
-    assert UT.trade_symbols(subs) == ['BTCUSDT', 'ETHUSDT']
-    calls = []
-
-    class _T:
-        def cab_signal_trade(self, s, side, book, opened_by='', note=''):
-            calls.append((s, side, book, opened_by))
-            return {'ok': True, 'status': 'opened', 'mode': book}
-    out = UT.trade_execute('BTCUSDT', 'LONG', note='⚠ x', subs=subs, tm=_T())
-    assert calls == [('BTCUSDT', 'LONG', 'real', 'anom')], calls          # дві людини — одна угода
-    assert out[0]['by'] == ['a@x', 'b@x'] and UT.trade_log()[0]['symbol'] == 'BTCUSDT'
-    assert UT.trade_execute('SOLUSDT', 'LONG', subs=subs, tm=_T()) == []
+# ── 🗑 15.12: торгівлю за сигналами ⚠ Аномалій обсягу прибрано ───────────
+def test_anomaly_trading_is_removed():
+    """Дослівно: «Торгівля по сигналам … видали взагалі його скрізь, ця
+    торгівля по сигналам не оправдовує себе. Оповіщення аномалій в телеграм залиш»."""
+    ut = _src('web/user_trading.py')
+    for k in ('def trade_execute', 'def trade_plan', 'def user_plan', 'def trade_norm',
+              'def trade_apply', 'def trade_symbols', 'def trade_subs', "methods=['GET', 'POST'])\n    def api_me_trading"):
+        assert k not in ut, k
+    assert 'def info_trade_subscribers' not in _src('web/auth.py')
+    ai = _src('detection/ai_signals.py')
+    assert '_anom_trade' not in ai and 'anom_trade' not in ai and 'ut.trade_symbols()' not in ai
+    # сповіщення аномалій лишились
+    assert 'self._anom_send(S, text)' in ai and 'self._anom_alarm(' in ai
+    js = _src('infosite/js/app.js')
+    for k in ('data-belltrade', 'data-belltradebook', 'tr-master', 'data-trcoin', 'Торгівля за сигналами',
+              'Торгівля за сигналом аномалій', 'trSetCoin', 'trLogHTML'):
+        assert k not in js, k
+    # 🔐 ключі, Trade Manager і ✋ відкриття — лишились
+    assert '/api/me/trading' in js and 'utHTML(' in js
 
 
 def test_admin_only():
-    """🛡 24.11: торгівля — адмін завжди, користувач — лише з правом від адміна
-    (trade_paper / trade_real); 🔐 ключі — лише адмін."""
+    """🛡 торгівля — адмін завжди, користувач — лише з правом від адміна;
+    🔐 ключі бота — лише адмін."""
     import json as _j
     adm = types.SimpleNamespace(is_admin=True, prefs='{}')
     usr = types.SimpleNamespace(is_admin=False, prefs='{}')
@@ -264,34 +252,12 @@ def test_admin_only():
     usr_pp = types.SimpleNamespace(is_admin=False, prefs=_j.dumps({'perms': {'trade_paper': True}}))
     assert UT.trade_allowed(adm) and not UT.trade_allowed(usr) and not UT.trade_allowed(None)
     assert UT.trade_allowed(usr_p) and UT.user_books(usr_p) == ('real',)
-    assert not UT.trade_allowed(usr_pp)            # 🧪 paper — лише адміністратор (24.11)
+    assert not UT.trade_allowed(usr_pp)            # 🧪 paper-торгівля — лише адміністратор (24.11)
     assert UT.keys_allowed(adm) and not UT.keys_allowed(usr_p)
-    auth = _src('web/auth.py')
-    body = auth[auth.index('def info_trade_subscribers'):auth.index('def is_blocked')]
-    assert '_is_active(u)' in body and '.books(' in body and 'effective(u.is_admin' in body
     ut = _src('web/user_trading.py')
-    # 🔐 24.11: адміністратор → ключі БОТА, користувач → ЛИШЕ свої (`_keys_mod`)
     for r in ('/api/me/keys', '/api/me/keys/clear', '/api/me/keys/test'):
         i = ut.index(f"'{r}'")
         assert '_keys_mod(u)' in ut[i:i + 400] and 'if m is None:' in ut[i:i + 400], r
-
-
-# ── підключення до сигналу ⚠ ─────────────────────────────────────────────
-def test_signal_triggers_one_trade_per_new_scenario():
-    trades = []
-    e = A.AiEngine(db=None, scanner=T.L._Sc(True), tm=T.L._Tm(), clock=lambda: NOW,
-                   anom_subs=lambda: ['BTCUSDT'], anom_send=lambda S, t: (0, 0),
-                   anom_alarm=lambda *a: None,
-                   anom_trade=lambda S, side, sc, px, now: trades.append((S, side)))
-    sc = {'BTCUSDT': (T._r('LONG'), T._r('SHORT', False), {'price': 100.0}, None)}
-    e._anom_personal(['BTCUSDT'], sc, {}, {}, NOW)
-    e._anom_personal(['BTCUSDT'], sc, {}, {}, NOW + 60)
-    assert trades == [('BTCUSDT', 'LONG')], trades                       # той самий сценарій — раз
-    sc2 = {'BTCUSDT': (T._r('LONG', False), T._r('SHORT', last=NOW + 900), {}, None)}
-    e._anom_personal(['BTCUSDT'], sc2, {}, {}, NOW + 900)
-    assert trades[-1] == ('BTCUSDT', 'SHORT'), trades                   # протилежний — дія (реверс у TM)
-    ai = _src('detection/ai_signals.py')
-    assert "sys.modules.get('web.user_trading')" in ai and 'ut.trade_symbols()' in ai
 
 
 # ── 🔐 ключі: одна реалізація, шифрування ────────────────────────────────
@@ -345,9 +311,8 @@ def test_cabinet_ui():
     js = _src('infosite/js/app.js')
     html = _src('infosite/index.html')
     assert 'id="trade-card"' in html and 'href="#trade-card"' in html
-    for k in ('data-belltrade', 'data-belltradebook', '/api/me/trading', '/api/me/keys',
-              '/api/me/keys/test', '/api/me/keys/clear', 'trConfirmReal', 'type="password"',
-              'TR.keys_allowed', 'trDefBook'):
+    for k in ('/api/me/trading',
+              'TR.keys_allowed', 'trKeysLink'):
         assert k in js, k
     assert re.search(r'"anom": "(⚠ )?Аномалії обсягу"', js)   # 13.12: інфосайт без емодзі
 

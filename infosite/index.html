@@ -11,9 +11,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=342">
+  <link rel="stylesheet" href="css/style.css?v=343">
 </head>
-<body class="perm-no-sec_paper">
+<body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
     <defs>
       <symbol id="vsv-mark" viewBox="0 0 40 40">
@@ -82,7 +82,7 @@
       <nav class="main-nav" aria-label="Основна навігація">
         <a href="#iw-layout" class="active pm-sec_terminal">Термінал</a>
         <a href="#rec-card" class="pm-sec_signals">Сигнали</a>
-        <a href="#pp-card" class="pm-sec_paper">P&amp;L</a>
+        <a href="#pp-card" class="pm-pp">P&amp;L</a>
         <a href="#trade-card" class="pm-trade">Торгівля</a>
         <a href="#" id="nav-cabinet" class="nav-cab" hidden title="Особистий кабінет: профіль, Telegram, пароль, доступ">Мій кабінет</a>
       </nav>
@@ -298,9 +298,10 @@
       <div class="rec-wrap qm-wrap"><table class="pp-tbl qm-tbl" id="qm-tbl"><thead><tr><th>Монета</th><th>Бік</th><th>Процес</th><th>Score</th><th>Вхід</th><th>SL</th><th>TP1</th><th>Рішення по входу</th></tr></thead><tbody id="qm-body"><tr><td colspan="8" class="muted">Завантаження…</td></tr></tbody></table></div>
     </section>
 
-    <section class="card pp-card pm-sec_paper" id="pp-card" style="display:none">
+    <section class="card pp-card pm-pp" id="pp-card" style="display:none">
       <div class="pp-head">
-        <div class="pp-heading"><span class="pp-badge">PAPER</span><div><span class="pp-title">P&amp;L · Тестові угоди</span><small>Результати без реального ризику</small></div></div>
+        <div class="pp-heading"><span class="pp-badge">PAPER</span><div><span class="pp-title" id="pp-title">P&amp;L · Тестові угоди</span><small id="pp-sub">Результати без реального ризику</small></div></div>
+        <div class="pp-src" id="pp-src" style="display:none"></div>
         <div class="pp-period" id="pp-period">
           <button type="button" data-p="today">Сьогодні</button><button type="button" data-p="7d">7Д</button><button type="button" data-p="30d">30Д</button><button type="button" data-p="all">Усе</button>
           <button type="button" data-p="day" title="Конкретний день"><svg><use href="#i-calendar"/></svg>День</button><button type="button" data-p="range" title="Період">Період</button>
@@ -341,10 +342,10 @@
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=305"></script>
+  <script src="js/i18n-ui.js?v=306"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=344"></script>
-  <script src="js/chart-pro.js?v=224"></script>
+  <script src="js/app.js?v=345"></script>
+  <script src="js/chart-pro.js?v=225"></script>
   <script src="js/chart-tools.js?v=279"></script>
   <script src="js/ui.js?v=326"></script>
 </body>

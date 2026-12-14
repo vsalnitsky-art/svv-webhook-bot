@@ -66,7 +66,7 @@ def test_paper_is_admin_only():
     assert 'return !!(PERMS && PERMS[k] === true)' in js         # paper лише явним «так»
     assert 'b.classList.toggle("perm-no-" + k, !pOk(k))' in js
     html = open(os.path.join(ROOT, 'infosite/index.html'), encoding='utf-8').read()
-    assert '<body class="perm-no-sec_paper">' in html            # P&L не блимає до прав
+    assert '<body class="perm-no-sec_paper pp-none">' in html    # P&L не блимає до прав (15.12: + pp-none)
     ui = open(os.path.join(ROOT, 'infosite/js/i18n-ui.js'), encoding='utf-8').read()
     assert 'Bot test trades P&L' in ui
 
@@ -105,11 +105,16 @@ def test_server_enforces_every_section():
     ip = _src('web/info_portal.py')
     for route, key in (('/api/info/rows', 'sec_terminal'), ('/api/info/coin', 'sec_terminal'),
                        ('/api/info/universe', 'sec_terminal'), ('/api/info/liq', 'ly_liq'),
-                       ('/api/me/liq-calc', 'ly_liq'), ('/api/info/paper', 'sec_paper'),
-                       ('/api/info/paper/days', 'sec_paper'), ('/api/info/recommended', 'sec_signals')):
+                       ('/api/me/liq-calc', 'ly_liq'), ('/api/info/recommended', 'sec_signals')):
         i = ip.index(f"@app.route('{route}'")
         seg = ip[i:ip.index('@app.route', i + 10)]
         assert f"_no('{key}')" in seg, route
+    # 🧪 15.12: paper-книга (бот / власна) — ЄДИНЕ правило `paper_source` у `_paper_tm`
+    for route in ('/api/info/paper', '/api/info/paper/days'):
+        i = ip.index(f"@app.route('{route}'")
+        assert '_paper_tm()' in ip[i:ip.index('@app.route', i + 10)], route
+    pt = ip[ip.index('def _paper_tm'):ip.index("@app.route('/api/info/paper')")]
+    assert "_no('term_paper' if own else 'sec_paper')" in pt and 'paper_source(' in pt
     assert 'user_perms.strip_coin(p, pm)' in ip and "('ntf_sbr'" in ip.replace("('sbr', 'ntf_sbr')", "('ntf_sbr'")
     auth = _src('web/auth.py')
     for fn, key in (('info_sbr_subscribers', 'ntf_sbr'), ('info_anom_subscribers', 'ntf_anom')):
@@ -144,10 +149,12 @@ def test_infosite_hides_by_perms():
     for k in ('applyPerms(d.perms)', 'applyPerms(me.perms)', 'pOk("ly_pd")', 'pOk("sec_paper")',
               'pOk("sec_signals")', 'pOk("ntf_sbr")', 'perm-no-trade'):
         assert k in js, k
-    for k in ('pm-sec_terminal', 'pm-sec_signals', 'pm-sec_paper', 'pm-ly_ob', 'pm-ly_vob',
+    for k in ('pm-sec_terminal', 'pm-sec_signals', 'pm-pp', 'pm-ly_ob', 'pm-ly_vob',
               'pm-ly_poc', 'pm-ly_liq', 'pm-ly_vol', 'pm-trade', 'id="perm-note"'):
         assert k in html, k
-        if k.startswith('pm-'):
+        if k == 'pm-pp':      # 15.12: PAPER — своя книга або книга бота (`ppSources`)
+            assert 'body.pp-none .pm-pp' in css
+        elif k.startswith('pm-'):
             assert 'body.perm-no-' + k[3:] + ' .' + k in css, k
 
 

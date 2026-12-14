@@ -392,8 +392,14 @@ def test_imb_carries_volume_and_impulse_share():
 def test_personal_sbr_subscriptions():
     cur = ip.user_info({'info': {'wl': ['BTCUSDT', 'ETHUSDT'],
                                  'sbr': {'BTCUSDT': ['1h', '15m', '2h'], 'XRPUSDT': ['4h']}}}, [])
-    _check(cur['sbr'] == {'BTCUSDT': ['1h']},
-           ('02.12: лише 1H/4H (невідомі відкидаються) і лише монети списку', cur['sbr']))
+    _check(cur['sbr'] == {'BTCUSDT': ['15m', '1h']},
+           ('15.12: 15M/1H/4H (невідомі відкидаються) і лише монети списку', cur['sbr']))
+    # 15M у підписці — лише сигнали Score = 100% (те саме правило, що на графіку)
+    _check(ip.sbr_sub_score_ok('15m', {'score': 100}) and not ip.sbr_sub_score_ok('15m', {'score': 97})
+           and ip.sbr_sub_score_ok('1h', {'score': 60}), '15M у підписці — лише Score 100%')
+    rc = ip.sbr_recipients([(7, {'BTCUSDT': ['15m']})], 'BTCUSDT',
+                           [('15m', {'score': 90, 'side': 'LONG'}), ('15m', {'score': 100, 'side': 'LONG'})])
+    _check(len(rc.get('7') or []) == 1, ('15M: сигнал нижче 100% особисто не йде', rc))
     cur, _ = ip.apply_change(cur, {'sbr': {'symbol': 'BTCUSDT', 'tfs': ['1h']}}, [])
     cur, _ = ip.apply_change(cur, {'sbr': {'symbol': 'eth', 'tfs': ['4h', '1h']}}, [])
     _check(cur['sbr'] == {'BTCUSDT': ['1h'], 'ETHUSDT': ['1h', '4h']}, cur['sbr'])
@@ -423,11 +429,11 @@ def test_sbr_engine_delivers_personally_and_tracks_extra():
 
 def test_personal_sbr_all_timeframes_1711():
     # 02.12 (ЗАМІЩУЄ 17.11): підписки 🔔 WATCHLIST — лише 1H / 4H
-    _check(tuple(ip.SBR_SUB_TFS) == ('1h', '4h'), 'TF підписок = 1H / 4H')
+    _check(tuple(ip.SBR_SUB_TFS) == ('15m', '1h', '4h'), 'TF підписок = 15M / 1H / 4H (15.12)')
     n = ip.sbr_norm({'BTCUSDT': ['15m', '1h'], 'ETHUSDT': ['45m', '1d'], 'SOLUSDT': ['4h']})
-    _check(n == {'BTCUSDT': ['1h'], 'SOLUSDT': ['4h']}, n)
+    _check(n == {'BTCUSDT': ['15m', '1h'], 'SOLUSDT': ['4h']}, n)   # 15.12: + 15M
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check('var SBR_TFS = ["1h", "4h"];' in js and 'var SBR_CHART_TFS = ["15m", "1h", "4h"];' in js
+    _check('var SBR_TFS = ["15m", "1h", "4h"];' in js and 'var SBR_CHART_TFS = ["15m", "1h", "4h"];' in js
            and 'value="chart"' not in js, 'меню 🔔 — 1H/4H, графік — 15M(100%)/1H/4H')
     _check("'sbr_tfs': list(SBR_SUB_TFS)" in open(os.path.join(_HERE, 'web', 'info_portal.py'),
                                                 encoding='utf-8').read(), 'сервер шле TF')
@@ -575,7 +581,7 @@ def test_paper_fresh_and_watchlist_height_0811():
     tm._shadow_closed = []
     assert ip.paper_book_sig(tm) != s1
     src = open(os.path.join(_HERE, 'web', 'info_portal.py'), encoding='utf-8').read()
-    assert "sig == _paper_cache['sig']" in src and src.count("'no-store'") >= 2
+    assert "sig == cache['sig']" in src and 'def paper_cache_for' in src and src.count("'no-store'") >= 2   # 15.12: кеш на кожен TM
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     # 26.11: опитування зведено в один цикл — paper оновлює syncMarket кожні REFRESH.
     assert 'cache: "no-store"' in js and 'loadPaper()]); }' in js and 'syncMarket(); }, REFRESH)' in js

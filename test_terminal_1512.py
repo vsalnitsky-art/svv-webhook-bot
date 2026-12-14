@@ -169,6 +169,30 @@ def test_paper_without_keys_and_routes():
     assert 'Test terminal — own test trades' in _src('infosite/js/i18n-ui.js')
 
 
+def test_own_paper_block_and_object_buttons():
+    """15.12 (друга правка): блок PAPER — свій для кожного користувача (та сама
+    розмітка, що в бота); кнопки на об'єкті Long / Short — на лінії входу."""
+    src = _src('web/info_portal.py')
+    i = src.index('def paper_source')
+    ns = {}
+    exec(compile(ast.Module(body=[ast.parse(src[i:src.index('\n\n\n', i)]).body[0]], type_ignores=[]),
+                 'ps', 'exec'), ns)
+    ps = ns['paper_source']
+    assert ps({'sec_paper': True}, True, True) == 'bot'          # адмін — книга бота
+    assert ps({'term_paper': True}, False, True) == 'own'
+    assert ps({'term_paper': False, 'sec_paper': True}, False, True) is None
+    assert ps({'sec_paper': True}, False, False) == 'bot'
+    assert ps({}, False, False) is None
+    assert 'def paper_cache_for' in src and "getattr(tm, 'owner_uid', None)" in src
+    js = _src('infosite/js/app.js')
+    assert 'function ppSources()' in js and '"own=1"' in js and 'data-ppsrc' in js
+    html = _src('infosite/index.html')
+    assert 'id="pp-src"' in html and 'class="card pp-card pm-pp"' in html
+    cp = _src('infosite/js/chart-pro.js')
+    assert '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div><div class="pos-open"></div></div>' in cp
+    assert 'pos-open-k' in cp
+
+
 if __name__ == '__main__':
     n = 0
     for k, f in sorted(globals().items()):

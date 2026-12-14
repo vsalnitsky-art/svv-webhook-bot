@@ -790,36 +790,6 @@ def info_vsv_setup_prune(gone):
         s.close()
 
 
-def info_trade_subscribers():
-    """🤖 Торгівля з кабінету: [(uid, email, trade)] — АКТИВНІ користувачі з
-    увімкненою торгівлею, яким адміністратор ДАВ право (🛡 `trade_paper` /
-    `trade_real`; адмін — завжди). Монети з книгою, на яку права немає,
-    відкидаються ТУТ — підроблені prefs нічого не дають."""
-    s = get_session()
-    try:
-        out = []
-        for u in s.query(User).all():
-            if not _is_active(u):
-                continue
-            try:
-                prefs = json.loads(u.prefs or '{}')
-            except Exception:
-                prefs = {}
-            t = prefs.get('trade')
-            if not (isinstance(t, dict) and t.get('enabled') and isinstance(t.get('coins'), dict)):
-                continue
-            bk = _up().books(_up().effective(u.is_admin, prefs.get('perms')))
-            coins = {k: v for k, v in t['coins'].items() if v in bk}
-            if coins:
-                # 👤 admin → торгує Trade Manager БОТА (ключі бота); інші — свій TM
-                out.append((u.id, u.email, dict(t, coins=coins, admin=bool(u.is_admin))))
-        return out
-    except Exception:
-        return []
-    finally:
-        s.close()
-
-
 def is_blocked(u):
     """ЧИСТА від I/O: акаунт ЗАБЛОКОВАНО (не плутати з «очікує схвалення»):
     вимкнено адміністратором · строк доступу минув · схвалення знято після
@@ -2222,7 +2192,10 @@ def register_auth_routes(app):
             'tg_linked': bool(tgc), 'bot_ok': _bot_ok,
             'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
-            'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')),
+            'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')
+                          or _pm.get('term_paper') or _pm.get('term_real')),
+            # 🔐 15.12: ключі API — ЛИШЕ в кабінеті і ЛИШЕ для реальних угод
+            'keys_user': bool(not u.is_admin and (_pm.get('trade_real') or _pm.get('term_real'))),
             'trade_href': trade_href, 'home': home,
             'home_lbl': '← На головну' if home != '/' else '← На дашборд',
         }
@@ -2551,11 +2524,6 @@ def register_auth_routes(app):
                     getattr(_ip, _inv)()
                 except Exception:
                     pass
-            try:
-                from web.user_trading import trade_subs_invalidate
-                trade_subs_invalidate()
-            except Exception:
-                pass
             return jsonify({'ok': True, 'perms': _tp['perms'],
                             'perms_eff': _up().effective(False, _tp['perms'])})
         elif action == 'group_sync':

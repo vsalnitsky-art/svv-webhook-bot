@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=305',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=306',
     'i18n.js?v=275'))
 
 
@@ -548,15 +548,14 @@ async function trload(){
   try{
     const d=await j('/api/me/trading');
     if(!d.allowed){el.innerHTML='<span class="c-dim">🔒 '+esc(d.reason||'немає доступу')+'</span>';return;}
-    const cs=Object.keys(d.coins||{}),tm=d.tm||{};
+    const tm=d.tm||{},real=(d.books||[]).indexOf('real')>=0;
     const kv=(k,v)=>'<span class="k">'+k+'</span><span class="v">'+v+'</span>';
-    let h='<div class="kv">'+kv('Торгівля за сигналами',d.enabled?'<span class="c-long">увімкнено</span>':'<span class="c-short">вимкнено</span>')+
-      kv('Монет',cs.length?cs.map(x=>esc(x.replace(/USDT$/,''))+(d.is_admin?' '+(TRB[d.coins[x]]||esc(d.coins[x])):'')).join(', '):'—');
-    if(d.is_admin) h+=kv('Дозволені книги',(d.books||[]).map(b=>TRB[b]||esc(b)).join(', '))+
+    let h='<div class="kv">'+kv('Дозволені книги',(d.books||[]).map(b=>TRB[b]||esc(b)).join(', '));
+    if(d.is_admin) h+=
       kv('Trade Manager бота',tm.enabled?'<span class="c-long">увімкнено</span>':'<span class="c-short">вимкнено</span>')+
       kv('Test Mode',tm.test_mode?'<span class="c-long">увімкнено</span>':'<span class="c-dim">вимкнено</span>');
-    else h+=kv('Ваші ключі',tm.need_keys?'<span class="c-warn">не підключено</span>':'<span class="c-long">підключено</span>')+
-      kv('Ваш Trade Manager',tm.need_keys?'<span class="c-dim">зʼявиться після ключів</span>':(tm.enabled?'<span class="c-long">реальна торгівля увімкнена</span>':'<span class="c-dim">реальна торгівля вимкнена</span>'));
+    else if(real) h+=kv('Ваші ключі',tm.has_key?'<span class="c-long">підключено</span>':'<span class="c-warn">не підключено</span>')+
+      kv('Реальні угоди',!tm.has_key?'<span class="c-dim">після підключення ключів</span>':(tm.enabled?'<span class="c-long">увімкнено</span>':'<span class="c-dim">вимкнено</span>'));
     el.innerHTML=h+'</div>';
   }catch(e){el.textContent='⚠️ не вдалося завантажити';}}
 const SRC={db_encrypted:'🟢 збережено в боті (зашифровано)',env_plain:'🟡 змінна середовища (без шифрування)',
@@ -564,6 +563,9 @@ const SRC={db_encrypted:'🟢 збережено в боті (зашифрова
 async function kload(){
   const el=document.getElementById('kst');if(!el)return;
   try{const k=await j('/api/me/keys');
+    if(k.owner==='user'){el.innerHTML='<div class="kv"><span class="k">Ваші ключі</span><span class="v">'+(k.has_keys?'<span class="c-long">підключено</span>':'<span class="c-warn">не підключено</span>')+'</span>'+
+      (k.has_keys?'<span class="k">API Key</span><span class="v mono">'+esc(k.key_preview||'')+'</span>':'')+'</div>'+
+      (k.encryption_key_set===false?'<div class="alert warn" style="margin-top:8px">⚠️ На сервері не задано ENCRYPTION_KEY — зберегти ключі неможливо.</div>':'');return;}
     el.innerHTML='<div class="kv"><span class="k">Джерело</span><span class="v">'+esc(SRC[k.source]||k.source||'—')+'</span>'+
       '<span class="k">API Key</span><span class="v mono">'+esc(k.key_preview||'none')+'</span></div>'+
       (k.encryption_key_set?'':'<div class="alert warn" style="margin-top:8px">⚠️ На сервері не задано ENCRYPTION_KEY — зберегти ключі неможливо.</div>');
@@ -574,7 +576,7 @@ async function ksave(){
   if(d.ok){k.value='';s.value='';msg('km','✅ '+(d.message||'Збережено'),true);kload();trload();}
   else msg('km','⚠️ '+(d.error||'не вдалося зберегти'),false);}
 async function kact(a){
-  if(a==='clear'&&!confirm('Видалити ключі Bybit з бота?'))return;
+  if(a==='clear'&&!confirm(document.getElementById('kk').placeholder.indexOf('вашого')>=0?'Видалити ВАШІ ключі Bybit? Реальні угоди вашого Trade Manager зупиняться.':'Видалити ключі Bybit з бота?'))return;
   const d=await j('/api/me/keys/'+a,{method:'POST'});
   if(a==='test') msg('km',d.ok?'✅ '+(d.message||'Ключі робочі'):'⚠️ '+(d.friendly||d.error||d.ret_msg||'перевірка не вдалась'),!!d.ok);
   else{msg('km',d.ok?'✅ '+(d.message||'Видалено'):'⚠️ '+(d.error||'не вдалося'),!!d.ok);kload();trload();}}
@@ -702,6 +704,20 @@ def render_cabinet(c, info_url):
                  f'<div class="btns"><a class="btn" href="{e(c.get("trade_href") or "/info/#trade-card")}">'
                  + ('⚙ Монети й книги на інфосайті →' if adm else '⚙ Керувати на головній сторінці →')
                  + '</a></div></section>')
+        if c.get('keys_user'):
+            # 🔐 15.12: ВЛАСНІ ключі користувача — лише тут і лише для реальних угод
+            trade += ('<section class="card" id="keys"><div class="card-h">🔐 Ваші API-ключі (Bybit)<span class="r">лише для реальних угод</span></div>'
+                      '<div id="kst" class="note">⏳ …</div><div class="cab-stack" style="margin-top:12px">'
+                      '<input class="inp" id="kk" type="password" autocomplete="off" spellcheck="false" placeholder="API Key з вашого Bybit">'
+                      '<input class="inp" id="ks" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret з вашого Bybit">'
+                      '<button class="btn btn-primary" onclick="ksave()">🔐 Підключити ключі</button>'
+                      '<div class="btns two" style="margin-top:0"><button class="btn" onclick="kact(\'test\')">🔎 Перевірити</button>'
+                      '<button class="btn btn-danger" onclick="kact(\'clear\')">🗑 Видалити мої ключі</button></div></div>'
+                      '<div id="km" class="cab-msg"></div>'
+                      '<p class="note" style="margin:10px 0 0">Ваші ключі — лише для ВАШОГО Trade Manager: ними торгує тільки він '
+                      'і тільки на вашому рахунку. Ключі бота не використовуються ніколи. Шифруються на сервері, відкритий '
+                      'текст не повертається. Дозволи: Read + Trade (Unified Trading), без виводу коштів. '
+                      'Для тестових угод ключі не потрібні.</p></section>')
         if adm:
             trade += ('<section class="card" id="keys"><div class="card-h">🔐 API-ключі біржі (Bybit)<span class="r">ключі БОТА</span></div>'
                       '<div id="kst" class="note">⏳ …</div><div class="cab-stack" style="margin-top:12px">'

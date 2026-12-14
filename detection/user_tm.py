@@ -440,17 +440,33 @@ def all_tms():
         return list(_reg.values())
 
 
+def real_on_for_keys(has_key: bool, books) -> bool:
+    """ЧИСТА (15.12): «підключив ключі API — увімкнулась реальна торгівля,
+    видалив — вимкнулась». Без права на реальну книгу — завжди вимкнено."""
+    return bool(has_key and 'real' in (books or ()))
+
+
 def on_keys_changed(uid) -> None:
     t = get(uid)
-    if t is not None:
-        t.set_bybit(_connector_for(uid))
-    elif has_keys(uid):
+    if t is None and has_keys(uid):
         try:
             from web.auth import get_user_by_id
             u = get_user_by_id(uid)
-            ensure(uid, getattr(u, 'email', '') or '')
+            t = ensure(uid, getattr(u, 'email', '') or '')
         except Exception as e:
             print(f'[UTM] u{uid} start after keys: {e}')
+    if t is None:
+        return
+    t.set_bybit(_connector_for(uid))
+    # 🔐 15.12 (вимога користувача): ключі підключено → реальна торгівля
+    # вмикається; ключі видалено → вимикається (TM без ключів реальних угод
+    # однаково не відкриє — увімкнений тумблер лише вводив би в оману).
+    try:
+        want = real_on_for_keys(has_keys(uid), t.books())
+        if bool(t.is_enabled()) != want:
+            t.update_settings({'enabled': want})
+    except Exception as e:
+        print(f'[UTM] u{uid} real on keys: {e}')
 
 
 def drop(uid) -> None:
@@ -464,7 +480,7 @@ def drop(uid) -> None:
             pass
 
 
-def execute(uid, email, symbol, side, book, note='', opened_by='anom') -> Dict:
+def execute(uid, email, symbol, side, book, note='', opened_by='manual') -> Dict:
     """Сигнал користувача → ЙОГО Trade Manager (книга перевіряється правами)."""
     t = ensure(uid, email)
     if t is None:

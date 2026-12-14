@@ -1396,9 +1396,24 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 /* 14.12: кольори вердикту Decision — 1:1 з банером бота */
 .iw-dec .iw-dec-seg.pos{color:#4ade80}.iw-dec .iw-dec-seg.neg{color:#f87171}.iw-dec .iw-dec-seg.eq{color:#9aa3b5;font-weight:700}.iw-dec .iw-dec-seg.w{color:#fbbf24;font-weight:700}
 /* 📈 15.12: кнопки «Відкрити угоду» на об'єкті Long / Short (термінал) */
-.pos-open{position:absolute;left:4px;top:4px;display:flex;gap:4px;pointer-events:auto;z-index:10}
-.pos-open-btn{height:21px;padding:0 8px;border-radius:4px;border:1px solid var(--line);background:var(--elev);color:var(--txt);font:600 10px var(--mono);cursor:pointer;white-space:nowrap}
-.pos-open-btn.paper{border-color:#a78bfa;color:#c4b5fd}
-.pos-open-btn.real{border-color:#f59e0b;color:#fbbf24}
-.pos-open-btn:hover{filter:brightness(1.25)}
-.pos-open-btn.done{opacity:.6}
+/* 15.12: панель «відкрити угоду» — на правому краї лінії входу, один блок */
+.pos-open{position:relative;margin-right:10px;display:inline-flex;align-items:stretch;height:22px;pointer-events:auto;z-index:10;
+  border:1px solid var(--line);border-radius:5px;background:var(--surface);overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.pos-open-k{display:inline-flex;align-items:center;padding:0 8px;font:700 9px var(--mono);letter-spacing:.08em;color:#fff;background:var(--long)}
+.pos-open.short .pos-open-k{background:var(--short)}
+.pos-open-btn{display:inline-flex;align-items:center;gap:5px;height:100%;padding:0 10px;border:0;border-left:1px solid var(--line);
+  background:transparent;color:var(--txt);font:600 10px var(--font);letter-spacing:.02em;cursor:pointer;white-space:nowrap;transition:background .12s,color .12s}
+.pos-open-btn svg{width:10px;height:10px;fill:currentColor;flex:none}
+.pos-open-btn.paper svg{color:#a78bfa}
+.pos-open-btn.real svg{color:var(--bybit)}
+.pos-open-btn:hover{background:var(--elev)}
+.pos-open-btn.paper:hover{color:#c4b5fd}
+.pos-open-btn.real:hover{color:var(--bybit)}
+.pos-open-btn.done{color:var(--muted);cursor:default}
+.pos-open-btn.done svg{color:var(--long)}
+/* 👤 15.12: блок PAPER — власна книга користувача або книга бота */
+body.pp-none .pm-pp{display:none!important}
+.pp-src{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--line);border-radius:5px;background:var(--bg2)}
+.pp-src button{min-height:26px;border:0;background:transparent;color:var(--txt-dim);font-weight:600;font-size:10px;padding:0 11px;border-radius:3px;cursor:pointer}
+.pp-src button:hover{color:var(--txt);background:var(--elev)}
+.pp-src button.on{background:var(--elev);color:var(--txt);box-shadow:inset 0 0 0 1px var(--line)}

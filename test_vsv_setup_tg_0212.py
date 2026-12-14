@@ -112,7 +112,7 @@ def test_ui_toggle_in_row():
 
 
 def test_sbr_15m_only_score_100_and_chart_5m():
-    assert IP.SBR_CHART_TFS == ('15m', '1h', '4h') and IP.SBR_SUB_TFS == ('1h', '4h')
+    assert IP.SBR_CHART_TFS == ('15m', '1h', '4h') and IP.SBR_SUB_TFS == ('15m', '1h', '4h')
     assert IP.sbr_tf_norm('15m') == '15m' and IP.SBR_MIN_SCORE == {'15m': 100.0}
     assert '5m' in IP.CHART_TFS
     import sys, types

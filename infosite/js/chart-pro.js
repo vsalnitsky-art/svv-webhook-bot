@@ -83,13 +83,12 @@
     wrap.innerHTML = 
       '<div class="pos-box profit"></div>' +
       '<div class="pos-box loss"></div>' +
-      '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div></div>' +
+      '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div><div class="pos-open"></div></div>' +
       '<div class="pos-line profit"><div class="pos-label">Ціль</div></div>' +
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
       '<div class="pos-resize pos-resize-l" title="Змінити ширину"></div>' +
-      '<button class="pos-del" title="Видалити">×</button>' +
-      '<div class="pos-open"></div>';
+      '<button class="pos-del" title="Видалити">×</button>';
     
     posLayer.appendChild(wrap);
 
@@ -378,10 +377,16 @@
     box._sig = sig;
     if (!bks.length) { box.innerHTML = ""; box.style.display = "none"; return; }
     box.style.display = "";
-    var lbl = { paper: "Тест", real: "Реальна" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
-    box.innerHTML = bks.map(function (b) {
+    /* 15.12: «солідна» панель на лінії входу — один сегментований блок:
+       підпис «Відкрити» + книги; бік угоди — кольором об'єкта. */
+    var lbl = { paper: "Тестова", real: "Реальна" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
+    var side = pos.type === "short" ? "short" : "long";
+    var play = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L9.6 6z"/></svg>';
+    var ok = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 4.9 8.7 9.7 3.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    box.className = "pos-open " + side;
+    box.innerHTML = '<span class="pos-open-k">' + (side === "short" ? "SHORT" : "LONG") + "</span>" + bks.map(function (b) {
       var done = pos.opened && pos.opened.indexOf(b) >= 0;
-      return '<button type="button" class="pos-open-btn ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip[b] + '">' + (done ? "✓ " : "▶ ") + lbl[b] + "</button>";
+      return '<button type="button" class="pos-open-btn ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip[b] + '">' + (done ? ok : play) + "<span>" + lbl[b] + "</span></button>";
     }).join("");
   }
   function posOpenRefresh() { posList.forEach(function (p) { if (p.dom && p.dom.openBox) { p.dom.openBox._sig = null; posOpenPaint(p); } }); }
