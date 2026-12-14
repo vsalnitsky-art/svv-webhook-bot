@@ -13562,8 +13562,19 @@ function reasonLabel(r) {
 
 // Full reason cell: short label headline + the enriched detail line
 // (duration, peak/MFE, SMC context) beneath it, when present.
+// 15.12: «Manual SL» лише коли стоп справді ставила людина — інакше видно, ЩО
+// спрацювало: стоп бота, трейлінг-стоп чи беззбиток після TP-1 (поле sl_kind
+// закритого запису, ЄДИНЕ правило — trade_manager.sl_kind_of).
+const SL_KIND_LABEL = { user: '✏️ Manual SL (ручний)', auto: '🛡 Stop Loss (бот)',
+                        trail: '📈 Трейлінг-стоп', be: '⚖️ Беззбиток після TP-1' };
+function closeReasonLabel(c) {
+    if (c && c.reason === 'manual_sl' && SL_KIND_LABEL[c.sl_kind]) return SL_KIND_LABEL[c.sl_kind];
+    if (c && c.reason === 'manual_tp' && c.tp_src === 'auto') return '🎯 TP-2 (бот)';
+    if (c && c.reason === 'manual_tp' && c.tp_src === 'user') return '✏️ Manual TP-2 (ручний)';
+    return reasonLabel(c && c.reason);
+}
 function reasonCellHTML(c) {
-    const label = reasonLabel(c.reason);
+    const label = closeReasonLabel(c);
     // The at-open entry-decision recap ("was NEUTRAL 50/50") was replaced by
     // the SCORE journey (open → close), which the backend now puts inside
     // reason_detail. So we no longer render decisionRecap here.
@@ -20926,7 +20937,8 @@ function signalIconHtml(raw) {
     }
     const icon = ENGINE_ICON_OVERRIDE_JS[engineCodeOf(raw)]
         || SIGNAL_ICON_JS[signalCodeOf(raw)] || '🏷';
-    const full = prettyOpenedBy(raw).replace(/"/g, '&quot;');
+    // 15.12: у підказці лише МІТКА (сигнал → двигун) — без хвоста « · 🤪 вердикт …»
+    const full = prettyOpenedBy(String(raw).split(' · ')[0]).replace(/"/g, '&quot;');
     return `<span class="tm-sigicon" title="${full}" style="margin-right:3px;font-size:0.8rem;cursor:help">${icon}</span>`;
 }
 

@@ -160,7 +160,7 @@ def test_both_js_mirrors_apply_the_override_before_the_signal_icon():
     # переможе 🟪 і правка не діяла б.
     for rel, src in _js_files():
         i = src.index('function signalIconHtml')
-        body = src[i:i + 500]
+        body = src[i:i + 900]
         assert 'ENGINE_ICON_OVERRIDE_JS' in body, rel
         assert body.index('ENGINE_ICON_OVERRIDE_JS') < body.index('SIGNAL_ICON_JS'), rel
 

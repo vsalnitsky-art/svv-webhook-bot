@@ -222,6 +222,25 @@ def merge_real_parts(closed: Dict, parts) -> Dict:
     return out
 
 
+def sl_kind_of(pos: Dict) -> Optional[str]:
+    """ЧИСТА (15.12): хто тримав Manual SL на момент закриття — щоб причина
+    «Manual SL» не брехала: 'be' беззбиток (після TP-1) · 'trail' трейл
+    (автопілот / QM-трейл) · 'auto' стоп виставив бот · 'user' — людина."""
+    if not isinstance(pos, dict):
+        return None
+    by = str(pos.get('manual_sl_by') or '').lower()
+    if pos.get('sl_breakeven') or 'беззбит' in by:
+        return 'be'
+    if 'трейл' in by or 'trail' in by or 'автопілот · структура' in by:
+        return 'trail'
+    src = pos.get('manual_sl_src')
+    if src == 'auto':
+        return 'auto'
+    if src == 'user':
+        return 'user'
+    return None
+
+
 def part_rows_of(positions: Dict, shadow: bool) -> List[Dict]:
     """✂️ 14.12 ЧИСТА: часткові виходи ще ВІДКРИТИХ угод — окремі рядки закритих
     угод (позначка ✂️, `partial: True`). Коли угода закриється повністю, частини
@@ -8239,6 +8258,8 @@ class TradeManager:
             'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'),
             'was_manual': bool(pos.get('was_manual')),   # trade was hand-managed
+            # 15.12: хто тримав Manual SL / TP — причина «Manual SL» показує правду
+            'sl_kind': sl_kind_of(pos), 'tp_src': pos.get('manual_tp_src'),
             'cab_avg_n': int(pos.get('cab_avg_n') or 0) or None,   # ➕ усереднення
             'cab_tranches': pos.get('cab_tranches') or None,
             'opened_by': pos.get('opened_by', ''),
@@ -9147,6 +9168,8 @@ class TradeManager:
             'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'),
             'was_manual': bool(pos.get('was_manual')),   # trade was hand-managed
+            # 15.12: хто тримав Manual SL / TP — причина «Manual SL» показує правду
+            'sl_kind': sl_kind_of(pos), 'tp_src': pos.get('manual_tp_src'),
             'cab_avg_n': int(pos.get('cab_avg_n') or 0) or None,   # ➕ усереднення
             'cab_tranches': pos.get('cab_tranches') or None,
             'opened_by': pos.get('opened_by', ''),
@@ -9844,6 +9867,8 @@ class TradeManager:
             'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'),
             'was_manual': bool(pos.get('was_manual')),   # trade was hand-managed
+            # 15.12: хто тримав Manual SL / TP — причина «Manual SL» показує правду
+            'sl_kind': sl_kind_of(pos), 'tp_src': pos.get('manual_tp_src'),
             'cab_avg_n': int(pos.get('cab_avg_n') or 0) or None,   # ➕ усереднення
             'cab_tranches': pos.get('cab_tranches') or None,
             'opened_by': pos.get('opened_by', ''),

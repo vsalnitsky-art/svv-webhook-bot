@@ -255,6 +255,15 @@ class UserTradeManager(TradeManager):
         except Exception:
             pass
 
+    def clear_log(self) -> int:
+        """🗑 Очистити журнал власника (15.12) — памʼять і БД."""
+        n = len(self._ulog)
+        self._ulog.clear()
+        self._ulog_dirty = True
+        self._ulog_flush_at = 0.0
+        self.flush_log()
+        return n
+
     def user_log(self, limit: int = 100):
         return list(self._ulog)[-int(limit or 100):][::-1]
 
@@ -545,8 +554,13 @@ def execute(uid, email, symbol, side, book, note='', opened_by='manual') -> Dict
 
 def hand_open(uid, email, symbol, side, book) -> Dict:
     """✋ Користувач сам відкриває угоду у СВОЄМУ Trade Manager."""
-    return execute(uid, email, symbol, side, book, note='✋ вручну з кабінету',
-                   opened_by='manual')
+    r = execute(uid, email, symbol, side, book, note='✋ вручну з кабінету',
+                opened_by='manual')
+    if (r or {}).get('ok') and (r or {}).get('status') not in ('hold', 'averaged'):
+        t = get(uid)
+        if t is not None:
+            _hand_manual_default(t, symbol, book)
+    return r
 
 
 TERM_OPENED_BY = 'manual → TERM'
@@ -612,6 +626,8 @@ def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None) -> Di
                                                   + str(rr.get('reason') or rr.get('error') or '')) if x)
             except Exception as e:
                 note = ' · '.join(x for x in (note, f'рівні: {e}') if x)
+        if getattr(tm, 'owner_uid', None):      # особистий TM — за рівнями людини
+            _hand_manual_default(tm, S, bk)
         return {'ok': True, 'book': bk, 'symbol': S, 'side': sd, 'sl': sl, 'tp': tp, 'note': note}
 
     if log_sink is None:
@@ -665,6 +681,97 @@ def hand_close(uid, email, symbol, book) -> Dict:
             return (t.manual_close_shadow(S) if book == 'paper' else t.manual_close(S)) or {}
         except Exception as e:
             return {'ok': False, 'reason': str(e)[:200]}
+
+
+USER_LEVEL_KEYS = ('sl', 'tp1', 'tp2')
+
+
+def level_arg(v):
+    """ЧИСТА: значення поля рівня з кабінету → аргумент update_manual_sl_tp.
+    Немає ключа / None → None (не чіпати); '' / 0 → 0 (зняти); число > 0 → ціна;
+    сміття → ValueError (не мовчимо)."""
+    if v is None:
+        return None
+    if isinstance(v, str):
+        v = v.strip().replace(',', '.').replace(' ', '')
+        if v == '':
+            return 0.0
+    f = float(v)
+    if f != f or f < 0:
+        raise ValueError('невірне число')
+    return f
+
+
+def hand_levels(uid, email, symbol, book, sl=None, tp1=None, tp2=None) -> Dict:
+    """✏️ Користувач сам міняє Manual SL / TP-1 / TP-2 СВОЄЇ угоди (15.12)."""
+    t = ensure(uid, email)
+    S = str(symbol or '').upper().strip()
+    if t is None or book not in ('paper', 'real') or not S:
+        return {'ok': False, 'reason': 'невірні параметри'}
+    try:
+        a_sl, a_tp1, a_tp2 = level_arg(sl), level_arg(tp1), level_arg(tp2)
+    except (TypeError, ValueError):
+        return {'ok': False, 'reason': 'невірне значення рівня'}
+    if a_sl is None and a_tp1 is None and a_tp2 is None:
+        return {'ok': False, 'reason': 'рівні не змінено'}
+    from detection.activity_log import owner_scope
+    with owner_scope(t._log_sink):
+        try:
+            r = t.update_manual_sl_tp(S, manual_sl=a_sl, manual_tp=a_tp2,
+                                      manual_tp1=a_tp1, is_shadow=(book == 'paper'),
+                                      origin='user') or {}
+        except Exception as e:
+            return {'ok': False, 'reason': str(e)[:200]}
+    if not r.get('ok'):
+        return {'ok': False, 'reason': r.get('reason') or r.get('error') or 'не прийнято'}
+    return {'ok': True}
+
+
+def hand_bot_control(uid, email, symbol, book, on) -> Dict:
+    """🤖 Тумблер угоди (15.12): УВІМК = бот контролює угоду (усі його правила
+    виходу), ВИМК (деф.) = угода закривається лише за рівнями користувача
+    (Manual SL / TP-1 / TP-2) або кнопкою ✕ — тобто 📌 manual_mode."""
+    t = ensure(uid, email)
+    S = str(symbol or '').upper().strip()
+    if t is None or book not in ('paper', 'real') or not S:
+        return {'ok': False, 'reason': 'невірні параметри'}
+    r = t.update_manual_mode(S, not bool(on), is_shadow=(book == 'paper')) or {}
+    if not r.get('ok'):
+        return {'ok': False, 'reason': r.get('reason') or 'не прийнято'}
+    t.log(S, 'sltp', ('🤖 бот контролює угоду' if on else
+                      '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}')
+    return {'ok': True, 'bot': bool(on)}
+
+
+def hand_clear(uid, email, what, book='paper', symbol=None, closed_at=None) -> Dict:
+    """🗑 Очистити журнал / закриті угоди або видалити ОДИН запис закритої
+    угоди (what='one', за symbol + closed_at) СВОГО Trade Manager (15.12)."""
+    t = ensure(uid, email)
+    if t is None:
+        return {'ok': False, 'reason': 'TM недоступний'}
+    if what == 'one':
+        try:
+            m = {'symbol': str(symbol or '').upper(), 'closed_at': float(closed_at)}
+        except (TypeError, ValueError):
+            return {'ok': False, 'reason': 'невірні параметри'}
+        r = (t.delete_shadow_closed_trade(match=m) if book == 'paper'
+             else t.delete_closed_trade(match=m)) or {}
+        return {'ok': bool(r.get('ok')), 'reason': r.get('reason') or '', 'cleared': 1 if r.get('ok') else 0}
+    if what == 'log':
+        return {'ok': True, 'cleared': t.clear_log()}
+    if what == 'closed':
+        r = (t.clear_shadow_closed() if book == 'paper' else t.clear_closed()) or {}
+        return {'ok': bool(r.get('ok')), 'cleared': int(r.get('cleared') or 0)}
+    return {'ok': False, 'reason': 'невідома дія'}
+
+
+def _hand_manual_default(t, symbol, book) -> None:
+    """Угода, відкрита ЛЮДИНОЮ в особистому TM, за замовчуванням іде за її
+    рівнями (тумблер «🤖 бот контролює» вимкнено)."""
+    try:
+        t.update_manual_mode(str(symbol).upper(), True, is_shadow=(book == 'paper'))
+    except Exception:
+        pass
 
 
 def mirror_plan(meta: Dict, books, kind: str, is_paper: bool,

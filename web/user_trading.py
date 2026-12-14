@@ -104,7 +104,8 @@ def _tm_view(tm):
 _POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'qty', 'pnl_pct',
              'opened_at', 'opened_by', 'manual_sl', 'manual_tp', 'manual_tp1',
              'sl_price', 'tp_price', 'leverage', 'liq_price', 'pnl_net', 'paper_size',
-             'cab_avg_n', 'cab_tranches', 'mirror_bot', 'sl_breakeven', 'manual_sl_tf')
+             'cab_avg_n', 'cab_tranches', 'mirror_bot', 'sl_breakeven', 'manual_sl_tf',
+             'manual_mode', 'tp1_done')
 _CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'pnl_pct', 'pnl_usd',
                 'opened_at', 'closed_at', 'reason', 'opened_by', 'paper_result',
                 'cab_avg_n', 'pnl_source', 'peak_pnl_pct')
@@ -355,6 +356,57 @@ def register_user_trading(app):
             return jsonify({'ok': False, 'reason': 'невірні параметри'}), 400
         from detection import user_tm
         r = user_tm.hand_close(u.id, u.email, S, bk)
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/tm/levels', methods=['POST'])
+    def api_me_tm_levels():
+        """✏️ Manual SL / TP-1 / TP-2 своєї угоди (null — не чіпати, '' — зняти)."""
+        u, t, err = _tm_guard()
+        if err:
+            return err
+        d = request.get_json(silent=True) or {}
+        S = _norm_symbol(d.get('symbol'))
+        bk = d.get('book')
+        if not S or bk not in BOOKS or bk not in t.books():
+            return jsonify({'ok': False, 'reason': 'невірні параметри'}), 400
+        from detection import user_tm
+        r = user_tm.hand_levels(u.id, u.email, S, bk, sl=d.get('sl'),
+                                tp1=d.get('tp1'), tp2=d.get('tp2'))
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/tm/bot', methods=['POST'])
+    def api_me_tm_bot():
+        """🤖 Тумблер угоди: бот контролює (on) / лише рівні користувача (off)."""
+        u, t, err = _tm_guard()
+        if err:
+            return err
+        d = request.get_json(silent=True) or {}
+        S = _norm_symbol(d.get('symbol'))
+        bk = d.get('book')
+        if not S or bk not in BOOKS or bk not in t.books():
+            return jsonify({'ok': False, 'reason': 'невірні параметри'}), 400
+        from detection import user_tm
+        r = user_tm.hand_bot_control(u.id, u.email, S, bk, bool(d.get('on')))
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/tm/clear', methods=['POST'])
+    def api_me_tm_clear():
+        """🗑 Очистити журнал (what=log) або закриті угоди книги (what=closed)."""
+        u, t, err = _tm_guard()
+        if err:
+            return err
+        d = request.get_json(silent=True) or {}
+        what, bk = d.get('what'), d.get('book') or 'paper'
+        if what not in ('log', 'closed', 'one') or bk not in BOOKS or (what != 'log' and bk not in t.books()):
+            return jsonify({'ok': False, 'reason': 'невірні параметри'}), 400
+        from detection import user_tm
+        r = user_tm.hand_clear(u.id, u.email, what, bk, symbol=_norm_symbol(d.get('symbol')),
+                               closed_at=d.get('closed_at'))
+        try:
+            from web import info_portal
+            info_portal.paper_cache_for(t)['at'] = 0.0
+        except Exception:
+            pass
         return jsonify(r), (200 if r.get('ok') else 400)
 
     # ── 📈 ТЕРМІНАЛ: угода з об'єкта Long / Short на графіку (15.12) ─────────

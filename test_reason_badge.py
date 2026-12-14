@@ -20,7 +20,7 @@ def test_infosite_explains_every_reason_the_bot_knows():
     i = APP.index('var PP_REASON = {'); site = set(re.findall(r'(\w+): "', APP[i:APP.index('\n', i)]))
     assert bot <= site, bot - site
     assert 'reverse_signal' in site and 'exh_exit' in site
-    assert 'ppReason(c) + "</td></tr>"' in APP
+    assert 'ppReason(c) + "</td>"' in APP
 
 
 def test_culmination_is_renamed_everywhere():

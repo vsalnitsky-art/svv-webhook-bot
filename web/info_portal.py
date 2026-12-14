@@ -1920,7 +1920,10 @@ _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    'cab_avg_n', 'cab_tranches')
 _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at',
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
-                      'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price')
+                      'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price',
+                      # 15.12: тип стопа в причині · ✂️ часткові виходи (TP-1 50%)
+                      'sl_kind', 'tp_src', 'partial', 'part_open', 'part_pct',
+                      'remaining_pct')
 _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
 # 👤 15.12: окремий кеш на КОЖЕН Trade Manager (бот + особисті TM користувачів) —
 # інакше знімок однієї книги віддавався б іншому власнику.
@@ -1942,6 +1945,11 @@ def paper_closed_view(c):
     if pr.get('net_usd') is not None:
         out['net_usd'] = pr.get('net_usd')
         out['roi_pct'] = pr.get('roi_margin_pct')
+    parts = [p for p in (c.get('paper_parts') or []) if isinstance(p, dict)]
+    if parts:                       # ✂️ угода мала часткові виходи
+        out['parts_n'] = len(parts)
+        out['parts'] = [{'t': p.get('t'), 'px': p.get('px'), 'pct': p.get('pct'),
+                         'net_usd': p.get('net_usd'), 'reason': p.get('reason')} for p in parts]
     return out
 
 
@@ -1954,7 +1962,8 @@ def paper_book_sig(tm):
         op = dict(getattr(tm, '_shadow_positions', None) or {})
         last = cl[-1] if cl else {}
         return (len(cl), last.get('symbol'), last.get('closed_at'),
-                tuple(sorted((k, (v or {}).get('opened_at')) for k, v in op.items())))
+                tuple(sorted((k, (v or {}).get('opened_at'), len((v or {}).get('paper_parts') or []))
+                             for k, v in op.items())))
     except Exception:
         return None
 
@@ -2027,6 +2036,8 @@ def _paper_snapshot(tm):
         'stats_all': st.get('shadow_stats') or {},
         'positions': [paper_pos_view(p, spr.get(str(p.get('symbol') or '').upper())) for p in pos],
         'closed': [paper_closed_view(c) for c in (st.get('shadow_closed') or [])[-PAPER_CLOSED_SHOW:]][::-1],
+        # ✂️ 15.12: часткові виходи (TP-1 50%) ще ВІДКРИТИХ угод — окремі рядки закритих
+        'closed_parts': [paper_closed_view(c) for c in (st.get('shadow_closed_parts') or [])][::-1],
         'test_mode': bool((st.get('settings') or {}).get('test_mode', True)),
     }
     with _lock:

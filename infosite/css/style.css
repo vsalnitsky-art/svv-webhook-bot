@@ -1434,3 +1434,20 @@ body.pp-none .pm-pp{display:none!important}
 .pp-open-slot .ut-open{margin:0;padding:4px 8px;gap:6px}.pp-open-slot .ut-open input{width:90px;padding:5px 8px}
 .pp-open-slot .ut-open .tglink-btn{padding:5px 10px}
 #pp-log-slot .pp-h{margin-top:14px}
+/* 15.12: рівні SL/TP1/TP2 своєї угоди · тумблер «🤖 Бот» · повідомлення в шапці закритих · очищення */
+.pp-tbl input.ut-lvl{width:84px;padding:3px 6px;font:11px var(--mono);text-align:right;background:var(--elev);border:1px dashed var(--line);border-radius:4px;color:var(--txt)}
+.pp-tbl input.ut-lvl:focus{border-style:solid;border-color:var(--accent,#60a5fa);outline:none}
+.pp-tbl td.c,.pp-tbl th.c{text-align:center}
+.ut-sw{position:relative;display:inline-block;width:30px;height:16px;cursor:pointer;vertical-align:middle}
+.ut-sw input{opacity:0;width:0;height:0;position:absolute}
+.ut-sw-k{position:absolute;inset:0;background:var(--line);border-radius:16px;transition:.15s}
+.ut-sw-k:before{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--txt-dim,#9ca3af);transition:.15s}
+.ut-sw input:checked+.ut-sw-k{background:color-mix(in srgb,var(--long) 55%,var(--line))}
+.ut-sw input:checked+.ut-sw-k:before{transform:translateX(14px);background:#fff}
+.pp-msg{margin-left:10px;font:600 11px var(--font);color:var(--long);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46%}
+.pp-msg.bad{color:var(--short)}
+.ut-clear{margin-left:auto;padding:3px 9px;font-size:11px}
+.pp-h .ut-clear+.acc-caret{margin-left:8px}
+.ut-log-t span{white-space:normal}
+.pp-parts{font:600 10px var(--mono);color:#fbbf24;margin-left:4px;cursor:help}
+.pp-tbl tr.pp-row-part td{background:color-mix(in srgb,#fbbf24 6%,transparent)}
