@@ -15,7 +15,7 @@ def _ip():
 def test_clean_boot_defaults():
     assert 'ob_tf: "off", vob_tf: "off", hl_tf: "off"' in APP
     assert 'show_imb: false' in APP
-    assert 'show_poc: false, show_struct: true, cleanBoot: true' in APP
+    assert 'show_poc: true, show_struct: true, cleanBoot: true' in APP   # 14.12: POC увімкнено
     assert 'if (IW.cleanBoot)' in APP
     assert 'T.ind.ema20=false;T.ind.ema50=false;T.ind.ema200=false;' in CT
     assert 'id="iw-poc-on"' in HTML
@@ -56,7 +56,7 @@ def test_boot_buttons_and_top_row_1412():
     # VOB / OB / HH-HL / IMB / POC вимкнені, CHoCH/BOS і High/Low — увімкнені
     i = APP.index('var CHART_BOOT'); boot = APP[i:i + 300]
     assert 'vob_tf: "off"' in boot and 'ob_tf: "off"' in boot and 'hl_tf: "off"' in boot
-    assert 'show_struct: true' in boot and 'show_shl: true' in boot and 'show_poc: false' in boot
+    assert 'show_struct: true' in boot and 'show_shl: true' in boot and 'show_poc: true' in boot
     # збережений на сервері вибір не «вмикає» кнопки після старту
     assert 'else if (IW.chartOwn)' in APP and 'chartKeysNow()' in APP
     # верхній ряд — поруч із Long / Short

@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=301',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=302',
     'i18n.js?v=275'))
 
 
@@ -233,7 +233,7 @@ def _shell(title, active, me_email, info_url, body, script, nav=None, brand='ADM
             '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>'
             f'<link rel="stylesheet" href="{FONTS}">'
             f'<style>{CSS}</style>'
-            '<link rel="stylesheet" href="/static/css/vsv-theme.css?v=304"></head>'
+            '<link rel="stylesheet" href="/static/css/vsv-theme.css?v=305"></head>'
             '<body class="vsv-bot-body vsv-admin-body">'
             f'<header class="topbar"><a class="brand" href="{escape(home)}">'
             '<img src="/info/img/logo-vector.svg?v=325" alt="VSV">'

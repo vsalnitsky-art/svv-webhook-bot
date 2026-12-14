@@ -291,6 +291,8 @@ class BybitConnector:
                 'qty_step': float(lsf.get('qtyStep', 0) or 0),
                 'min_qty': float(lsf.get('minOrderQty', 0) or 0),
                 'max_qty': float(lsf.get('maxOrderQty', 0) or 0),
+                # 14.12: мінімальна вартість ордера (Bybit linear — 5 USDT)
+                'min_notional': float(lsf.get('minNotionalValue', 0) or 0),
             }
         except (TypeError, ValueError):
             return None

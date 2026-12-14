@@ -827,7 +827,7 @@
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
              tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: false, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
-             show_poc: false, show_struct: true, cleanBoot: true, chartOwn: false,
+             show_poc: true, show_struct: true, cleanBoot: true, chartOwn: false,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
   var SBR_TFS = ["1h", "4h"];   // TF особистих 🔔 підписок (02.12: лише 1H / 4H; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
@@ -891,7 +891,8 @@
     var cls = rel === "above" ? "short" : (rel === "below" ? "long" : "mute");
     var hint = rel === "above" ? "ціна над POC — перевага SHORT (mean reversion)" : (rel === "below" ? "ціна під POC — перевага LONG (mean reversion)" : "ціна на POC — баланс");
     var tip = "POC (Point of Control) — рівень максимального обсягу за " + poc.days + " дн · " + hint;
-    return '<span class="bdg hb ' + cls + '" title="' + esc(tip) + '"><span class="hb-k k-poc">POC</span>' +
+    // 14.12: підпис «POC» дає кнопка-перемикач поруч (у шапці) — тут лише значення
+    return '<span class="bdg hb ' + cls + (IW.show_poc ? "" : " poc-off") + '" title="' + esc(tip) + '">' +
       '<span class="hb-px">' + fmtPrice(poc.poc).replace("$", "") + "</span>" +
       (d == null ? "" : '<span class="hb-v">' + (d >= 0 ? "+" : "") + Number(d).toFixed(2) + "%</span>") +
       '<span class="hb-tf">' + esc(poc.days) + "д·" + esc(poc.tf) + "</span></span>";
@@ -1188,7 +1189,7 @@
 
   /* 14.12: стан кнопок графіка на старті інфосайту: чистий 1H, VOB / OB / HH-HL / IMB / POC
      вимкнені, CHoCH/BOS і High/Low — увімкнені. */
-  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: false };
+  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: true };
   function chartKeysNow() {
     var o = {}; Object.keys(CHART_BOOT).forEach(function (k) { o[k] = IW[k]; }); return o;
   }
@@ -2392,7 +2393,17 @@
     if (mx) return { mixed: mx[1].split(/,\s+/).filter(Boolean), lim: lim };
     return { plain: t, lim: lim };
   }
-  function decSideCls(x) { return /\bLONG\b/.test(x) ? " pos" : /\bSHORT\b/.test(x) ? " neg" : ""; }
+  /* 14.12: кольори — ТІ САМІ, що банер Decision бота: Premium / перекупленість /
+     SHORT — червоний, Discount / перепроданість / LONG — зелений, Equilibrium —
+     сірий, «обмежено» — бурштин. Фраза лишається одним вузлом (інакше перекладач
+     її не впізнає), тож колір — на всю фразу за її ключовим словом. */
+  function decSideCls(x) {
+    x = String(x || "");
+    if (/перекупленість|Premium/.test(x)) return " neg";
+    if (/перепроданість|Discount/.test(x)) return " pos";
+    if (/Equilibrium/.test(x)) return " eq";
+    return /\bLONG\b/.test(x) ? " pos" : /\bSHORT\b/.test(x) ? " neg" : "";
+  }
   function decSeg(x, cls) { return '<span class="iw-dec-seg' + (cls || decSideCls(x)) + '">' + esc(x) + "</span>"; }
   function decHead(sym) {
     var d = DEC.sym === sym ? DEC.d : null;
@@ -2401,13 +2412,13 @@
     var pr = decParts(d.rationale), l2 = "";
     if (pr.pros) {
       l2 = pr.pros.map(function (x) { return '<span class="iw-dec-pro"><i>✓</i>' + decSeg(x) + "</span>"; }).join("") +
-        (pr.why ? '<span class="iw-dec-why"><i>⚠</i>' + decSeg("попри", " w") + decSeg(pr.why, " w") + "</span>" : "");
+        (pr.why ? '<span class="iw-dec-why"><i>⚠</i>' + decSeg("попри", " m") + decSeg(pr.why) + "</span>" : "");
     } else if (pr.mixed) {
       l2 = '<span class="iw-dec-pro">' + decSeg("Змішані сигнали:", " m") + "</span>" +
         pr.mixed.map(function (x) { return '<span class="iw-dec-pro">' + decSeg(x) + "</span>"; }).join("") +
         '<span class="iw-dec-pro">' + decSeg("чіткої переваги немає", " m") + "</span>";
     } else if (pr.plain) l2 = '<span class="iw-dec-pro">' + decSeg(pr.plain) + "</span>";
-    if (pr.lim) l2 += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("обмежено: вхід у зону розвороту CTR", " w") + decSeg(pr.lim, " w") + "</span>";
+    if (pr.lim) l2 += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("обмежено: вхід у зону розвороту CTR", " w") + decSeg(pr.lim) + "</span>";
     var tip = recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)") + (d.rationale ? "\n" + d.rationale : "");
     /* 13.12: уся шапка — у ДВА рядки: 1-й — монета · ціна · PD · POC · OHLC,
        2-й — вердикт Decision на всю ширину (CSS: order + flex-basis 100%). */
@@ -2426,6 +2437,16 @@
     }).catch(function () {}).then(function () { DEC.busy = false; });
   }
   setInterval(decTick, 3000);
+  /* 14.12: кнопка POC (+ дні і TF) — у ШАПЦІ графіка, одразу за Premium/Discount.
+     Вузол один і той самий (обробники делеговані на document), тож шапка, що
+     перемальовується, просто ставить його у свій слот. */
+  function pocCtlPlace(h) {
+    var ctl = IW.pocCtl || (IW.pocCtl = document.getElementById("iw-poc-ctl"));
+    if (!ctl) return;
+    var slot = document.getElementById("iw-poc-slot");
+    if (slot && slot.parentNode === h) { slot.parentNode.replaceChild(ctl, slot); ctl.classList.add("in-head"); }
+  }
+
   function renderHead(quotesOnly) {
     var h = $("#iw-head"), lg = $("#iw-legend");
     if (!h) return;
@@ -2448,10 +2469,12 @@
        переноситься в нову розмітку, а незмінна шапка не чіпається взагалі. */
     var headHtml = '<span class="iw-title' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + tvSym(sym, !!(c.src && c.src !== "ext")) + "</span>" +
       (IW.view ? '<span class="iw-peek" title="Відкрито подвійним кліком із VSV SIGNALS. Вихід із повного екрана (Esc / ✕ / подвійний клік) повертає вашу монету.">🛰 VSV SIGNALS</span>' : "") +
-      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? pocBadge(c.poc, c.poc_state) : "") +
+      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? '<span id="iw-poc-slot"></span>' + pocBadge(c.poc, c.poc_state) : "") +
       (c.src === "ext" ? '<span class="bdg warn ext-badge" title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰 NOT IN BOT</span>' : "");
     var keepLg = document.getElementById("tv-ohlc"), keepCoin = document.getElementById("iw-head-coin");
-    if (h._headSig !== headHtml || !keepLg || keepLg.parentNode !== h || !keepCoin || keepCoin.parentNode !== h) {
+    var _pc = IW.pocCtl || document.getElementById("iw-poc-ctl");
+    if (h._headSig !== headHtml || !keepLg || keepLg.parentNode !== h || !keepCoin || keepCoin.parentNode !== h ||
+        (_pc && pOk("ly_poc") && _pc.parentNode !== h)) {
       h.innerHTML = headHtml;
       h._headSig = headHtml;
       if (!keepCoin || keepCoin.getAttribute("data-coin") !== sym) {
@@ -2466,6 +2489,7 @@
       }
       h.appendChild(keepLg);
     }
+    pocCtlPlace(h);
     /* Легенда шарів переїхала в нижній рядок графіка (chart-footer). */
     IW.layerLg =
       '<span title="Volumized Order Block"><i style="background:rgba(34,197,94,.55)"></i>VOB ' + tfLbl(IW.vob_tf) + "</span>" +

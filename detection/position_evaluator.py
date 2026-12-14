@@ -344,7 +344,9 @@ def _score_ctr_zone(side: str, ctr: Optional[Dict], weight: float) -> Tuple[floa
         return 0.0, f'CTR зона: середина ({stc_v:.0f}%)'
 
     # STC is a 0..100 oscillator → show as % so the number reads clearly.
-    label = f"CTR {zone} ({stc_v:.0f}%): {'+' if score >= 0 else ''}{score:.0f}"
+    # 14.12: STC — осцилятор 0..100, а НЕ «відсоток перепроданості»: STC 0 —
+    # це МАКСИМАЛЬНА перепроданість, а «(0%)» читалось як «її немає».
+    label = f"CTR {zone} (STC {stc_v:.0f}): {'+' if score >= 0 else ''}{score:.0f}"
     return score, label
 
 

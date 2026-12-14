@@ -1388,3 +1388,10 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .iw-layers-top .qm-dot{width:7px;height:7px;border-radius:50%;display:inline-block;box-shadow:0 0 6px currentColor}
 .iw-layers-top .qm-dot.l{background:#00e676;color:#00e676}
 .iw-layers-top .qm-dot.s{background:#ff1744;color:#ff1744}
+/* 14.12: кнопка POC у шапці графіка (поруч із Premium/Discount) */
+.iw-head .s-poc.in-head{display:inline-flex;align-items:center;gap:3px;margin:0 2px}
+.iw-head .s-poc.in-head .iw-tgl{height:22px;padding:0 7px;font-size:10.5px}
+.iw-head .s-poc.in-head select{height:22px;font-size:10px;padding:0 3px}
+.iw-head .bdg.poc-off{opacity:.5}
+/* 14.12: кольори вердикту Decision — 1:1 з банером бота */
+.iw-dec .iw-dec-seg.pos{color:#4ade80}.iw-dec .iw-dec-seg.neg{color:#f87171}.iw-dec .iw-dec-seg.eq{color:#9aa3b5;font-weight:700}.iw-dec .iw-dec-seg.w{color:#fbbf24;font-weight:700}

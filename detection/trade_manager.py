@@ -1183,6 +1183,11 @@ DEFAULT_SETTINGS = {
     # so the user can validate strategy behavior without real risk.
     # Real positions (when TM enabled=True) take precedence over shadow.
     'test_mode': False,
+    # 🧪 ПАРАЛЕЛЬНІ КНИГИ (вимога 14.12): тестова угода відкривається ЗАВЖДИ (з
+    # Test Mode), а коли доступна реальна — паралельно відкривається й вона.
+    # Реальна — в ПРІОРИТЕТІ: відкривається першою, а її закриття закриває й
+    # паперового «близнюка» з тією самою причиною.
+    'paper_always': True,
     
     # === Global directional gates ===
     # Master toggles that gate ALL position opens — real and shadow alike —
@@ -1418,6 +1423,41 @@ def ai_tg_line(pos) -> str:
     except Exception:
         pass
     return ''
+
+
+# 14.12: мінімальна вартість ордера Bybit linear (USDT), коли біржа не віддала
+MIN_ORDER_USD = 5.0
+LOT_FIT_MAX_OVER = 1.5   # підтягувати до мінімуму не більше ніж +50% від задуманого
+
+
+def lot_fit_min(qty: float, price: float, step: float, min_qty: float = 0.0,
+                min_notional: float = MIN_ORDER_USD,
+                max_over: float = LOT_FIT_MAX_OVER):
+    """ЧИСТА: кількість, кратна кроку лоту, що проходить мінімуми біржі.
+
+    Округлення ВНИЗ (без перевищення суми); якщо результат < minOrderQty або
+    вартість < minNotional — мінімальна кратна кількість, що проходить обидва
+    мінімуми, але лише коли вона ≤ задуманого × max_over. Інакше (0, причина).
+    """
+    import math
+    try:
+        qty = float(qty); price = float(price); step = float(step)
+    except (TypeError, ValueError):
+        return 0.0, 'немає ціни / кроку лоту'
+    if qty <= 0 or price <= 0 or step <= 0:
+        return 0.0, 'немає ціни / кроку лоту'
+    dec = len(('%.10f' % step).rstrip('0').rstrip('.').partition('.')[2])
+    fl = round(math.floor((qty + step * 1e-9) / step) * step, dec)
+    mn = float(min_notional or 0)
+    mq = float(min_qty or 0)
+    if fl > 0 and fl >= mq and fl * price >= mn - 1e-9:
+        return fl, ''
+    need = max(mq, (mn / price) if mn > 0 else 0.0, step)
+    up = round(math.ceil((need - step * 1e-9) / step) * step, dec)
+    if up * price <= qty * price * max_over + 1e-9:
+        return up, ''
+    return 0.0, (f'сума угоди ${qty * price:.2f} нижча за мінімум біржі '
+                 f'(${max(mn, mq * price):.2f}) — збільште розмір угоди')
 
 class TradeManager:
 
@@ -1841,6 +1881,7 @@ class TradeManager:
                       'use_htf_flip',
                       'use_time_stop', 'use_trailing', 'use_be',
                       'use_forecast_1h_close', 'use_opposite_ob_exit', 'opp_ob_auto_enabled',
+                      'paper_always',
                       'use_forecast_1h_exit', 'use_forecast_4h_exit',
                       'use_decision_exit', 'use_mm_flat_exit',
                       'use_sbr_exit', 'sbr_exit_1h', 'sbr_exit_4h', 'sbr_exit_trail',
@@ -3759,7 +3800,10 @@ class TradeManager:
                          + (f' · {_info}' if _info else '')
                          + (f" · 🧬 {pos.get('origin_trace')}" if pos.get('origin_trace') else ''),
                          side=side, source='TM')
-            return {'real_opened': True, 'status': 'opened', 'is_paper': False}
+            # 🧪 14.12: паралельно — паперовий близнюк (реальна вже відкрита першою)
+            _tw = self._paper_twin(symbol, side, entry_price, opened_by) if test_mode else {}
+            return {'real_opened': True, 'status': 'opened', 'is_paper': False,
+                    'paper_twin': bool((_tw or {}).get('ok'))}
 
         # === Paper (shadow) track ===
         # Independent of the real track. Runs on EVERY qualified signal
@@ -8012,10 +8056,12 @@ class TradeManager:
 
         if qty <= 0:
             print(f"[TM] {symbol}: zero quantity calculated, skipping")
+            _why = getattr(self, '_size_err', '') or ''
             return {'ok': False, 'reason':
-                    f'Calculated quantity is 0 for {symbol}. Check Position '
-                    f'Sizing (USD amount / leverage) — it may be below the '
-                    f'minimum order size for this symbol.'}
+                    (f'розмір угоди по {symbol} = 0: {_why}' if _why else
+                     f'Calculated quantity is 0 for {symbol}. Check Position '
+                     f'Sizing (USD amount / leverage) — it may be below the '
+                     f'minimum order size for this symbol.')}
 
         # Calculate SL / TP prices
         sl_price = self._calc_sl_price(side, entry_price, symbol) if s.get('use_sl') else None
@@ -8234,6 +8280,8 @@ class TradeManager:
             )
         self._finalize_close_async(symbol, closed, _side, pos,
                                    notify_fn=_ext_notify)
+        # 🏦 14.12: реальну закрили на біржі → закриваємо й паперового близнюка
+        self._close_paper_twin(symbol, exit_price, reason)
     
     def _finalize_close_async(self, symbol: str, closed: Dict, side: str,
                               pos: Dict, notify_fn=None):
@@ -9153,6 +9201,8 @@ class TradeManager:
         # instantly, then updates to exchange-truth when the record settles.
         self._finalize_close_async(symbol, closed, pos['side'], pos,
                                    notify_fn=self._notify_close)
+        # 🏦 14.12: реальна закрилась → закриваємо й паперового близнюка
+        self._close_paper_twin(symbol, exit_price, reason)
 
     def _partial_close(self, symbol: str, pct: float, exit_price: float, reason: str):
         """Close a percentage of remaining qty."""
@@ -10035,7 +10085,26 @@ class TradeManager:
         # with "Qty invalid" (ErrCode 10001). E.g. ENAUSDT requires integer
         # qty, so 188.84 fails — must be 188. We round DOWN to the nearest
         # step (never risk over-sizing) and enforce minOrderQty.
+        intended = qty
         qty = self._round_qty_to_lot(symbol, qty)
+        # 14.12 (лог: AERO qty 8.0 · XRP 3.8 «Order does not meet minimum
+        # order value 5USDT», LTC «qty 0»): округлення ВНИЗ до кроку лоту
+        # опускало суму ~$5 нижче мінімуму біржі. Підтягуємо до мінімуму
+        # (кількість і вартість), якщо це не більше ніж +50% від задуманого;
+        # інакше — 0 з чесною причиною в _size_err.
+        self._size_err = ''
+        try:
+            lot = (self.bybit.get_lot_size(symbol)
+                   if self.bybit and hasattr(self.bybit, 'get_lot_size') else None)
+        except Exception:
+            lot = None
+        if lot and lot.get('qty_step', 0) > 0:
+            fit, why = lot_fit_min(intended, entry_price, lot.get('qty_step'),
+                                   lot.get('min_qty', 0),
+                                   lot.get('min_notional') or MIN_ORDER_USD)
+            if fit > qty:
+                qty = fit
+            self._size_err = why
         return max(0, qty)
     
     def _round_qty_to_lot(self, symbol: str, qty: float) -> float:
@@ -11901,15 +11970,35 @@ class TradeManager:
                 return {'ok': False, 'reason': f'Open error: {e}'}
             with self._lock:
                 pos = self._positions.get(symbol)
+            _dual = (forced is None and test_mode
+                     and self._settings.get('paper_always', True))
             if not pos:
                 # Surface the EXACT reason _open_position reported (gate /
                 # sizing / exchange rejection) instead of a generic message.
                 reason = (res or {}).get('reason') if isinstance(res, dict) else None
+                reason = reason or 'Order placement failed — check Telegram/logs for details'
+                if not _dual:
+                    return {'ok': False, 'reason': reason}
+                # 🧪 14.12: тестова відкривається ЗАВЖДИ — реальна не вдалась →
+                # лишається паперова (причину реальної кажемо вголос).
+                book, book_why = 'paper', f'реальна не відкрилась ({reason}) → paper'
+                open_real = False
+            else:
+                _tw = (self._paper_twin(symbol, side, entry_price,
+                                        opened_by=(opened_by or 'manual_ui'),
+                                        bypass_gates=bypass_gates, manual_sl=manual_sl,
+                                        manual_tp=manual_tp, by_hand=by_hand)
+                       if _dual else {'ok': False})
+                return {'ok': True, 'position': dict(pos), 'entry_price': entry_price,
+                        'mode': 'real', 'paper_twin': bool(_tw.get('ok'))}
+        if open_real:
+            pass
+        if book == 'paper':
+            with self._lock:
+                _sp_have = self._shadow_positions.get(symbol)
+            if _sp_have:
                 return {'ok': False, 'reason':
-                        reason or 'Order placement failed — check Telegram/logs for details'}
-            return {'ok': True, 'position': dict(pos), 'entry_price': entry_price,
-                    'mode': 'real'}
-        elif book == 'paper':
+                        f'{symbol}: {book_why} · paper-позиція вже є ({_sp_have.get("side")})'}
             # 📒 Реальна книга недоступна (TRD / TM / стеля) → paper.
             # Pass bypass_gates so FF force-opens (and any explicit manual
             # bypass) skip the directional + fuel-confirm gates on the paper
@@ -11931,6 +12020,50 @@ class TradeManager:
             return {'ok': True, 'position': dict(pos), 'entry_price': entry_price,
                     'mode': 'test', 'reason': _why}
         return {'ok': False, 'reason': f'{symbol}: {book_why}'}
+
+    def _paper_twin(self, symbol: str, side: str, entry_price: float, opened_by: str,
+                    bypass_gates: bool = False, manual_sl=None, manual_tp=None,
+                    by_hand: bool = False) -> Dict:
+        """🧪 Паперовий «близнюк» щойно відкритої РЕАЛЬНОЇ угоди (14.12).
+        Не відкриваємо, коли paper-позиція по монеті вже є (будь-який бік)."""
+        s = self._settings
+        if not (s.get('test_mode') and s.get('paper_always', True)):
+            return {'ok': False, 'reason': 'paper_always вимкнено'}
+        with self._lock:
+            if symbol in self._shadow_positions:
+                return {'ok': False, 'reason': 'paper-позиція вже є'}
+        try:
+            res = self._open_shadow(symbol, side, entry_price, opened_by=opened_by,
+                                    bypass_gates=True, manual_sl=manual_sl,
+                                    manual_tp=manual_tp, by_hand=by_hand) or {}
+        except Exception as e:
+            return {'ok': False, 'reason': f'paper twin: {e}'}
+        with self._lock:
+            sp = self._shadow_positions.get(symbol)
+            if sp is not None:
+                sp['twin_real'] = True
+        if sp is not None:
+            try:
+                self._persist_shadow_positions()
+            except Exception as e:
+                print(f"[TM] paper twin persist warn {symbol}: {e}")
+            return {'ok': True}
+        return {'ok': False, 'reason': (res or {}).get('reason') or 'paper twin failed'}
+
+    def _close_paper_twin(self, symbol: str, exit_price: float, reason: str) -> bool:
+        """🏦 Пріоритет реальної на ЗАКРИТТІ (14.12): реальна закрилась → закриваємо
+        й паперового близнюка з тією самою причиною (лише позначений `twin_real`)."""
+        with self._lock:
+            sp = self._shadow_positions.get(symbol)
+            twin = bool(sp and sp.get('twin_real'))
+        if not twin:
+            return False
+        try:
+            self._close_shadow(symbol, exit_price, reason=reason)
+            return True
+        except Exception as e:
+            print(f"[TM] paper twin close error {symbol}: {e}")
+            return False
 
     @staticmethod
     def route_book(tm_on: bool, trd_on: bool, at_limit: bool, test_mode: bool,

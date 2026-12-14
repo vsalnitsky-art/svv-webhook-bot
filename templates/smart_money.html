@@ -6114,6 +6114,13 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 ℹ️ Створює віртуальні позиції на основі SMC сигналів і застосовує до них ТІ САМІ правила виходу, що й реальні: hard SL/TP, трейлінг, беззбиток (BE), time-stop, HTF-flip, Reverse SMC, Forecast 1H, бот-софт-вихід, CTR-розворот. Реальні ордери на Bybit не виконуються. Працює незалежно від Trade Manager: відкриває тіні на ВСІ кваліфіковані сигнали (без фільтра tradeable) — крім монет, які Trade Manager уже тримає реально (щоб не дублювати). Тепер paper — точне дзеркало real, тож показує, як відпрацювала б уся стратегія.
             </div>
             
+            <div class="tm-row" style="background:rgba(34,197,94,0.05);border:1px solid rgba(34,197,94,0.25);border-radius:4px;padding:8px 10px;margin-bottom:10px">
+                <label title="Тестова угода відкривається ЗАВЖДИ (при увімкненому Test Mode). Коли доступна реальна (Trade Manager ✓ · TRD ✓ · ліміт позицій) — паралельно відкривається й реальна. Реальна в ПРІОРИТЕТІ: відкривається першою, а її закриття закриває й паперового близнюка з тією самою причиною.">
+                    <input type="checkbox" id="tm-paper-always" onchange="saveTMSettings()">
+                    🧪+🏦 Тестова угода — завжди, реальна — паралельно (реальна в пріоритеті)
+                </label>
+            </div>
+
             <div class="tm-row" style="background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.05);border-radius:4px;padding:8px 10px;margin-bottom:10px">
                 <label>
                     <input type="checkbox" id="tm-test-telegram-alerts" onchange="saveTMSettings()">
@@ -12725,6 +12732,7 @@ async function loadTMSettings() {
         
         // Test mode (paper trading)
         document.getElementById('tm-test-mode').checked = !!s.test_mode;
+        { const _pa = document.getElementById('tm-paper-always'); if (_pa) _pa.checked = s.paper_always !== false; }
         updateTestModeHeader(!!s.test_mode);
 
         // === Trade Archive toggle ===
@@ -13260,6 +13268,7 @@ async function saveTMSettings() {
             be_trigger_pct: parseFloat(document.getElementById('tm-be-trigger').value) || 0.5,
             be_commission_buffer_pct: parseFloat(document.getElementById('tm-be-commission-buffer').value) || 0,
             test_mode: document.getElementById('tm-test-mode').checked,
+            paper_always: (document.getElementById('tm-paper-always') || {checked: true}).checked,
             telegram_alerts: document.getElementById('tm-telegram-alerts').checked,
             test_telegram_alerts: document.getElementById('tm-test-telegram-alerts').checked,
             reconcile_interval_secs: parseInt(document.getElementById('tm-reconcile-interval').value, 10) || 10,

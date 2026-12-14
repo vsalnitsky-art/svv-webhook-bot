@@ -217,6 +217,10 @@ BLOCK_LOG_GAP = 900            # однакова відмова ШІ в лог 
 HEARTBEAT_SEC = 900            # 🤖 «огляд» ШІ в 🧾 Лог — раз на 15 хв або на зміну точок входу
 
 
+
+# 14.12: причина «по монеті вже відкрита угода» (тихо, без лога і без спроб)
+AI_BUSY_WHY = 'по монеті вже відкрита угода'
+
 def ai_book_for_src(s: Optional[Dict], src: Optional[str]) -> Tuple[str, str]:
     """🏦 Книга угоди ШІ з урахуванням Пружини-джерела (07.12). ЧИСТА.
     → (книга, причина). Джерелу заборонено реальні угоди → 'paper' (реальну не
@@ -4305,6 +4309,15 @@ class AiEngine:
         tm = self._tm_get()
         if tm is None or not hasattr(tm, 'ai_open'):
             self._stat['last_err'] = 'Trade Manager без ai_open'
+            return
+        # 14.12 (лог: XAG / XLM «уже є paper-позиція» щопів години + «3 спроби не
+        # вдались»): по монеті вже є угода → тихо пропускаємо, спроби не палимо.
+        try:
+            _busy = bool(hasattr(tm, 'has_open_position') and tm.has_open_position(S))
+        except Exception:
+            _busy = False
+        if _busy:
+            self._ai_block_ev(ep, side, AI_BUSY_WHY, now)
             return
         try:
             open_n = len(tm.ai_open_positions()) if hasattr(tm, 'ai_open_positions') else 0
