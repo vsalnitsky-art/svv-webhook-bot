@@ -2339,22 +2339,36 @@
   var DEC = { sym: "", d: null, at: 0, busy: false };
   /* 13.12: другий рядок — фактори «за» окремими пунктами ✓ і застереження «попри …» ⚠,
      без суцільного речення, що обрізалось «…». Повний текст — у підказці. */
+  /* 14.12: вердикт Decision — ФРАЗАМИ (кожна окремим вузлом): перекладач сторінки
+     перекладає фразу цілком, а склеєне речення лишалось би напівперекладеним.
+     Формат сервера: «A + B → підтверджують SIDE (попри C) — ⚠ обмежено: вхід у зону
+     розвороту CTR (зона N%)». Обмеження відрізаємо ПЕРШИМ — інакше дужки обох
+     частин зливались і текст обрізався посередині. */
   function decParts(raw) {
-    var t = String(raw || "").trim(), m = t.match(/^(.*?)\s*→\s*підтверджують\s+(LONG|SHORT)\s*(?:\((.*)\))?\s*$/);
-    if (!m) return { plain: t };
-    var why = String(m[3] || "").replace(/^попри\s+/i, "");
-    return { pros: m[1].split(/\s+\+\s+/).filter(Boolean), side: m[2], why: why };
+    var t = String(raw || "").trim(), lim = null, lm = t.match(/\s*—\s*⚠\s*обмежено:\s*вхід у зону розвороту CTR\s*\((.+?)\)\s*$/);
+    if (lm) { lim = lm[1]; t = t.slice(0, lm.index).trim(); }
+    var m = t.match(/^(.*?)\s*→\s*підтверджують\s+(LONG|SHORT)\s*(?:\(\s*попри\s+(.*)\))?\s*$/);
+    if (m) return { pros: m[1].split(/\s+\+\s+/).filter(Boolean), side: m[2], why: String(m[3] || "").trim(), lim: lim };
+    var mx = t.match(/^Змішані сигнали:\s*(.*?)\s*—\s*чіткої переваги немає$/);
+    if (mx) return { mixed: mx[1].split(/,\s+/).filter(Boolean), lim: lim };
+    return { plain: t, lim: lim };
   }
-  function decHilite(x) { return esc(x).replace(/\b(LONG|SHORT)\b/g, function (m) { return '<b class="' + (m === "LONG" ? "pos" : "neg") + '">' + m + "</b>"; }); }
+  function decSideCls(x) { return /\bLONG\b/.test(x) ? " pos" : /\bSHORT\b/.test(x) ? " neg" : ""; }
+  function decSeg(x, cls) { return '<span class="iw-dec-seg' + (cls || decSideCls(x)) + '">' + esc(x) + "</span>"; }
   function decHead(sym) {
     var d = DEC.sym === sym ? DEC.d : null;
     if (!d || !d.ok || !pOk("sec_terminal")) return "";
     var rec = String(d.recommended || "NEUTRAL"), cls = rec === "LONG" ? "long" : rec === "SHORT" ? "short" : "flat";
     var pr = decParts(d.rationale), l2 = "";
     if (pr.pros) {
-      l2 = pr.pros.map(function (x) { return '<span class="iw-dec-pro">✓ ' + decHilite(x) + "</span>"; }).join("") +
-        (pr.why ? '<span class="iw-dec-why">⚠ ' + "<span>попри</span> " + decHilite(pr.why) + "</span>" : "");
-    } else if (pr.plain) l2 = '<span class="iw-dec-pro">' + decHilite(pr.plain) + "</span>";
+      l2 = pr.pros.map(function (x) { return '<span class="iw-dec-pro"><i>✓</i>' + decSeg(x) + "</span>"; }).join("") +
+        (pr.why ? '<span class="iw-dec-why"><i>⚠</i>' + decSeg("попри", " w") + decSeg(pr.why, " w") + "</span>" : "");
+    } else if (pr.mixed) {
+      l2 = '<span class="iw-dec-pro">' + decSeg("Змішані сигнали:", " m") + "</span>" +
+        pr.mixed.map(function (x) { return '<span class="iw-dec-pro">' + decSeg(x) + "</span>"; }).join("") +
+        '<span class="iw-dec-pro">' + decSeg("чіткої переваги немає", " m") + "</span>";
+    } else if (pr.plain) l2 = '<span class="iw-dec-pro">' + decSeg(pr.plain) + "</span>";
+    if (pr.lim) l2 += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("обмежено: вхід у зону розвороту CTR", " w") + decSeg(pr.lim, " w") + "</span>";
     var tip = recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)") + (d.rationale ? "\n" + d.rationale : "");
     /* 13.12: уся шапка — у ДВА рядки: 1-й — монета · ціна · PD · POC · OHLC,
        2-й — вердикт Decision на всю ширину (CSS: order + flex-basis 100%). */

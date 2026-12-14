@@ -83,7 +83,13 @@ AI_DEFAULTS = {
     'profit_trail': 'learn',
     'trail_variant': '1/0.5',
     'sl_min_pct': 0.8,         # стоп не ближче N % від входу (шум 15m не вибиває)
-    'sl_max_pct': 4.0,         # стоп не далі N % (0 = без стелі)
+    # 14.12: стеля 4% → 2% (лог: XAU / XAG — стоп за OB 1H 4%+ при цілі ~2.4% → R 0.6,
+    # 172 відмови за ніч). Збережене 4.0 (старий дефолт) разово переводиться на 2.0.
+    'sl_max_pct': 2.0,         # стоп не далі N % (0 = без стелі)
+    'sl_cap_v2': True,         # позначка разової міграції стелі 4 → 2
+    # 📐 КОНТРОЛЬ R:R (14.12, деф. ВИМК): увімкнено → вхід лише при R після комісій
+    # ≥ ai_brain.MIN_NET_RR (1.3); вимкнено → R лише рахується і записується.
+    'rr_gate': False,
     'min_conf': 40,            # 🎯 впевненість мозку ≥ N, інакше вхід не беремо (0 = вимк)
     # 🧩 Фільтр за блоком «VSV-Готовність» (23.11): off · banner (бік угоди =
     # банер) · coin (вкладка монети = бік) · both (обидва).
@@ -104,7 +110,8 @@ AI_DEFAULTS = {
     # моменту готовності). У бік угоди → відкриваємо; проти → хибний пробій, точку
     # відкидаємо. Нового блоку за `vob5_wait_min` — точка згасає.
     'vob5_confirm': True,
-    'vob5_wait_min': 90,
+    'vob5_wait_min': 30,       # 14.12: 90 → 30 хв (збережене 90 разово → 30)
+    'vob5_wait_v2': True,
     # 🎯 Вихід на кульмінації (Виснаження) для угод ШІ (24.11): той самий
     # алгоритм і пороги, що в Exit Rules TM (`exh_exit_*`), незалежно від
     # глобального тумблера `use_exh_exit`.
@@ -214,13 +221,15 @@ def ai_book_for_src(s: Optional[Dict], src: Optional[str]) -> Tuple[str, str]:
 
 
 def vob5_gate(side: str, obs: Optional[Dict], ready_t, now, swing_length: int = 10,
-              wait_sec: float = 5400, tf_sec: int = 300) -> Dict:
+              wait_sec: float = 1800, tf_sec: int = 300) -> Dict:
     """📦 Підтвердження готового входу НОВИМ VOB 5m (09.12). ЧИСТА.
 
     `obs` — детектор Volumized OB над 5m-свічками з живою (як на графіку бота);
     береться РІВНО `latest_ob` — самий останній блок. «Новий» = став ВИДИМИМ
     (formation_time + swing_length·5m) не раніше моменту готовності входу
-    `ready_t`. → {'state': ok | against | wait | expired, 'vob', 'why'}:
+    `ready_t`. 14.12: останній блок на графіку, що був ще ДО готовності, уже в
+    бік угоди → `ok` одразу (не чекаємо новий); проти / зламаний → чекаємо
+    новий. → {'state': ok | against | wait | expired, 'vob', 'why'}:
       • ok — новий блок у бік угоди (не breaker) → відкриваємо;
       • against — новий блок ПРОТИ → хибний пробій, точку відкидаємо;
       • wait — нового блоку ще немає (або він зламаний) → чекаємо;
@@ -240,6 +249,19 @@ def vob5_gate(side: str, obs: Optional[Dict], ready_t, now, swing_length: int = 
         if ft > 1e11:
             ft /= 1000.0
         seen = ft + max(1, int(swing_length or 1)) * tf_sec if ft else 0.0
+        # 14.12 (вимога): ОСТАННІЙ VOB 5m на графіку, що з'явився ще ДО моменту
+        # готовності, — уже в бік угоди (не breaker) → НЕ чекаємо новий, вхід одразу.
+        # Проти / зламаний → чекаємо НОВИЙ блок (нижче) у бік угоди.
+        if seen and seen < rt and not lo.get('breaker') and \
+                ('LONG' if lo.get('type') == 'Bull' else 'SHORT') == sd:
+            try:
+                top, bot = float(lo['top']), float(lo['bottom'])
+            except (KeyError, TypeError, ValueError):
+                top = bot = None
+            out['vob'] = {'side': sd, 't': int(ft), 'seen_t': int(seen), 'top': top,
+                          'bottom': bot, 'last': True}
+            out.update(state='ok', why=f'📦 останній VOB 5m на графіку {sd} у бік угоди')
+            return out
         if seen and seen >= rt and not lo.get('breaker'):
             vside = 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
             try:
@@ -269,7 +291,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
-              'loss_hard_only', 'vob5_confirm'):
+              'loss_hard_only', 'vob5_confirm', 'rr_gate'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -312,6 +334,23 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
             except (TypeError, ValueError):
                 pass
+    # 14.12: разова міграція стелі стопу — збережений старий дефолт 4% → 2%;
+    # вибір, збережений уже після правки (несе позначку), поважається.
+    if 'sl_cap_v2' not in r:
+        try:
+            if abs(float(r.get('sl_max_pct', 4.0)) - 4.0) < 1e-9:
+                s['sl_max_pct'] = 2.0
+        except (TypeError, ValueError):
+            pass
+    s['sl_cap_v2'] = True
+    # 14.12: очікування нового VOB 5m — старий дефолт 90 хв разово → 30 хв.
+    if 'vob5_wait_v2' not in r:
+        try:
+            if int(float(r.get('vob5_wait_min', 90))) == 90:
+                s['vob5_wait_min'] = 30
+        except (TypeError, ValueError):
+            pass
+    s['vob5_wait_v2'] = True
     if s['sl_max_pct'] and s['sl_max_pct'] < s['sl_min_pct']:
         s['sl_max_pct'] = s['sl_min_pct']
     return s
@@ -484,6 +523,41 @@ def _find_vob15(ds: Optional[Dict]) -> Optional[Dict]:
     return None
 
 
+AI_OB_STOP_TFS = ('15m', '5m')   # 14.12: стоп ШІ — OB 15m, немає → OB 5m
+
+
+def ob_stop_level(zones: Optional[Dict], side: str, price, buf: float = 0.0):
+    """🛑 Стоп із OB-сімей одного TF (14.12). ЧИСТА → (рівень, блок) | None.
+    LONG — найновіший БИЧАЧИЙ блок ПІД ціною (стоп під низом − буфер), SHORT —
+    найновіший ВЕДМЕЖИЙ НАД ціною (над верхом + буфер). Спершу internal, потім
+    swing. Блок, через який ціна вже пройшла, стопом бути не може."""
+    try:
+        px = float(price)
+    except (TypeError, ValueError):
+        return None
+    sd = str(side or '').upper()
+    if px <= 0 or sd not in ('LONG', 'SHORT'):
+        return None
+    want = 'BULLISH' if sd == 'LONG' else 'BEARISH'
+
+    def _t(o):
+        v = _f(o.get('bar_time')) or 0.0
+        return v / 1000.0 if v > 1e11 else v
+
+    for fam in ('internal', 'swing'):
+        for o in sorted((zones or {}).get(fam) or [], key=_t, reverse=True):
+            if o.get('bias') != want:
+                continue
+            try:
+                top, bot = float(o['bar_high']), float(o['bar_low'])
+            except (KeyError, TypeError, ValueError):
+                continue
+            lvl = bot * (1.0 - buf) if sd == 'LONG' else top * (1.0 + buf)
+            if (sd == 'LONG' and 0 < lvl < px) or (sd == 'SHORT' and lvl > px):
+                return lvl, dict(o, fam=fam)
+    return None
+
+
 def struct_stop(side: str, price, ds: Optional[Dict], ob_stop=None, ob_label: str = '',
                 buf_pct: float = 0.1) -> Dict:
     """🛑 SL ЗА СТРУКТУРОЮ (07.12). ЧИСТА.
@@ -522,10 +596,9 @@ def struct_stop(side: str, price, ds: Optional[Dict], ob_stop=None, ob_label: st
     ob = _ok(ob_stop)
     if ob:
         out.update(ob_px=round(ob, 10), ob_pct=round(abs(px - ob) / px * 100.0, 3))
-    tf = str((ds or {}).get('tf') or '')
-    if tf == 'v15' and out['vob15_px']:
-        out.update(level=out['vob15_px'], src='vob15', label='VOB 15m зона + буфер')
-    elif out['ob_px']:
+    # 14.12 (вимога): стоп — за OB 15m (→ 5m), а НЕ за зоною VOB 15m; зона VOB
+    # лишилась лише запасним варіантом, коли OB не знайдено.
+    if out['ob_px']:
         out.update(level=out['ob_px'], src='ob', label=(ob_label or 'OB') + ' + буфер')
     elif out['vob15_px']:
         out.update(level=out['vob15_px'], src='vob15', label='VOB 15m зона + буфер (OB не знайдено)')
@@ -3730,7 +3803,8 @@ class AiEngine:
                 ready = entry_decide(best) and _sok and not conflict
                 # 🤖🧠 ЄДИНИЙ МОЗОК: напрямок → старт → санітарні перевірки графіка → план
                 pro = self._professional_snapshot(S, now)
-                bc = brain.entry_check(best['side'], best, pro, rec)
+                bc = brain.entry_check(best['side'], best, pro, rec,
+                                       rr_gate=bool(self.ai_settings().get('rr_gate')))
                 feat = entry_features(best['side'], best, rec, bc)
                 bc = self._sl_conf(bc, best, s)       # 🎓 множник сценарію з тіні
                 sim = etalon_similarity(feat, self._etalon, best['side']) if self._etalon else None
@@ -3903,27 +3977,55 @@ class AiEngine:
         self._ai_log(S, 'rejected', f'🤖 ШІ {side}: {why}', side=side)
 
     def _ai_ob_stop(self, S: str, side: str, price) -> tuple:
-        """🛑 «SL з: OB» — ТОЙ САМИЙ ланцюг, що глобальне «🛑 SL з» бота (1H OB →
-        15m → 5m, буфер `queue3_vob_sl_buffer_pct`, рівень лише з правильного боку
-        ціни). Кличеться ЛИШЕ в момент сигналу (Volumized може тягнути свічки).
-        → (рівень | None, підпис)."""
+        """🛑 Стоп ШІ за OB (14.12): OB 15m → OB 5m — ТОЙ САМИЙ детектор OB, що
+        малює блоки на графіку (`ob_detector`, Pine), над ЗАКРИТИМИ свічками кешу
+        рушія; буфер `queue3_vob_sl_buffer_pct`. Раніше — ланцюг 1H OB → 15m VOB →
+        5m: на металах стоп за 1H OB стояв 4%+ від входу й різав R (лог 14.12).
+        Кличеться ЛИШЕ в момент сигналу. → (рівень | None, підпис)."""
+        buf = 0.001
         try:
             from detection.fuel_filter import get_fuel_filter
             ff = get_fuel_filter()
+            if ff is not None:
+                buf = max(0.0, float((ff.get_settings() or {}).get(
+                    'queue3_vob_sl_buffer_pct', 0.10) or 0)) / 100.0
         except Exception:
-            ff = None
-        if ff is None or not hasattr(ff, '_q4_pick_sl'):
-            return None, ''
+            pass
+        isz, ssz = 5, 50
         try:
-            fs = ff.get_settings() or {}
-            buf = max(0.0, float(fs.get('queue3_vob_sl_buffer_pct', 0.10) or 0)) / 100.0
-            chosen, _sk = ff._q4_pick_sl(S, str(side).upper(), '1h', buf, price)
+            ss = self._scn().get_settings() or {}
+            isz = int(ss.get('internal_size') or 5)
+            ssz = int(ss.get('swing_size') or 50)
+        except Exception:
+            pass
+        try:
+            from detection.smc_structure import detect_smc_structure
+            from detection.ob_detector import detect_order_blocks
         except Exception as e:
             self._stat['last_err'] = f'SL з OB {S}: {e}'[:200]
             return None, ''
-        if not chosen:
-            return None, ''
-        return chosen[0], str(chosen[1] or 'OB')
+        now = self._clock()
+        sec = {'5m': 300, '15m': 900}
+        for tf in AI_OB_STOP_TFS:
+            try:
+                rows = list(self._pro_fetch_bars(S, tf, now) or [])
+                while rows and (_bar_sec(rows[-1]) or 0) + sec[tf] > now:
+                    rows.pop()                     # лише закриті свічки
+                if len(rows) < 60:
+                    continue
+                res = detect_smc_structure(rows, internal_size=isz, swing_size=ssz)
+                zones = {}
+                for fam in ('internal', 'swing'):
+                    f = res.get(fam, {}) or {}
+                    zones[fam] = detect_order_blocks(klines=rows, pivots=f.get('pivots', []),
+                                                     events=f.get('events', []), limit=8)
+                hit = ob_stop_level(zones, side, price, buf)
+            except Exception as e:
+                self._stat['last_err'] = f'SL з OB {S} {tf}: {e}'[:200]
+                continue
+            if hit:
+                return hit[0], f'OB {tf}'
+        return None, ''
 
     def _vob5_check(self, S: str, side: str, sc_res: Dict, now: float, s: Dict) -> Dict:
         """📦 Готовий вхід → чекаємо новий VOB 5m (09.12). Точка = монета · бік ·
@@ -3948,7 +4050,7 @@ class AiEngine:
         except Exception:
             obs = None
         res = vob5_gate(side, obs, cur['t'], now, int(vp.get('swing_length') or 10),
-                        float(s.get('vob5_wait_min', 90) or 90) * 60.0)
+                        float(s.get('vob5_wait_min', 30) or 30) * 60.0)
         if res['state'] != 'wait':
             cur.update(state=res['state'], why=res['why'], vob=res.get('vob'), at=float(now))
             for r in reversed(getattr(self, '_sl_entries', []) or []):
@@ -3968,7 +4070,8 @@ class AiEngine:
         s = self.ai_settings()
         pro_side = ((professional or {}).get('sides') or {}).get(side) or {}
         if brain is None:
-            brain = _sib('ai_brain').entry_check(side, sc_res, professional, rec)
+            brain = _sib('ai_brain').entry_check(side, sc_res, professional, rec,
+                                                  rr_gate=bool(s.get('rr_gate')))
         if not brain.get('ok'):
             # 🧠 мозок не дав входу: подія в епізоді — ЛИШЕ коли причина змінилась
             last = ep.setdefault('brain_veto', {})
@@ -4039,7 +4142,9 @@ class AiEngine:
             plan0['stop_label'] = 'SL вимкнено · орієнтир ризику ' + (plan0.get('stop_label') or '')
         brain = dict(brain, plan=plan0)
         mrr = getattr(_sib('ai_brain'), 'MIN_NET_RR', 1.3)
-        if plan0.get('net_rr') is not None and plan0['net_rr'] < mrr:
+        # 14.12: R:R — окремий контроль `rr_gate` (деф. ВИМК): вимкнено → R лише
+        # рахується (план, лог, тінь, еталони), вхід не блокує.
+        if s.get('rr_gate') and plan0.get('net_rr') is not None and plan0['net_rr'] < mrr:
             why = (f"🛑 стоп з «{plan0.get('stop_label')}» −{plan0.get('risk_pct')}% → "
                    f"R {plan0.get('net_rr')} < {mrr} до цілі")
             self._ai_block_note(S, side, why, now)

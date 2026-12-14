@@ -177,7 +177,8 @@ def plan_for(side: str, pro: Optional[Dict], rec: Optional[Dict]) -> Optional[Di
 
 
 # ─────────────────────────────── ВХІД ───────────────────────────────
-def entry_check(side: str, er: Optional[Dict], pro: Optional[Dict], rec: Optional[Dict]) -> Dict:
+def entry_check(side: str, er: Optional[Dict], pro: Optional[Dict], rec: Optional[Dict],
+                rr_gate: bool = True) -> Dict:
     """🤖 Рішення про вхід ОДНИМ мозком: напрямок → старт → санітарні
     перевірки графіка → план. `ok` — усі обовʼязкові пункти пройдено."""
     sd = str(side).upper()
@@ -225,10 +226,15 @@ def entry_check(side: str, er: Optional[Dict], pro: Optional[Dict], rec: Optiona
         if plan is None:
             add('room', False, 'немає ризик-плану (стоп / ATR)')
         else:
-            add('room', plan['net_rr'] >= MIN_NET_RR,
-                f"R {plan['net_rr']} після комісій (мін {MIN_NET_RR}) · ціль "
-                + ('Пружини' if plan['target_src'] == 'spring' else f'{FALLBACK_TARGET_R}R')
-                + f" +{plan['reward_pct']:.2f}% · стоп −{plan['risk_pct']:.2f}%")
+            _rt = (f"R {plan['net_rr']} після комісій (мін {MIN_NET_RR}) · ціль "
+                   + ('Пружини' if plan['target_src'] == 'spring' else f'{FALLBACK_TARGET_R}R')
+                   + f" +{plan['reward_pct']:.2f}% · стоп −{plan['risk_pct']:.2f}%")
+            if rr_gate:
+                add('room', plan['net_rr'] >= MIN_NET_RR, _rt)
+            else:
+                # 14.12: контроль R:R — окремий тумблер (деф. ВИМК) → лише рахується
+                add('room', plan['net_rr'] >= MIN_NET_RR,
+                    _rt + ' — контроль R:R вимкнено, лише рахується', hard=False)
         model = pro.get('model') or {}
         p = _f(ps.get('model_probability'))
         if model.get('ready') and p is not None:

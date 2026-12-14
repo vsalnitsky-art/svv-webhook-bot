@@ -14,8 +14,13 @@ def _obs(typ, ft, breaker=False):
 
 def test_gate_states():
     g = A.vob5_gate
-    # блок, видимий ДО готовності, — не новий → чекаємо
-    assert g('LONG', _obs('Bull', 1000), 5000, 5100, 8)['state'] == 'wait'
+    # 14.12: останній блок, видимий ДО готовності, уже в бік угоди → вхід одразу
+    r0 = g('LONG', _obs('Bull', 1000), 5000, 5100, 8)
+    assert r0['state'] == 'ok' and r0['vob']['last'] and 'останній' in r0['why']
+    # останній старий блок ПРОТИ → чекаємо новий у бік угоди (не відкидаємо)
+    assert g('SHORT', _obs('Bull', 1000), 5000, 5100, 8)['state'] == 'wait'
+    # старий у бік, але зламаний → чекаємо
+    assert g('LONG', _obs('Bull', 1000, True), 5000, 5100, 8)['state'] == 'wait'
     # новий у бік
     assert g('LONG', _obs('Bull', 3000), 5000, 5600, 8)['state'] == 'ok'     # 3000+2400 ≥ 5000
     # новий проти → хибний пробій
@@ -33,7 +38,10 @@ def test_gate_states():
 
 def test_defaults_and_norm():
     s = A.ai_settings_norm({})
-    assert s['vob5_confirm'] is True and s['vob5_wait_min'] == 90
+    assert s['vob5_confirm'] is True and s['vob5_wait_min'] == 30
+    # 14.12: збережений старий дефолт 90 → разово 30; свідомий вибір після правки — поважаємо
+    assert A.ai_settings_norm({'vob5_wait_min': 90})['vob5_wait_min'] == 30
+    assert A.ai_settings_norm({'vob5_wait_min': 90, 'vob5_wait_v2': True})['vob5_wait_min'] == 90
     s = A.ai_settings_norm({'vob5_confirm': False, 'vob5_wait_min': 5})
     assert s['vob5_confirm'] is False and s['vob5_wait_min'] == 10
 
@@ -90,7 +98,7 @@ def test_qm_paper_gate_uses_whole_plan():
     ok, why = qm.trade_gate(dict(d, rr_plan=0.8), dict(s, min_rr=1.0, rr_basis='plan'))
     assert not ok and 'плану' in why
     src = open(os.path.join(H, 'detection/quasimodo.py'), encoding='utf-8').read()
-    i = src.index('def _paper_try'); assert "rr_basis='plan'" in src[i:i + 2500]
+    i = src.index('def _paper_try'); assert "rr_basis='plan'" in src[i:i + 4000]
 
 
 if __name__ == '__main__':

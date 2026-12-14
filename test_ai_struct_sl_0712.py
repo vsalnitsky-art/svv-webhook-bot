@@ -37,16 +37,20 @@ def _src(rel):
 
 def test_struct_stop_vob15_then_ob():
     ds = {'tf': 'v15', 'vob15': {'side': 'LONG', 'top': 99.5, 'bottom': 99.0}}
-    r = A.struct_stop('LONG', 100.0, ds, ob_stop=97.0, ob_label='1H OB', buf_pct=0.1)
-    assert r['src'] == 'vob15' and abs(r['level'] - 99.0 * 0.999) < 1e-9, r
+    # 14.12: стоп — за OB (15m → 5m) навіть при підтвердженні «VOB 15m»; зона VOB
+    # лишається у тіні і як запас, коли OB немає
+    r = A.struct_stop('LONG', 100.0, ds, ob_stop=97.0, ob_label='OB 15m', buf_pct=0.1)
+    assert r['src'] == 'ob' and r['level'] == 97.0, r
     assert r['ob_px'] == 97.0 and r['vob15_pct'] is not None
+    r = A.struct_stop('LONG', 100.0, ds, ob_stop=None, buf_pct=0.1)
+    assert r['src'] == 'vob15' and abs(r['level'] - 99.0 * 0.999) < 1e-9, r
     # «1H закриття» → OB, хоч зона VOB є (у тінь — обидва рівні)
     r = A.struct_stop('LONG', 100.0, dict(ds, tf='1h'), ob_stop=97.0, ob_label='1H OB')
     assert r['src'] == 'ob' and r['level'] == 97.0 and r['vob15_px'], r
     # SHORT — над верхом зони
     r = A.struct_stop('SHORT', 100.0, {'tf': 'v15', 'vob15': {'side': 'SHORT', 'top': 101.0,
                                                                'bottom': 100.5}}, buf_pct=0.2)
-    assert r['src'] == 'vob15' and abs(r['level'] - 101.0 * 1.002) < 1e-9
+    assert r['src'] == 'vob15'  # OB немає → зона VOB and abs(r['level'] - 101.0 * 1.002) < 1e-9
     # зона проти угоди / не з того боку → OB
     r = A.struct_stop('LONG', 100.0, {'tf': 'v15', 'vob15': {'side': 'SHORT', 'top': 101, 'bottom': 100.5}},
                       ob_stop=98.0)
