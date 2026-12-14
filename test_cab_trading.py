@@ -239,7 +239,7 @@ def test_anomaly_trading_is_removed():
               'Торгівля за сигналом аномалій', 'trSetCoin', 'trLogHTML'):
         assert k not in js, k
     # 🔐 ключі, Trade Manager і ✋ відкриття — лишились
-    assert '/api/me/trading' in js and 'utHTML(' in js
+    assert '/api/me/trading' in js and 'utRealHTML(' in js and 'utSetHTML(' in js
 
 
 def test_admin_only():

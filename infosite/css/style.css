@@ -1417,3 +1417,15 @@ body.pp-none .pm-pp{display:none!important}
 .pp-src button{min-height:26px;border:0;background:transparent;color:var(--txt-dim);font-weight:600;font-size:10px;padding:0 11px;border-radius:3px;cursor:pointer}
 .pp-src button:hover{color:var(--txt);background:var(--elev)}
 .pp-src button.on{background:var(--elev);color:var(--txt);box-shadow:inset 0 0 0 1px var(--line)}
+
+/* 15.12: «Мій Trade Manager» — одна картка з вкладками; PAPER усередині */
+.ut-tabs{display:flex;width:100%;margin:2px 0 12px;flex-wrap:wrap}
+.ut-tabs button{font-size:11px;min-height:30px;padding:0 12px}
+.ut-tabs .sig-cnt{margin-left:4px}
+.ut-panel{min-width:0}
+#pp-card.pp-docked{border:0;border-radius:0;background:transparent;box-shadow:none;margin:0}
+#pp-card.pp-docked .pp-head{padding-left:0;padding-right:0}
+.ut-open{padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg2)}
+.ut-open-k{font-size:11px;font-weight:600;color:var(--txt-dim);margin-right:4px}
+.ut-grp{border:1px solid var(--line);border-radius:6px;padding:8px 10px 10px;margin:0 0 10px;display:flex;flex-wrap:wrap;gap:10px}
+.ut-grp legend{font-size:11px;font-weight:600;color:var(--txt-dim);padding:0 4px}

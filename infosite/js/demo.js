@@ -61,6 +61,7 @@
     if(path==="/api/info/coin")return demoSince(coin(q),q.get("since"));
     if(path==="/api/info/paper")return paper();
     if(path==="/api/info/paper/days"){var t=now();return{ok:true,items:[[t-7200,2.59,2.56],[t-12600,.42,.31]]}}
+    if(path==="/api/info/decision")return{ok:false,reason:"demo"};
     if(path==="/api/info/recommended")return recommended();
     if(path==="/api/info/qm"){var t=now(),P=market.BTCUSDT[0],H=3600,pt=function(h,k){return{t:Math.floor((t-h*H)/H)*H,p:P*k}};var e=P*1.004,sl=P*1.022,r=sl-e;
       var row={symbol:"BTCUSDT",side:"SHORT",stage:"signal",stage_ua:"сигнал",score:89,grade:"A",qml:P*1.01,zone:[P*1.007,P*1.012],h1:pt(30,1.01),l1:pt(24,0.995),head:pt(18,1.02),mss:pt(10,0.99),

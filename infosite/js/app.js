@@ -459,12 +459,20 @@
   var UT = { d: null, at: 0 };
   var TR_KEY = "vsv_trade_open";
   var TR_BOOK = { paper: "🧪 paper", real: "🏦 реальна" };
-  function trOpen() { try { return localStorage.getItem(TR_KEY) === "1"; } catch (e) { return false; } }
+  function trOpen() { try { return localStorage.getItem(TR_KEY) !== "0"; } catch (e) { return true; } }
   function trApplyAcc() {
     var on = trOpen(), b = $("#trade-body"), h = $("#trade-head");
     if (b) b.style.display = on ? "" : "none";
     if (h) h.setAttribute("aria-expanded", on ? "true" : "false");
   }
+  document.addEventListener("click", function (e) {
+    var nv = e.target.closest && e.target.closest('a[href="#pp-card"]');
+    if (nv && $("#pp-card") && $("#pp-card").classList.contains("pp-docked")) {
+      e.preventDefault();
+      try { localStorage.setItem(TR_KEY, "1"); localStorage.setItem(UT_TAB_KEY, "paper"); } catch (x) {}
+      trApplyAcc(); utTabsPaint(); var tc = $("#trade-card"); if (tc) tc.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  });
   document.addEventListener("click", function (e) {
     if (!e.target.closest || !e.target.closest("#trade-head")) return;
     try { localStorage.setItem(TR_KEY, trOpen() ? "0" : "1"); } catch (x) {}
@@ -493,82 +501,148 @@
     m.style.display = t ? "" : "none"; m.className = "tr-msg" + (bad ? " bad" : ""); m.textContent = t || "";
   }
   /* 🔐 15.12: ключі API — ЛИШЕ в особистому кабінеті і лише для реальних угод. */
-  function trKeysLink() {
+  function trKeysLink(has) {
     return '<a class="tglink-btn" href="' + esc(botUrl("/cabinet?from=info#keys")) + '">' + uiIcon("i-shield") +
-      (TR.is_admin ? "API-ключі бота — в особистому кабінеті" : "Підключити ключі в особистому кабінеті") + "</a>";
+      (TR.is_admin ? "API-ключі бота — в особистому кабінеті" : has ? "Ключі API — в особистому кабінеті" : "Підключити ключі в особистому кабінеті") + "</a>";
   }
-  var UT_SET = [["fixed_usd_amount", "Сума на угоду, $", "real"], ["leverage", "Плече (реальні)", "real"],
-                ["max_open_positions", "Макс. угод", "real"], ["paper_deposit", "Paper-депозит, $", "paper"],
-                ["paper_margin_pct", "Paper: % на угоду", "paper"], ["paper_leverage", "Paper: плече", "paper"]];
+  var UT_SET = [["fixed_usd_amount", "Сума на угоду, $", "real"], ["leverage", "Плече", "real"],
+                ["max_open_positions", "Макс. угод", "real"], ["paper_deposit", "Депозит, $", "paper"],
+                ["paper_margin_pct", "% балансу на угоду", "paper"], ["paper_leverage", "Плече", "paper"]];
   function utPx(v) { return v == null || v === "" ? "—" : (typeof fmtPrice === "function" ? fmtPrice(+v) : String(v)); }
   function utPosRows(rows, book) {
     return (rows || []).map(function (p) {
       var sym = String(p.symbol || ""), pnl = +p.pnl_pct || 0;
       return '<tr data-chart-symbol="' + esc(sym) + '" data-trade-side="' + esc(p.side || "") + '"><td class="sym">' + esc(sym.replace(/USDT$/, "")) + (p.mirror_bot ? ' <span title="🪞 повтор угоди бота">🪞</span>' : "") +
         (p.cab_avg_n ? ' <span class="pp-avg" title="додавань">➕' + (+p.cab_avg_n) + "</span>" : "") +
-        "</td><td>" + esc(TR_BOOK[book]) + '</td><td class="trade-side-cell">' + tradeSideHtml(p.side) +
+        '</td><td class="trade-side-cell">' + tradeSideHtml(p.side) +
         '</td><td class="r">' + utPx(p.entry_price) + '</td><td class="r">' + utPx(p.current_price) +
         '</td><td class="r ' + (pnl >= 0 ? "pp-long" : "pp-short") + '">' + (pnl >= 0 ? "+" : "") + pnl.toFixed(2) + "%</td>" +
         '<td class="r"><button class="tglink-btn ut-act" data-utadd="' + esc(sym) + '" data-utbook="' + book + '" title="Додати до угоди (розмір — як у нової)">➕</button> ' +
         '<button class="tglink-btn tr-del ut-act" data-utclose="' + esc(sym) + '" data-utbook="' + book + '" title="Закрити угоду">✕</button></td></tr>';
     }).join("");
   }
-  function utHTML(d) {
+  /* 🧩 15.12: «Мій Trade Manager» = ОДНА картка з вкладками (вимога «щоб було
+     разом, без дублювання»): 🧪 Тестовий рахунок (блок PAPER переїжджає сюди
+     цілим — картки P&L, відкриті й закриті угоди) · 🏦 Реальний рахунок ·
+     ⚙ Налаштування · 🧾 Журнал. Тестові угоди більше НЕ дублюються таблицями
+     Trade Manager — їх показує лише блок PAPER (з діями ➕ / ✕ для власних). */
+  var UT_TAB_KEY = "vsv_ut_tab";
+  function utTabs() {
+    var out = [], bk = TR.books || [];
+    if (ppSources().length) out.push(["paper", TR.is_admin ? "🧪 Тестові угоди бота" : "🧪 Тестовий рахунок"]);
+    if (!TR.is_admin && bk.indexOf("real") >= 0) out.push(["real", "🏦 Реальний рахунок"]);
+    out.push(["set", TR.is_admin ? "⚙ Trade Manager бота" : "⚙ Налаштування"]);
+    if (!TR.is_admin && UT.d) out.push(["log", "🧾 Журнал"]);
+    return out;
+  }
+  function utTab() {
+    var L = utTabs().map(function (t) { return t[0]; }), v = "";
+    try { v = localStorage.getItem(UT_TAB_KEY) || ""; } catch (e) {}
+    return L.indexOf(v) >= 0 ? v : L[0];
+  }
+  function utOpenBar(book) {
+    return '<div class="ut-open" data-utbar="' + book + '"><span class="ut-open-k">✋ Відкрити угоду</span>' +
+      '<input type="text" class="ut-sym" list="ut-syms" placeholder="BTC" spellcheck="false" aria-label="Монета">' +
+      '<button class="tglink-btn ut-long" data-utopen="LONG">▲ LONG</button><button class="tglink-btn ut-short" data-utopen="SHORT">▼ SHORT</button></div>';
+  }
+  function utRealHTML(d) {
+    if (!d) return '<div class="muted">Завантаження вашого Trade Manager…</div>';
+    var w = d.wallet || {}, eq = w.ok ? (w.equity != null ? w.equity : w.wallet) : null;
+    var pos = utPosRows(d.positions, "real");
+    var cl = (d.closed || []).slice().sort(function (a, b) { return (b.closed_at || 0) - (a.closed_at || 0); }).slice(0, 12);
+    return '<div class="tr-status">' +
+        '<label class="tr-chk" title="Угоди на вашому рахунку Bybit, вашими ключами"><input type="checkbox" id="ut-real"' + (d.enabled ? " checked" : "") + (d.has_key ? "" : " disabled") + "> <b>Реальна торгівля</b></label>" +
+        "<span>Ключі: <b class=\"" + (d.has_key ? "pp-long\">ваші ✓" : "pp-short\">не підключено") + "</b></span>" +
+        (eq != null ? "<span>Баланс: <b>$" + (+eq).toFixed(2) + "</b></span>" : "") + "</div>" +
+      (d.has_key ? utOpenBar("real") : '<p class="tr-note">🔐 Підключіть <b>свої</b> ключі API Bybit в особистому кабінеті — після цього вмикається реальна торгівля на вашому рахунку.</p><div class="tr-kbtns">' + trKeysLink() + "</div>") +
+      '<h3 class="pp-h">Відкриті реальні угоди<span class="count-badge">' + (d.positions || []).length + '</span></h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><thead><tr><th>Монета</th><th>Бік</th><th class="r">Вхід</th><th class="r">Зараз</th><th class="r">PnL</th><th class="r">Дія</th></tr></thead><tbody>' +
+        (pos || '<tr><td colspan="6" class="muted">Відкритих угод немає</td></tr>') + "</tbody></table></div>" +
+      '<h3 class="pp-h">Закриті реальні угоди<span class="count-badge">' + cl.length + '</span></h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><thead><tr><th>Закрито</th><th>Монета</th><th>Бік</th><th class="r">PnL</th><th>Причина</th></tr></thead><tbody>' +
+        (cl.map(function (c) {
+          var v = +c.pnl_pct || 0;
+          return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td>' + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
+            '</td><td class="trade-side-cell">' + tradeSideHtml(c.side) +
+            '</td><td class="r ' + (v >= 0 ? "pp-long" : "pp-short") + '">' + (v >= 0 ? "+" : "") + v.toFixed(2) + "%</td><td>" + esc((typeof PP_REASON !== "undefined" && PP_REASON[c.reason]) || c.reason || "") + "</td></tr>";
+        }).join("") || '<tr><td colspan="5" class="muted">Ще немає</td></tr>') + "</tbody></table></div>";
+  }
+  function utSetHTML(d) {
+    var tm = TR.tm || {};
+    if (TR.is_admin) {
+      return '<div class="tr-status"><span>Trade Manager бота: <b class="' + (tm.enabled ? "pp-long" : "pp-short") + '">' + (tm.enabled ? "увімкнено" : "вимкнено") + "</b></span>" +
+        '<span>Test Mode: <b class="' + (tm.test_mode ? "pp-long" : "pp-short") + '">' + (tm.test_mode ? "увімкнено" : "вимкнено") + "</b></span>" +
+        '<span>Ключі бота: <b class="' + (tm.has_key ? "pp-long" : "pp-short") + '">' + (tm.has_key ? "є" : "немає") + "</b></span></div>" +
+        (TR.keys_allowed ? '<div class="tr-kbtns">' + trKeysLink() + "</div>" : "");
+    }
     if (!d) return '<div class="muted">Завантаження вашого Trade Manager…</div>';
     var s = d.settings || {}, m = d.meta || {}, bk = d.books || [];
     var hasReal = bk.indexOf("real") >= 0, hasPaper = bk.indexOf("paper") >= 0;
-    var w = d.wallet || {};
-    var eq = w.ok ? (w.equity != null ? w.equity : w.wallet) : null;
     var tg = function (id, on, lbl, dis, tip) {
       return '<label class="tr-chk" title="' + esc(tip || "") + '"><input type="checkbox" id="' + id + '"' + (on ? " checked" : "") + (dis ? " disabled" : "") + "> " + lbl + "</label>";
     };
-    var fields = UT_SET.filter(function (f) { return bk.indexOf(f[2]) >= 0; }).map(function (f) {
-      return '<label>' + esc(f[1]) + '<input type="text" inputmode="decimal" data-utset="' + f[0] + '" value="' + esc(s[f[0]] == null ? "" : String(s[f[0]])) + '"></label>';
-    }).join("");
-    var pos = utPosRows(d.positions, "real") + utPosRows(d.shadow_positions, "paper");
-    var cl = (d.closed || []).map(function (c) { c._b = "real"; return c; }).concat((d.shadow_closed || []).map(function (c) { c._b = "paper"; return c; }))
-      .sort(function (a, b) { return (b.closed_at || 0) - (a.closed_at || 0); }).slice(0, 12);
-    var lg = (d.log || []).slice(0, 15);
-    return '<div class="ut-box">' +
-      '<div class="tr-status">' +
-        (hasReal ? tg("ut-real", d.enabled, "<b>🏦 Реальна торгівля</b>", !d.has_key, "Угоди на вашому рахунку Bybit, вашими ключами") : "") +
-        (hasPaper ? tg("ut-paper", true, "<b>🧪 Мій тестовий рахунок</b>", true, "Ваші власні тестові угоди з віртуальним депозитом. Вмикає адміністратор («Тестовий термінал»).") : "") +
-        (hasReal ? "<span>Ключі: <b class=\"" + (d.has_key ? "pp-long\">ваші ✓" : "pp-short\">немає") + "</b></span>" : "") +
-        (eq != null ? "<span>Баланс: <b>$" + (+eq).toFixed(2) + "</b></span>" : "") +
+    var grp = function (book, title) {
+      var f = UT_SET.filter(function (x) { return x[2] === book; }).map(function (x) {
+        return '<label>' + esc(x[1]) + '<input type="text" inputmode="decimal" data-utset="' + x[0] + '" value="' + esc(s[x[0]] == null ? "" : String(s[x[0]])) + '"></label>';
+      }).join("");
+      return '<fieldset class="ut-grp"><legend>' + title + "</legend>" + f + "</fieldset>";
+    };
+    return '<div class="tr-status">' +
+        (hasPaper ? "<span>Тестовий рахунок: <b class=\"pp-long\">увімкнено</b> <span class=\"muted\">(адміністратор)</span></span>" : "") +
+        (hasReal ? "<span>Реальна торгівля: <b class=\"" + (d.enabled ? "pp-long\">увімкнено" : "pp-short\">вимкнено") + "</b></span>" : "") +
         '<span class="muted">' + (d.running ? "● працює" : "○ зупинено") + "</span></div>" +
       '<div class="tr-status">' +
         tg("ut-mset", m.mirror_settings, "🪞 Алгоритм бота (дзеркало налаштувань)", false,
-           "Правила виходу, SL/TP, автопілот, трейли — як у бота. Ваші: увімкнення, розмір, плече, ліміт" + (hasPaper ? ", paper-депозит." : ".")) +
+           "Правила виходу, SL/TP, автопілот, трейли — як у бота. Ваші: увімкнення, розмір, плече, ліміт" + (hasPaper ? ", тестовий депозит." : ".")) +
         tg("ut-msig", m.mirror_signals && d.mirror_allowed, "🪞 Дублювати угоди бота", !d.mirror_allowed,
            d.mirror_allowed ? "Бот відкрив / закрив угоду → ваш Trade Manager повторює її на вашому рахунку" : "Не дозволено адміністратором") +
         (d.mirror_allowed && bk.length > 1 ? '<select id="ut-mbook" class="tr-book">' + bk.map(function (b) { return '<option value="' + b + '"' + (b === m.mirror_book ? " selected" : "") + ">" + TR_BOOK[b] + "</option>"; }).join("") + "</select>" : "") +
       "</div>" +
-      (fields ? '<form class="tr-kform ut-form" id="ut-form">' + fields + '<div class="tr-kbtns"><button type="submit" class="tglink-btn">💾 Зберегти</button></div></form>' : "") +
-      '<h3 class="pp-h">✋ Відкрити угоду</h3>' +
-      '<div class="ut-open"><input type="text" id="ut-sym" list="ut-syms" placeholder="BTC" spellcheck="false">' +
-        '<datalist id="ut-syms">' + (IW.wl || []).map(function (x) { return '<option value="' + esc(x.replace(/USDT$/, "")) + '">'; }).join("") + "</datalist>" +
-        '<select id="ut-book" class="tr-book"' + (bk.length < 2 ? ' style="display:none"' : "") + ">" + bk.map(function (b) { return '<option value="' + b + '">' + TR_BOOK[b] + "</option>"; }).join("") + "</select>" +
-        '<button class="tglink-btn ut-long" data-utopen="LONG">▲ LONG</button><button class="tglink-btn ut-short" data-utopen="SHORT">▼ SHORT</button></div>' +
-      '<div id="ut-msg" class="tr-msg" style="display:none"></div>' +
-      '<h3 class="pp-h">Відкриті угоди</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><thead><tr><th>Монета</th><th>Книга</th><th>Бік</th><th class="r">Вхід</th><th class="r">Зараз</th><th class="r">PnL</th><th class="r">Дія</th></tr></thead><tbody>' +
-        (pos || '<tr><td colspan="7" class="muted">Відкритих угод немає</td></tr>') + "</tbody></table></div>" +
-      '<h3 class="pp-h">Закриті угоди</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><thead><tr><th>Закрито</th><th>Монета</th><th>Книга</th><th>Бік</th><th class="r">PnL</th><th>Причина</th></tr></thead><tbody>' +
-        (cl.map(function (c) {
-          var v = +c.pnl_pct || 0;
-          return '<tr data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td>' + esc(c.closed_at ? locDM(c.closed_at) : "—") + '</td><td class="sym">' + esc(String(c.symbol || "").replace(/USDT$/, "")) +
-            "</td><td>" + esc(TR_BOOK[c._b]) + '</td><td class="trade-side-cell">' + tradeSideHtml(c.side) +
-            '</td><td class="r ' + (v >= 0 ? "pp-long" : "pp-short") + '">' + (v >= 0 ? "+" : "") + v.toFixed(2) + "%</td><td>" + esc((typeof PP_REASON !== "undefined" && PP_REASON[c.reason]) || c.reason || "") + "</td></tr>";
-        }).join("") || '<tr><td colspan="6" class="muted">Ще немає</td></tr>') + "</tbody></table></div>" +
-      '<h3 class="pp-h">Лог мого Trade Manager</h3><div class="pp-wrap tr-wrap"><table class="pp-tbl"><tbody>' +
-        (lg.map(function (e) {
-          return '<tr data-chart-symbol="' + esc(e.symbol || "") + '"><td>' + esc(locDM(e.t || 0)) + '</td><td class="sym">' + esc(String(e.symbol || "").replace(/USDT$/, "")) + '</td><td class="muted">' + esc(e.detail || e.event || "") + "</td></tr>";
-        }).join("") || '<tr><td class="muted">Подій ще немає</td></tr>') + "</tbody></table></div></div>";
+      '<form class="tr-kform ut-form" id="ut-form">' + (hasPaper ? grp("paper", "🧪 Тестовий рахунок") : "") + (hasReal ? grp("real", "🏦 Реальний рахунок") : "") +
+        '<div class="tr-kbtns"><button type="submit" class="tglink-btn">💾 Зберегти</button></div></form>' +
+      (hasReal ? '<div class="tr-kbtns">' + trKeysLink(d.has_key) + "</div>" : "");
   }
+  function utLogHTML(d) {
+    var lg = ((d || {}).log || []).slice(0, 30);
+    return '<div class="pp-wrap tr-wrap"><table class="pp-tbl"><tbody>' +
+      (lg.map(function (e) {
+        return '<tr data-chart-symbol="' + esc(e.symbol || "") + '"><td class="nw">' + esc(locDM(e.t || 0)) + '</td><td class="sym">' + esc(String(e.symbol || "").replace(/USDT$/, "")) + '</td><td class="muted">' + esc(e.detail || e.event || "") + "</td></tr>";
+      }).join("") || '<tr><td class="muted">Подій ще немає</td></tr>') + "</tbody></table></div>";
+  }
+  // 🧪 Блок PAPER живе ВСЕРЕДИНІ вкладки «Тестовий рахунок» (перенос DOM-вузла,
+  // а не копія). Без картки Trade Manager — на своєму місці (#pp-anchor).
+  function ppDock(host) {
+    var pc = $("#pp-card"), anchor = $("#pp-anchor"); if (!pc) return;
+    var to = host || anchor; if (!to || pc.parentNode === to) return;
+    to.appendChild(pc); pc.classList.toggle("pp-docked", !!host); ppFitTradeTables();
+  }
+  function utTabCount(k) {
+    if (k === "paper") return PP.last && PP.last.positions ? PP.last.positions.length : 0;
+    if (k === "real") return UT.d && UT.d.positions ? UT.d.positions.length : 0;
+    return 0;
+  }
+  function utTabsPaint() {
+    var bar = $("#ut-tabs"); if (!bar) return;
+    var cur = utTab();
+    bar.innerHTML = utTabs().map(function (t) {
+      var n = utTabCount(t[0]);
+      return '<button type="button" data-uttab="' + t[0] + '" class="' + (t[0] === cur ? "on" : "") + '">' + t[1] + (n ? ' <span class="sig-cnt">' + n + "</span>" : "") + "</button>";
+    }).join("");
+    document.querySelectorAll("#trade-body [data-utpanel]").forEach(function (p) { p.style.display = p.getAttribute("data-utpanel") === cur ? "" : "none"; });
+    if (cur === "paper") ppFitTradeTables();
+  }
+  function utPaint() {
+    var r = $("#ut-p-real"); if (r) r.innerHTML = utRealHTML(UT.d);
+    var s = $("#ut-p-set"); if (s && !(s.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) s.innerHTML = utSetHTML(UT.d);
+    var l = $("#ut-p-log"); if (l) l.innerHTML = utLogHTML(UT.d);
+    var ob = $("#ut-open-paper"); if (ob) ob.style.display = (!TR.is_admin && ppSrc() === "own") ? "" : "none";
+    var dl = $("#ut-syms"); if (dl) dl.innerHTML = (IW.wl || []).map(function (x) { return '<option value="' + esc(x.replace(/USDT$/, "")) + '">'; }).join("");
+    if (TR._shellSig && TR._shellSig !== utShellSig()) { renderTrade(); return; }
+    utTabsPaint();
+  }
+  function utShellSig() { return utTabs().map(function (t) { return t[0]; }).join(",") + "|" + (TR.is_admin ? 1 : 0); }
   function utMsg(t, bad) {
     var m = $("#ut-msg"); if (!m) return;
     m.style.display = t ? "" : "none"; m.className = "tr-msg" + (bad ? " bad" : ""); m.textContent = t || "";
   }
-  function utPaint() { var h = $("#ut-host"); if (h) h.innerHTML = utHTML(UT.d); }
   var utBusy = false;
   function refreshUt() {
     if (utBusy || TR.is_admin || !TR.allowed || (TR.tm || {}).need_keys) return Promise.resolve(null);
@@ -599,12 +673,15 @@
   });
   document.addEventListener("click", function (e) {
     var t = e.target.closest ? e.target : null; if (!t) return;
+    var tb = t.closest("[data-uttab]");
+    if (tb) { try { localStorage.setItem(UT_TAB_KEY, tb.getAttribute("data-uttab")); } catch (x) {} utTabsPaint(); return; }
     var o = t.closest("[data-utopen]");
     if (o) {
-      var sym = String(($("#ut-sym") || {}).value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+      var bar = o.closest("[data-utbar]"), inp = bar && bar.querySelector(".ut-sym");
+      var sym = String((inp || {}).value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
       if (!sym) { utMsg("Вкажіть монету", true); return; }
       if (!/USDT$/.test(sym)) sym += "USDT";
-      var sd = o.getAttribute("data-utopen"), bk = ($("#ut-book") || {}).value || "real";
+      var sd = o.getAttribute("data-utopen"), bk = (bar && bar.getAttribute("data-utbar")) || "paper";
       if (!window.confirm((bk === "real" ? "🏦 РЕАЛЬНА" : "🧪 Paper") + " угода " + sd + " " + sym + "?" + (bk === "real" ? "\n\nНа ВАШОМУ рахунку Bybit, вашими ключами." : ""))) return;
       utPost("/api/me/tm/open", { symbol: sym, side: sd, book: bk }, "✅ " + sym + " " + sd + " відкрито"); return;
     }
@@ -639,33 +716,41 @@
   function renderTrade() {
     var card = $("#trade-card"), body = $("#trade-body");
     if (!card || !body || TR.allowed === null) return;
-    // 🛡 немає права на торгівлю — картки не показуємо зовсім
+    // 🛡 немає права на торгівлю — картки не показуємо; PAPER (перегляд книги
+    // бота) лишається окремим блоком на своєму місці.
     if (document.body) document.body.classList.toggle("perm-no-trade", !TR.allowed);
-    if (!TR.allowed) { card.style.display = "none"; return; }
+    if (!TR.allowed) { ppDock(null); card.style.display = "none"; TR._shellSig = ""; return; }
     card.style.display = ""; trApplyAcc();
     var st = $("#trade-state");
-    var ttl = $("#trade-title"); if (ttl) ttl.textContent = TR.is_admin ? "Trade Manager і ключі бота" : "Мій Trade Manager";
-    // 🔐 TM користувача зʼявляється ЛИШЕ після підключення ВЛАСНИХ ключів API
-    if (!TR.is_admin && (TR.tm || {}).need_keys) {
-      if (st) { st.textContent = "🔐 ключі"; st.className = "tr-state"; }
+    var ttl = $("#trade-title"); if (ttl) ttl.textContent = TR.is_admin ? "Trade Manager бота" : "Мій Trade Manager";
+    var tm = TR.tm || {};
+    if (st) {
+      var on = TR.is_admin ? tm.enabled : (UT.d && UT.d.running);
+      st.textContent = TR.is_admin ? (tm.enabled ? "● працює" : "○ вимкнено") : (UT.d ? (UT.d.running ? "● працює" : "○ зупинено") : "");
+      st.className = "tr-state" + (on ? " on" : "");
+    }
+    // 🔐 реальна книга без ключів і без тестового рахунку — лише підказка
+    if (!TR.is_admin && tm.need_keys && !ppSources().length) {
+      ppDock(null); TR._shellSig = "";
       body.innerHTML = '<p class="tr-note">🔐 Для реальних угод підключіть <b>свої</b> ключі API Bybit в особистому кабінеті — після цього зʼявиться <b>ваш особистий Trade Manager</b>, що торгує лише на вашому рахунку.</p>' +
         '<div class="tr-kbtns">' + trKeysLink() + "</div>";
       return;
     }
-    var tm = TR.tm || {};
-    if (st) {
-      st.textContent = TR.is_admin ? (tm.enabled ? "● TM" : "○ TM") : (UT.d && UT.d.running ? "● працює" : "○");
-      st.className = "tr-state" + ((TR.is_admin ? tm.enabled : (UT.d && UT.d.running)) ? " on" : "");
+    // 🗑 15.12: торгівлю за сигналами ⚠ Аномалій обсягу прибрано повністю.
+    var sig = utShellSig();
+    if (TR._shellSig !== sig) {
+      ppDock(null);                                   // спершу забрати PAPER, потім перебудувати
+      body.innerHTML = '<div class="pp-period ut-tabs" id="ut-tabs" role="tablist"></div>' +
+        '<datalist id="ut-syms"></datalist>' +
+        '<div id="tr-msg" class="tr-msg" style="display:none"></div><div id="ut-msg" class="tr-msg" style="display:none"></div>' +
+        '<div class="ut-panel" data-utpanel="paper"><div id="ut-open-paper" style="display:none">' + utOpenBar("paper") + '</div><div id="ut-pp-host"></div></div>' +
+        '<div class="ut-panel" data-utpanel="real" id="ut-p-real"></div>' +
+        '<div class="ut-panel" data-utpanel="set" id="ut-p-set"></div>' +
+        '<div class="ut-panel" data-utpanel="log" id="ut-p-log"></div>';
+      TR._shellSig = sig;
+      if (ppSources().length) { ppDock($("#ut-pp-host")); loadPaper(); }
     }
-    // 🗑 15.12: торгівлю за сигналами ⚠ Аномалій обсягу прибрано повністю
-    // (вимога користувача) — лишились Trade Manager, ✋ відкриття і ключі.
-    body.innerHTML =
-      (TR.is_admin ? "" : '<div id="ut-host">' + utHTML(UT.d) + "</div>") +
-      (TR.is_admin ? '<div class="tr-status"><span>Trade Manager бота: <b class="' + (tm.enabled ? "pp-long" : "pp-short") + '">' + (tm.enabled ? "увімкнено" : "вимкнено") + "</b></span>" +
-        '<span>Test Mode: <b class="' + (tm.test_mode ? "pp-long" : "pp-short") + '">' + (tm.test_mode ? "увімкнено" : "вимкнено") + "</b></span>" +
-        '<span>Ключі бота: <b class="' + (tm.has_key ? "pp-long" : "pp-short") + '">' + (tm.has_key ? "є" : "немає") + "</b></span></div>" : "") +
-      '<div id="tr-msg" class="tr-msg" style="display:none"></div>' +
-      (TR.keys_allowed ? '<div class="tr-kbtns">' + trKeysLink() + "</div>" : "");
+    utPaint();
   }
   var tradeBusy = false;
   function refreshTrade() {
@@ -3298,6 +3383,7 @@
     var t = $("#pp-title"), sm = $("#pp-sub");
     if (t) t.textContent = src === "own" ? "P&L · Мої тестові угоди" : "P&L · Тестові угоди бота";
     if (sm) sm.textContent = src === "own" ? "Ваш власний віртуальний рахунок" : "Результати без реального ризику";
+    var ob = $("#ut-open-paper"); if (ob) ob.style.display = (!IW.isAdmin && src === "own") ? "" : "none";
     var sw = $("#pp-src");
     if (sw) {
       sw.style.display = L.length > 1 ? "" : "none";
@@ -3464,15 +3550,20 @@
   function ppFitTradeTables() { ppFitTradeTable("pp-open-body"); ppFitTradeTable("pp-closed-body"); }
   window.addEventListener("resize", ppFitTradeTables);
   function ppRenderOpen(d) {
+    // ✋ дії ➕ / ✕ — лише для ВЛАСНИХ тестових угод користувача (книга бота — перегляд)
+    var act = !IW.isAdmin && PP.src === "own", th = $("#pp-open-act");
+    if (th) th.style.display = act ? "" : "none";
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); return; }
+    if (!rows.length) { tb.innerHTML = '<tr><td colspan="' + (act ? 12 : 11) + '" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); return; }
     tb.innerHTML = rows.map(function (p) {
       return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + "</td>" +
         '<td class="r">' + fmtPrice(p.entry_price) + '</td><td class="r">' + fmtPrice(p.current_price) + "</td>" +
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
         ppSlCell(p) + '<td class="r pp-tp-price">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r pp-tp-price">' + ppLvl(p.manual_tp) + "</td>" +
-        '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td></tr>";
+        '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td>" +
+        (act ? '<td class="r nw"><button class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="paper" title="Додати до угоди (розмір — як у нової)">➕</button> ' +
+          '<button class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="paper" title="Закрити угоду">✕</button></td>' : "") + "</tr>";
     }).join("");
     ppFitTradeTable("pp-open-body");
   }
@@ -3523,6 +3614,7 @@
       if (cs !== PP.closedSig) { PP.closedSig = cs; PP.daysAt = 0; }
       PP.last = d; PP.label = r.label; ppSync(); ppClosedApply(); $("#pp-note").textContent = r.label;
       var sa = d.account || {}; $("#pp-inline").innerHTML = ppInlineHTML(sa); ppRenderKpis(d, r.label); ppRenderOpen(d); ppRenderClosed(d);
+      if ($("#ut-tabs")) utTabsPaint();
       return d;
     }).catch(function () { return null; }).then(function (result) { PP.busy = false; return result; });
   }
