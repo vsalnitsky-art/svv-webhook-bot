@@ -53,7 +53,8 @@ def test_paper_is_admin_only():
     assert not P.effective(False, None)['sec_paper']           # за замовчуванням вимкнено
     e = P.effective(False, {k: True for k in P.KEYS})
     assert e['sec_paper'] and not e['trade_paper'] and e['trade_real']
-    assert P.books(e) == ('real',)
+    assert P.books(P.effective(False, {'trade_paper': True, 'trade_real': True})) == ('real',)
+    assert P.books(e) == ('paper', 'real')          # 15.12: тестовий термінал дає свою книгу
     a = P.effective(True, {})
     assert a['sec_paper'] and a['trade_paper']
     d = P.defs()
@@ -61,7 +62,7 @@ def test_paper_is_admin_only():
     assert 'sec_paper' in keys and 'trade_paper' not in keys  # тумблер є в редакторі
     assert set(d['admin_only']) == {'trade_paper'}
     js = open(os.path.join(ROOT, 'infosite/js/app.js'), encoding='utf-8').read()
-    assert 'var PERM_EXPLICIT = ["sec_paper", "trade_paper"]' in js
+    assert 'var PERM_EXPLICIT = ["sec_paper", "trade_paper", "term_paper", "term_real"]' in js
     assert 'return !!(PERMS && PERMS[k] === true)' in js         # paper лише явним «так»
     assert 'b.classList.toggle("perm-no-" + k, !pOk(k))' in js
     html = open(os.path.join(ROOT, 'infosite/index.html'), encoding='utf-8').read()

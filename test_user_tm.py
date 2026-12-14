@@ -237,7 +237,7 @@ def test_mirror_settings_keep_personal():
 
 def test_tm_appears_only_after_approval_and_keys():
     en = _fn('detection/user_tm.py', 'ensure')
-    assert '(approved(uid) and has_keys(uid)) or has_book_data(uid)' in en
+    assert '(approved(uid) and (has_keys(uid) or paper_ok(uid))) or has_book_data(uid)' in en
     g = _src('web/user_trading.py')
     assert "'need_keys': True" in g
     js = _src('infosite/js/app.js')
@@ -255,12 +255,19 @@ def test_bot_tm_does_not_touch_ff_or_ai_from_user_tm():
 def test_paper_is_admin_only_for_user_tm():
     """🧪 24.11: «У користувача немає на інфосайті нічого, що стосується paper»."""
     assert UTM.META_DEFAULTS['mirror_book'] == 'real'
-    assert "cfg.update({'enabled': False, 'test_mode': False, 'telegram_alerts': True})" in _fn('detection/user_tm.py', '_fresh_settings')
+    assert "'enabled': False, 'test_mode': False, 'telegram_alerts': True" in _fn('detection/user_tm.py', '_fresh_settings')
     t, _ = _utm(16)
     t._perms = lambda: {'books': ('real',), 'mirror': True}
     t._settings['test_mode'] = True
     assert t.paper_guard() is True and t._settings['test_mode'] is False
     assert t.paper_guard() is False                      # уже вимкнено
+    # 🧪 15.12: дали тестову книгу → Test Mode увімкнено, «близнюка» немає
+    t._perms = lambda: {'books': ('paper', 'real'), 'mirror': True}
+    t._settings['paper_always'] = True
+    assert t.paper_guard() is True and t._settings['test_mode'] is True
+    assert t._settings['paper_always'] is False
+    t._perms = lambda: {'books': ('real',), 'mirror': True}
+    t.paper_guard()
     UT = _load('web.user_trading_t3', 'web/user_trading.py')
     v = UT.user_tm_view(t)
     for k in ('test_mode', 'shadow_positions', 'shadow_closed', 'shadow_stats', 'paper_account'):

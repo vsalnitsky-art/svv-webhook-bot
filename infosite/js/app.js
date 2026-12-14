@@ -251,7 +251,7 @@
   }
 
   var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
-  var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
+  var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "TERM": "Термінал", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
   var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   var ENGINE_ICON_OVERRIDE_JS = { "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   
@@ -388,12 +388,12 @@
      Поки права ще не прийшли — нічого не ховаємо (PERMS = null). */
   var PERMS = null;
   var PERM_KEYS = ["sec_terminal", "sec_signals", "sec_paper", "ly_struct", "ly_ob", "ly_vob", "ly_imb", "ly_sbr", "ly_anom", "ly_hl",
-                   "ly_poc", "ly_shl", "ly_pd", "ly_vol", "ly_liq", "ntf_sbr", "ntf_anom", "trade_paper", "trade_real", "trade_mirror"];
+                   "ly_poc", "ly_shl", "ly_pd", "ly_vol", "ly_liq", "ntf_sbr", "ntf_anom", "trade_paper", "trade_real", "trade_mirror", "term_paper", "term_real"];
   // 🧪 PAPER — ЛИШЕ АДМІНІСТРАТОР (вимога 24.11, `user_perms.ADMIN_ONLY`): поки
   // права не прийшли або не дано явно — не показуємо нічого про paper.
   // 15.12: перегляд тестових угод (sec_paper) видає адміністратор (деф. вимк) —
   // як і торгівля paper, показується лише явним «так».
-  var PERM_EXPLICIT = ["sec_paper", "trade_paper"];
+  var PERM_EXPLICIT = ["sec_paper", "trade_paper", "term_paper", "term_real"];
   function pOk(k) {
     if (PERM_EXPLICIT.indexOf(k) >= 0) return !!(PERMS && PERMS[k] === true);
     return !PERMS || PERMS[k] !== false;
@@ -408,10 +408,50 @@
     var none = p.sec_terminal === false && p.sec_signals === false && p.sec_paper === false;
     var pn = $("#perm-note"); if (pn) pn.style.display = none ? "" : "none";
     try { sigShowApply(); } catch (e) {}
+    if (was !== now || !TERM.at) termLoad();
     if (was === now) return;
     if (!started) return;
     if (p.ly_liq === false && typeof LQ !== "undefined" && LQ.on && typeof liqOff === "function") liqOff();
     renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadPaper(); loadRows();
+  }
+
+  /* 📈 15.12: ТЕРМІНАЛ — угода з об'єкта Long / Short на графіку. Книги дає
+     адміністратор (🛡 «Тестовий термінал» / «Реальний термінал», деф. вимк). */
+  var TERM = { books: [], has_key: true, owner: "user", at: 0 };
+  function termLoad() {
+    if (!pOk("term_paper") && !pOk("term_real")) {
+      TERM.books = []; if (window.VSV_PRO && window.VSV_PRO.openRefresh) window.VSV_PRO.openRefresh();
+      return Promise.resolve(TERM);
+    }
+    return api("/api/me/terminal").then(function (d) {
+      if (d && d.ok) { TERM.books = d.books || []; TERM.has_key = d.has_key !== false; TERM.owner = d.owner || "user"; TERM.at = Date.now(); }
+      if (window.VSV_PRO && window.VSV_PRO.openRefresh) window.VSV_PRO.openRefresh();
+      return TERM;
+    }).catch(function () { return TERM; });
+  }
+  function termOpen(pos, book) {
+    if (!pos || TERM.books.indexOf(book) < 0) return;
+    var sym = String(pos.symbol || curSym() || "").toUpperCase();
+    if (!sym) return;
+    var side = pos.type === "long" ? "LONG" : "SHORT";
+    var fp = function (v) { return Number(v) > 0 ? fmtPrice(Number(v)) : "—"; };
+    var real = book === "real";
+    if (real && TERM.owner !== "bot" && !TERM.has_key) { recToast("Підключіть свої ключі API Bybit — без них реальну угоду не відкрити", true); return; }
+    var msg = (real ? "🏦 РЕАЛЬНА угода " : "🧪 Тестова угода ") + side + " " + sym +
+      "\n\nСтоп (Manual SL): " + fp(pos.stop) + "\nЦіль (Manual TP): " + fp(pos.target) +
+      "\nВхід — за поточною ціною." +
+      (real ? (TERM.owner === "bot" ? "\n\nНа рахунку БОТА." : "\n\nНа ВАШОМУ рахунку Bybit, вашими ключами.") : "");
+    if (!window.confirm(msg)) return;
+    apiPostJ("/api/me/terminal/open", { symbol: sym, side: side, book: book, sl: pos.stop, tp: pos.target }).then(function (d) {
+      if (d && d.ok) {
+        pos.opened = (pos.opened || "") + book + ",";
+        if (window.VSV_PRO && window.VSV_PRO.openRefresh) window.VSV_PRO.openRefresh();
+        recToast("✅ " + sym + " " + side + " — " + (real ? "реальну" : "тестову") + " угоду відкрито" + (d.note ? " · " + d.note : ""), !!d.note);
+        try { refreshUt(); } catch (e) {}
+      } else {
+        recToast("Не відкрито: " + ((d && (d.reason || d.error)) || "помилка"), true);
+      }
+    }).catch(function () { recToast("Немає звʼязку з ботом", true); });
   }
 
   var TR = { allowed: null, enabled: false, coins: {}, tm: {}, log: [], keys: null, reason: "", books: ["real"], keys_allowed: false, keys_owner: "", is_admin: false };
@@ -564,7 +604,7 @@
     return '<div class="ut-box">' +
       '<div class="tr-status">' +
         (hasReal ? tg("ut-real", d.enabled, "<b>🏦 Реальна торгівля</b>", !d.has_key, "Угоди на вашому рахунку Bybit, вашими ключами") : "") +
-        (hasPaper ? tg("ut-paper", d.test_mode, "<b>🧪 Paper (Test Mode)</b>", false, "Тестова книга з вашим віртуальним депозитом") : "") +
+        (hasPaper ? tg("ut-paper", true, "<b>🧪 Мій тестовий рахунок</b>", true, "Ваші власні тестові угоди з віртуальним депозитом. Вмикає адміністратор («Тестовий термінал»).") : "") +
         "<span>Ключі: <b class=\"" + (d.has_key ? "pp-long\">ваші ✓" : "pp-short\">немає") + "</b></span>" +
         (eq != null ? "<span>Баланс: <b>$" + (+eq).toFixed(2) + "</b></span>" : "") +
         '<span class="muted">' + (d.running ? "● працює" : "○ зупинено") + "</span></div>" +
@@ -4556,5 +4596,6 @@
   window.VSV_TIME = VSV_TIME;
 
   window.VSV_HOOK = { get IW() { return IW; }, applyCandles: applyCandlePalette, volume: volToggle,
-    curSym: function () { return curSym(); }, fmtTime: locFull, drawLoad: drawLoad, drawSave: drawSave };
+    curSym: function () { return curSym(); }, fmtTime: locFull, drawLoad: drawLoad, drawSave: drawSave,
+    term: function () { return TERM; }, termOpen: termOpen };
 })();

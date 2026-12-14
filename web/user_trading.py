@@ -564,3 +564,54 @@ def register_user_trading(app):
         from detection import user_tm
         r = user_tm.hand_close(u.id, u.email, S, bk)
         return jsonify(r), (200 if r.get('ok') else 400)
+
+    # ── 📈 ТЕРМІНАЛ: угода з об'єкта Long / Short на графіку (15.12) ─────────
+    def _term_books(u):
+        if u is None:
+            return ()
+        try:
+            P = _perms_mod()
+            return P.terminal_books(P.of_user(u))
+        except Exception:
+            return ()
+
+    @app.route('/api/me/terminal', methods=['GET'])
+    def api_me_terminal():
+        u = _me()
+        if u is None:
+            return _deny(u)
+        bks = list(_term_books(u))
+        adm = bool(getattr(u, 'is_admin', False))
+        has_key = True
+        if not adm and 'real' in bks:
+            from detection import user_tm
+            has_key = user_tm.has_keys(u.id)
+        return jsonify({'ok': True, 'books': bks, 'owner': 'bot' if adm else 'user',
+                        'has_key': has_key})
+
+    @app.route('/api/me/terminal/open', methods=['POST'])
+    def api_me_terminal_open():
+        u = _me()
+        if u is None:
+            return _deny(u)
+        d = request.get_json(silent=True) or {}
+        bk = d.get('book')
+        if bk not in _term_books(u):
+            return jsonify({'ok': False, 'error': 'no_perm',
+                            'reason': 'Адміністратор не ввімкнув ' +
+                                      ('реальний' if bk == 'real' else 'тестовий') + ' термінал'}), 403
+        from detection import user_tm
+        if getattr(u, 'is_admin', False):
+            tm, sink = _tm(), None              # адміністратор: Trade Manager бота
+        else:
+            tm = _utm(u)
+            sink = getattr(tm, '_log_sink', None)
+            if tm is None:
+                return jsonify({'ok': False, 'reason': 'Підключіть свої ключі API Bybit — '
+                                                       'без них реальну угоду не відкрити'}), 400
+            if bk == 'real' and tm.bybit is None:
+                return jsonify({'ok': False, 'reason': 'ваші ключі біржі не задано — '
+                                                       'реальну угоду не відкрити'}), 400
+        r = user_tm.terminal_open(tm, _norm_symbol(d.get('symbol')), d.get('side'), bk,
+                                  d.get('sl'), d.get('tp'), log_sink=sink)
+        return jsonify(r), (200 if r.get('ok') else 400)

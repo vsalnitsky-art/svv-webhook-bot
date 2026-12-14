@@ -88,7 +88,8 @@
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
       '<div class="pos-resize pos-resize-l" title="Змінити ширину"></div>' +
-      '<button class="pos-del" title="Видалити">×</button>';
+      '<button class="pos-del" title="Видалити">×</button>' +
+      '<div class="pos-open"></div>';
     
     posLayer.appendChild(wrap);
 
@@ -119,7 +120,8 @@
         labelStop: wrap.querySelector(".pos-line.loss .pos-label"),
         resizeHandle: wrap.querySelector(".pos-resize:not(.pos-resize-l)"),
         resizeLeft: wrap.querySelector(".pos-resize-l"),
-        delBtn: wrap.querySelector(".pos-del")
+        delBtn: wrap.querySelector(".pos-del"),
+        openBox: wrap.querySelector(".pos-open")
       }
     };
 
@@ -174,6 +176,16 @@
     pos.dom.delBtn.addEventListener("pointerdown", function(e) {
       e.stopPropagation();
       removePos(pos);
+    });
+    /* 📈 15.12: угода з об'єкта Long / Short (як у TradingView) — у тестову або
+       реальну книгу; доступність книг дає адміністратор (VSV_HOOK.term()). */
+    pos.dom.openBox.addEventListener("pointerdown", function(e) { e.stopPropagation(); });
+    pos.dom.openBox.addEventListener("click", function(e) {
+      var b = e.target && e.target.closest ? e.target.closest("[data-posopen]") : null;
+      if (!b) return;
+      e.stopPropagation(); e.preventDefault();
+      var H = window.VSV_HOOK;
+      if (H && H.termOpen) H.termOpen(pos, b.getAttribute("data-posopen"));
     });
 
     wrap.addEventListener("dblclick", function(e) {
@@ -352,8 +364,27 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
+      posOpenPaint(pos);
     });
   }
+
+  /* 📈 Кнопки «Відкрити тест / реальну» на об'єкті: лише дозволені книги. */
+  function posOpenPaint(pos) {
+    var box = pos.dom.openBox; if (!box) return;
+    var H = window.VSV_HOOK, T = H && H.term ? H.term() : null;
+    var bks = (T && T.books) || [];
+    var sig = bks.join(",") + "|" + (pos.opened || "");
+    if (box._sig === sig) return;
+    box._sig = sig;
+    if (!bks.length) { box.innerHTML = ""; box.style.display = "none"; return; }
+    box.style.display = "";
+    var lbl = { paper: "Тест", real: "Реальна" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
+    box.innerHTML = bks.map(function (b) {
+      var done = pos.opened && pos.opened.indexOf(b) >= 0;
+      return '<button type="button" class="pos-open-btn ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip[b] + '">' + (done ? "✓ " : "▶ ") + lbl[b] + "</button>";
+    }).join("");
+  }
+  function posOpenRefresh() { posList.forEach(function (p) { if (p.dom && p.dom.openBox) { p.dom.openBox._sig = null; posOpenPaint(p); } }); }
 
   function attach(IW) {
     if (!IW || !IW.chart || !IW.series) return;
@@ -1072,7 +1103,7 @@
 
   function init() {
     if (window.VSV_PRO) return;
-    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag };
+    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag, openRefresh: posOpenRefresh };
     document.addEventListener("keydown", onKey);
     initTips();
 

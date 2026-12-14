@@ -37,7 +37,7 @@ PERSONAL_KEYS = ('enabled', 'test_mode', 'sizing_mode', 'fixed_usd_amount',
                  'max_open_positions', 'paper_deposit', 'paper_sizing_mode',
                  'paper_margin_pct', 'paper_margin_usd', 'paper_leverage',
                  'paper_risk_pct', 'paper_fee_pct', 'telegram_alerts',
-                 'test_telegram_alerts')
+                 'test_telegram_alerts', 'paper_always')
 # 🧪 Paper — лише адміністратор (24.11) → копія угод бота йде в РЕАЛЬНУ книгу.
 META_DEFAULTS = {'mirror_settings': True, 'mirror_signals': False, 'mirror_book': 'real'}
 META_KEY = 'utm_meta'
@@ -190,7 +190,8 @@ class UserTradeManager(TradeManager):
         # тестової книги не веде.
         # 📨 Особисті повідомлення власнику — увімкнені: дефолт бота (30.11:
         # «Send Telegram alerts» вимкнено в адміна) на TM користувача не переноситься.
-        cfg.update({'enabled': False, 'test_mode': False, 'telegram_alerts': True})
+        cfg.update({'enabled': False, 'test_mode': False, 'telegram_alerts': True,
+                    'paper_always': False})
         return cfg
 
     # ── лог / Telegram власника ────────────────────────────────────────────
@@ -286,15 +287,18 @@ class UserTradeManager(TradeManager):
         return self.update_settings(new)
 
     def paper_guard(self) -> bool:
-        """🧪 Paper — лише адміністратор (24.11): адміністратор не дав книгу
-        paper → Test Mode TM користувача завжди вимкнений (у т.ч. збережений
-        раніше чи принесений дзеркалом налаштувань). True — вимкнули зараз."""
-        if 'paper' in (self.books() or ()):
-            return False
+        """🧪 Тестова книга користувача = право адміністратора (15.12: «тестові
+        угоди окремо для кожного користувача»). Є книга paper → Test Mode
+        увімкнено (власний рахунок користувача); немає → вимкнено. Книги
+        користувача НЕЗАЛЕЖНІ: «близнюк» paper до реальної (`paper_always`)
+        тут не діє. True — стан змінили зараз."""
+        want = 'paper' in (self.books() or ())
         with self._lock:
-            if not self._settings.get('test_mode'):
+            if (bool(self._settings.get('test_mode')) == want
+                    and not self._settings.get('paper_always')):
                 return False
-            self._settings['test_mode'] = False
+            self._settings['test_mode'] = want
+            self._settings['paper_always'] = False
         self._persist_settings()
         return True
 
@@ -365,6 +369,18 @@ def has_keys(uid) -> bool:
         return False
 
 
+def paper_ok(uid) -> bool:
+    """🧪 Адміністратор дав користувачу тестову книгу (ключі для неї не потрібні)."""
+    try:
+        from web.auth import get_user_by_id
+        from web.user_trading import user_books
+        u = get_user_by_id(uid)
+        return bool(u is not None and not getattr(u, 'disabled', False)
+                    and 'paper' in user_books(u))
+    except Exception:
+        return False
+
+
 def approved(uid) -> bool:
     """🛡 Адміністратор дозволив користувачу торгівлю (хоча б одну книгу)."""
     try:
@@ -402,7 +418,8 @@ def ensure(uid, email: str = '') -> Optional[UserTradeManager]:
             return t
     # 🛡 Спершу СХВАЛЕННЯ адміністратора (право на книгу), потім ключі власника.
     # Без схвалення TM живе лише заради угод, що лишились (їх треба довести).
-    if not ((approved(uid) and has_keys(uid)) or has_book_data(uid)):
+    # 🧪 15.12: тестова книга живе БЕЗ ключів біржі (власний paper-рахунок).
+    if not ((approved(uid) and (has_keys(uid) or paper_ok(uid))) or has_book_data(uid)):
         return None
     with _reg_lock:
         t = _reg.get(uid)
@@ -471,6 +488,78 @@ def hand_open(uid, email, symbol, side, book) -> Dict:
     """✋ Користувач сам відкриває угоду у СВОЄМУ Trade Manager."""
     return execute(uid, email, symbol, side, book, note='✋ вручну з кабінету',
                    opened_by='manual')
+
+
+TERM_OPENED_BY = 'manual → TERM'
+
+
+def terminal_levels(side, price, sl=None, tp=None):
+    """ЧИСТА: рівні з об'єкта Long / Short на графіку → (sl, tp, why).
+    Стоп мусить лежати з боку збитку від поточної ціни, ціль — з боку прибутку
+    (інакше перший же тік закрив би угоду); невірний рівень не ставимо."""
+    def _f(x):
+        try:
+            v = float(x)
+            return v if v > 0 else None
+        except (TypeError, ValueError):
+            return None
+    sd = str(side or '').upper()
+    px = _f(price)
+    sl, tp = _f(sl), _f(tp)
+    why = []
+    if px:
+        if sl and ((sd == 'LONG' and sl >= px) or (sd == 'SHORT' and sl <= px)):
+            why.append('стоп уже з боку прибутку від поточної ціни — не поставлено')
+            sl = None
+        if tp and ((sd == 'LONG' and tp <= px) or (sd == 'SHORT' and tp >= px)):
+            why.append('ціль уже позаду поточної ціни — не поставлено')
+            tp = None
+    return sl, tp, ' · '.join(why)
+
+
+def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None) -> Dict:
+    """📈 Угода з об'єкта Long / Short на графіку (вимога 15.12) у ДАНОМУ Trade
+    Manager: адміністратор — бот, користувач — його особистий TM.
+    Угода в цій книзі вже є → не відкриваємо (без несподіваного реверсу).
+    Manual SL / Manual TP = Стоп / Ціль об'єкта (рішення людини, ✏️)."""
+    S = str(symbol or '').upper().strip()
+    sd = str(side or '').upper().strip()
+    bk = book if book in ('paper', 'real') else None
+    if tm is None or not S or sd not in ('LONG', 'SHORT') or not bk:
+        return {'ok': False, 'reason': 'невірні параметри'}
+    shadow = bk == 'paper'
+    with tm._lock:
+        cur = (tm._shadow_positions if shadow else tm._positions).get(S)
+    if cur:
+        return {'ok': False, 'reason': f"{S}: угода {cur.get('side')} у цій книзі вже відкрита"}
+    try:
+        px = tm._get_current_price(S)
+    except Exception:
+        px = None
+    sl, tp, why = terminal_levels(sd, px, sl, tp)
+
+    def _run():
+        r = tm.manual_open(S, sd, bypass_gates=True, opened_by=TERM_OPENED_BY,
+                           by_hand=True, book=bk) or {}
+        if not r.get('ok') or r.get('queued'):
+            return {'ok': False, 'reason': r.get('reason') or 'не відкрито'}
+        note = why
+        if sl or tp:
+            try:
+                rr = tm.update_manual_sl_tp(S, manual_sl=sl, manual_tp=tp,
+                                            is_shadow=shadow, origin='user') or {}
+                if not rr.get('ok'):
+                    note = ' · '.join(x for x in (note, 'рівні не прийнято: '
+                                                  + str(rr.get('reason') or rr.get('error') or '')) if x)
+            except Exception as e:
+                note = ' · '.join(x for x in (note, f'рівні: {e}') if x)
+        return {'ok': True, 'book': bk, 'symbol': S, 'side': sd, 'sl': sl, 'tp': tp, 'note': note}
+
+    if log_sink is None:
+        return _run()
+    from detection.activity_log import owner_scope
+    with owner_scope(log_sink):
+        return _run()
 
 
 def hand_add(uid, email, symbol, book) -> Dict:
@@ -613,7 +702,7 @@ def boot(delay: float = 20.0) -> None:
         for uid, email, adm, bks in users:
             if adm:
                 continue
-            if (bks and has_keys(uid)) or has_book_data(uid):
+            if (bks and (has_keys(uid) or 'paper' in bks)) or has_book_data(uid):
                 if ensure(uid, email) is not None:
                     n += 1
         print(f'[UTM] 👤 особистих Trade Manager: {n}')

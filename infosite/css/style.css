@@ -1395,3 +1395,10 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .iw-head .bdg.poc-off{opacity:.5}
 /* 14.12: кольори вердикту Decision — 1:1 з банером бота */
 .iw-dec .iw-dec-seg.pos{color:#4ade80}.iw-dec .iw-dec-seg.neg{color:#f87171}.iw-dec .iw-dec-seg.eq{color:#9aa3b5;font-weight:700}.iw-dec .iw-dec-seg.w{color:#fbbf24;font-weight:700}
+/* 📈 15.12: кнопки «Відкрити угоду» на об'єкті Long / Short (термінал) */
+.pos-open{position:absolute;left:4px;top:4px;display:flex;gap:4px;pointer-events:auto;z-index:10}
+.pos-open-btn{height:21px;padding:0 8px;border-radius:4px;border:1px solid var(--line);background:var(--elev);color:var(--txt);font:600 10px var(--mono);cursor:pointer;white-space:nowrap}
+.pos-open-btn.paper{border-color:#a78bfa;color:#c4b5fd}
+.pos-open-btn.real{border-color:#f59e0b;color:#fbbf24}
+.pos-open-btn:hover{filter:brightness(1.25)}
+.pos-open-btn.done{opacity:.6}

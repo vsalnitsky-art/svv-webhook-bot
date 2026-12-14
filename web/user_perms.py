@@ -53,6 +53,14 @@ PERMS = (
     ('trade_real', 'trade', '🏦 Мій Trade Manager — РЕАЛЬНА', False, 'sec_terminal',
      '🔐 Реальні угоди — на ВЛАСНОМУ рахунку Bybit користувача, ЙОГО ключами. '
      'Ключі й депозит бота не використовуються ніколи.'),
+    # 📈 15.12: ТЕРМІНАЛ — угода прямо з об'єкта Long / Short на графіку (як у
+    # TradingView). Деф. ВИМК; вмикає адміністратор кожному окремо.
+    ('term_paper', 'trade', '🧪 Тестовий термінал — власні тестові угоди', False, 'sec_terminal',
+     'Свій тестовий (paper) рахунок користувача: угоди з об\'єкта Long / Short на графіку. '
+     'Ключі біржі не потрібні, рахунок бота не використовується.'),
+    ('term_real', 'trade', '🏦 Реальний термінал — угоди з графіка', False, 'sec_terminal',
+     '🔐 Реальна угода з об\'єкта Long / Short на графіку — на ВЛАСНОМУ рахунку Bybit '
+     'користувача, ЙОГО ключами.'),
     ('trade_mirror', 'trade', '🪞 Дублювання угод бота', False, 'sec_terminal',
      'Користувач може ввімкнути: бот відкрив / закрив угоду → його Trade Manager '
      'повторює її на його рахунку (в обраній книзі).'),
@@ -141,9 +149,17 @@ def mirror_ok(perms):
 
 
 def books(perms):
-    """ЧИСТА: книги торгівлі з кабінету, дозволені правами."""
-    return tuple(b for b, k in (('paper', 'trade_paper'), ('real', 'trade_real'))
-                 if (perms or {}).get(k))
+    """ЧИСТА: книги ОСОБИСТОГО Trade Manager (торгівля з кабінету + термінал)."""
+    p = perms or {}
+    return tuple(b for b, ks in (('paper', ('trade_paper', 'term_paper')),
+                                 ('real', ('trade_real', 'term_real')))
+                 if any(p.get(k) for k in ks))
+
+
+def terminal_books(perms):
+    """ЧИСТА: 📈 книги, у які можна відкрити угоду з об'єкта на графіку."""
+    p = perms or {}
+    return tuple(b for b, k in (('paper', 'term_paper'), ('real', 'term_real')) if p.get(k))
 
 
 def strip_coin(payload, perms):
