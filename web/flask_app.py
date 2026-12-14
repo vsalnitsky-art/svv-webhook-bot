@@ -4148,6 +4148,36 @@ def register_api_routes(app):
         return Response(buf.getvalue(), mimetype='text/csv',
                         headers={'Content-Disposition': 'attachment; filename=spring_dirstat.csv'})
 
+    # 🖼 14.12: фірмове лого — ОДИН вибір на сервері (бот), інфосайт лише читає.
+    SITE_LOGO_KEY = 'site_logo_variant'
+    SITE_LOGOS = ('vector', 'pulse', 'vertex')
+
+    @app.route('/api/site/logo', methods=['GET', 'POST'])
+    def api_site_logo():
+        db = get_db()
+        if request.method == 'POST':
+            try:
+                from web.auth import current_user as _cu
+                u = _cu()
+            except Exception:
+                u = None
+            from flask import g as _g
+            if not u or not getattr(u, 'is_admin', False) or getattr(_g, '_via_token', False):
+                return jsonify({'ok': False, 'error': 'admin_only'}), 403
+            v = str((request.get_json(silent=True) or {}).get('variant') or '')
+            if v not in SITE_LOGOS:
+                return jsonify({'ok': False, 'error': 'bad_variant'}), 400
+            try:
+                db.set_setting(SITE_LOGO_KEY, v)
+            except Exception as e:
+                return jsonify({'ok': False, 'error': str(e)[:120]}), 500
+            return jsonify({'ok': True, 'variant': v})
+        try:
+            v = db.get_setting(SITE_LOGO_KEY, 'vector')
+        except Exception:
+            v = 'vector'
+        return jsonify({'ok': True, 'variant': v if v in SITE_LOGOS else 'vector'})
+
     @app.route('/api/sbr/state')
     def api_sbr_state():
         """Стан рушія SBR: налаштування (вкл. монети з 🔔 Telegram), останні

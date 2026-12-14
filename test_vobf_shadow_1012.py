@@ -42,13 +42,16 @@ def test_engine_records_shadow_trade_in_vob_direction():
         d1 = {'LONG': {'state': 'pending', 't': 15_000, 'edge': 100}}
         # старт = 18_600 (кінець свічки пробою); блок SHORT видимий 21_500
         eng._vobf_tick('XUSDT', d1, 105.0, 22_000)
-        assert len(eng._dis_shadow) == 1
-        r = eng._dis_shadow[0]
+        # 14.12: на старті ще й тінь «↩ реверс» (вхід проти пробою)
+        vf = [x for x in eng._dis_shadow if x['tf'] == 'vobf']
+        rv = [x for x in eng._dis_shadow if x['tf'] == 'rev']
+        assert len(vf) == 1 and len(rv) == 1 and rv[0]['side'] == 'SHORT'
+        r = vf[0]
         assert r['tf'] == 'vobf' and r['side'] == 'SHORT' and r['pierce_side'] == 'LONG'
         assert r['with_pierce'] is False and r['edge'] is None and r['zone'] == 110
         # той самий старт удруге не записується
         eng._vobf_tick('XUSDT', d1, 105.0, 22_100)
-        assert len(eng._dis_shadow) == 1
+        assert len(eng._dis_shadow) == 2
         st = A.vobf_stats(eng._dis_shadow, 0, 0)
         assert st['all']['n'] == 1 and st['against']['n'] == 1 and st['with']['n'] == 0
     finally:

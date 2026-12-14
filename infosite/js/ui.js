@@ -25,9 +25,8 @@
     });
   });
 
-  var logoButton = document.getElementById("logo-style-btn");
-  var logoPicker = document.getElementById("logo-picker");
-  var logoOptions = Array.prototype.slice.call(document.querySelectorAll(".logo-option[data-logo]"));
+  // 14.12: варіант лого обирається ЛИШЕ на сервері бота (/api/site/logo);
+  // інфосайт тільки читає його. localStorage — кеш, щоб не блимало при старті.
   var logoAssets = {
     vector: "img/logo-vector.svg?v=325",
     pulse: "img/logo-pulse.svg?v=325",
@@ -53,65 +52,22 @@
     });
     var favicon = document.getElementById("site-favicon");
     if (favicon) favicon.setAttribute("href", src);
-    logoOptions.forEach(function (option) {
-      var optionName = option.getAttribute("data-logo");
-      var preview = option.querySelector(".logo-preview img");
-      if (preview && logoAssets[optionName]) {
-        var previewSrc = logoAssets[optionName];
-        if (src.indexOf("-static.svg?") >= 0) previewSrc = previewSrc.replace(".svg?", "-static.svg?");
-        if (preview.getAttribute("src") !== previewSrc) preview.setAttribute("src", previewSrc);
-      }
-      var on = optionName === name;
-      option.classList.toggle("on", on);
-      option.setAttribute("aria-checked", on ? "true" : "false");
-      option.setAttribute("tabindex", on ? "0" : "-1");
-    });
     if (save) { try { localStorage.setItem("vsv_logo_variant", name); } catch (e) {} }
     document.dispatchEvent(new CustomEvent("vsv:logo", { detail: { name: name, src: src } }));
   }
 
-  function closeLogoPicker(returnFocus) {
-    if (!logoPicker || !logoButton) return;
-    logoPicker.hidden = true;
-    logoButton.setAttribute("aria-expanded", "false");
-    logoButton.classList.remove("on");
-    if (returnFocus) logoButton.focus();
+  function serverLogo() {
+    var cfg = window.INFOSITE_CONFIG || {};
+    var base = (cfg.BOT_API_BASE || "").replace(/\/+$/, "") || window.location.origin;
+    try {
+      fetch(base + "/api/site/logo", { cache: "no-store", credentials: "omit" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d && logoAssets[d.variant]) paintLogo(d.variant, true); })
+        .catch(function () {});
+    } catch (e) {}
   }
-
-  if (logoButton && logoPicker) {
-    logoButton.addEventListener("click", function () {
-      var opening = logoPicker.hidden;
-      if (!opening) { closeLogoPicker(false); return; }
-      logoPicker.hidden = false;
-      logoButton.setAttribute("aria-expanded", "true");
-      logoButton.classList.add("on");
-      var current = logoPicker.querySelector('.logo-option[data-logo="' + selectedLogo() + '"]');
-      if (current) current.focus();
-    });
-
-    logoOptions.forEach(function (option) {
-      option.addEventListener("click", function () { paintLogo(option.getAttribute("data-logo"), true); });
-      option.addEventListener("keydown", function (e) {
-        var index = logoOptions.indexOf(option), next = -1;
-        if (e.key === "ArrowDown" || e.key === "ArrowRight") next = (index + 1) % logoOptions.length;
-        if (e.key === "ArrowUp" || e.key === "ArrowLeft") next = (index - 1 + logoOptions.length) % logoOptions.length;
-        if (e.key === "Home") next = 0;
-        if (e.key === "End") next = logoOptions.length - 1;
-        if (next >= 0) {
-          e.preventDefault();
-          logoOptions[next].click();
-          logoOptions[next].focus();
-        }
-      });
-    });
-
-    document.addEventListener("click", function (e) {
-      if (!logoPicker.hidden && !e.target.closest(".logo-picker-wrap")) closeLogoPicker(false);
-    });
-    document.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && !logoPicker.hidden) { e.preventDefault(); closeLogoPicker(true); }
-    });
-  }
+  serverLogo();
+  setInterval(serverLogo, 10 * 60 * 1000);
 
   var logoMotionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
   if (logoMotionQuery) {

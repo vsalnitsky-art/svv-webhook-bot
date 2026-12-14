@@ -1,6 +1,6 @@
-/* 13.12: вибір фірмового лого — той самий, що на інфосайті (ключ vsv_logo_variant
-   спільний: інфосайт на /info/ того самого сервера). Малює лого скрізь на сторінках
-   бота і додає в шапку кнопку вибору, якщо є слот #top-language. */
+/* 13.12: вибір фірмового лого. 14.12: вибір — ЛИШЕ тут, на сервері бота, і
+   зберігається в БД (/api/site/logo, пише лише адміністратор); інфосайт його
+   тільки читає. localStorage — кеш, щоб лого не блимало до відповіді сервера. */
 (function () {
   var ASSETS = { vector: "/info/img/logo-vector.svg?v=325", pulse: "/info/img/logo-pulse.svg?v=325", vertex: "/info/img/logo-vertex.svg?v=325" };
   var NAMES = { vector: ["Sentinel", "Броньований стратег"], pulse: ["Nexus", "Технологічне ядро"], vertex: ["Forge", "Графітовий механізм"] };
@@ -28,7 +28,23 @@
       opts[k].setAttribute("aria-checked", on ? "true" : "false");
     }
     if (save) { try { localStorage.setItem("vsv_logo_variant", n); } catch (e) {} }
+    if (save === "server") serverSave(n);
     try { document.dispatchEvent(new CustomEvent("vsv:logo", { detail: { name: n, src: src } })); } catch (e) {}
+  }
+  function serverSave(n) {
+    try {
+      fetch("/api/site/logo", { method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ variant: n }) })
+        .then(function (r) { if (!r.ok) serverLoad(); }).catch(function () {});
+    } catch (e) {}
+  }
+  function serverLoad() {
+    try {
+      fetch("/api/site/logo", { credentials: "same-origin", cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (d) { if (d && ASSETS[d.variant] && d.variant !== current()) paint(d.variant, true); })
+        .catch(function () {});
+    } catch (e) {}
   }
   function picker() {
     var slot = document.getElementById("top-language");
@@ -45,12 +61,12 @@
     btn.addEventListener("click", function (e) { e.stopPropagation(); pop.hidden = !pop.hidden; btn.setAttribute("aria-expanded", pop.hidden ? "false" : "true"); });
     wrap.addEventListener("click", function (e) {
       var o = e.target.closest ? e.target.closest(".vsv-logo-opt") : null;
-      if (o) { paint(o.getAttribute("data-logo"), true); pop.hidden = true; btn.setAttribute("aria-expanded", "false"); }
+      if (o) { paint(o.getAttribute("data-logo"), "server"); pop.hidden = true; btn.setAttribute("aria-expanded", "false"); }
     });
     document.addEventListener("click", function (e) { if (!pop.hidden && !wrap.contains(e.target)) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); } });
     document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !pop.hidden) { pop.hidden = true; btn.setAttribute("aria-expanded", "false"); } });
   }
-  function boot() { picker(); paint(current(), false); }
+  function boot() { picker(); paint(current(), false); serverLoad(); }
   window.VSV_LOGO = { paint: paint, current: current, src: function () { return srcOf(current()); } };
   window.VSV_LOGO_SRC = srcOf(current());
   window.addEventListener("storage", function (e) { if (e.key === "vsv_logo_variant") paint(current(), false); });

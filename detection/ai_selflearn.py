@@ -536,7 +536,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         al = _f((st or {}).get('avg_last'))
         by[tf] = {'done': dn, 'avg_last': al}
     cands = [(v['avg_last'], tf) for tf, v in by.items()
-             if tf in ('1h', '15m', '5m', 'v15') and v['done'] >= DIS_MIN_DONE and v['avg_last'] is not None]
+             if tf in ('1h', '15m', '5m', 'v15', 'vobf') and v['done'] >= DIS_MIN_DONE and v['avg_last'] is not None]
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},

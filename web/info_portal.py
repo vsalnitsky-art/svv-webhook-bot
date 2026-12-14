@@ -1086,7 +1086,10 @@ def _worker():
                     _comp.pop(k, None)
                 for k in [k for k, t in _poc_want.items() if now - t > IDLE_SEC]:
                     _poc_want.pop(k, None)
-                keys = sorted(_want, key=lambda k: float((_comp.get(k) or {}).get('at') or 0))
+                # 14.12: свічки графіка — ПЕРШИМИ (сторінка відкривається, щойно є бари;
+                # шари домальовуються), далі — найдавніше пораховане.
+                keys = sorted(_want, key=lambda k: (0 if k[0] == 'bars' else 1,
+                                                     float((_comp.get(k) or {}).get('at') or 0)))
                 pwant = list(_poc_want)
                 if not keys and not pwant:
                     _thread = None
@@ -1094,13 +1097,13 @@ def _worker():
             if sc is None:
                 time.sleep(5)
                 continue
-            for key in keys:
+            def _run(key):
                 kind, sym, tf = key
                 if (_engine_sbr_last(sym, tf) if kind == 'sbrlast'
                         else _bot_part(sc, kind, sym, tf)) is not None:
-                    continue                      # бот уже веде цю частину
+                    return                        # бот уже веде цю частину
                 if not due(kind, _get(key), time.time()):
-                    continue
+                    return
                 try:
                     data, until = _compute(sc, kind, sym, tf)
                     upd = {'data': data, 'at': time.time(), 'until': until, 'err': ''}
@@ -1110,6 +1113,17 @@ def _worker():
                     if key in _want:
                         _comp.setdefault(key, {}).update(upd)
                         _coin_drop(sym)
+
+            for key in keys:
+                if key[0] != 'bars':
+                    # 14.12: щойно відкритий графік не чекає важких шарів інших монет —
+                    # нові свічки (ще не пораховані) рахуємо перед кожним шаром.
+                    with _lock:
+                        hot = [k for k in _want if k[0] == 'bars' and not (_comp.get(k) or {}).get('at')
+                               and not (_comp.get(k) or {}).get('err')]
+                    for hk in hot:
+                        _run(hk)
+                _run(key)
             for pk in pwant:
                 sym, pdays, ptf = pk
                 with _lock:

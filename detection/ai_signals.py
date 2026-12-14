@@ -102,7 +102,9 @@ AI_DEFAULTS = {
     # ціну за межею. Повернення в коробку = хибний старт.
     'discharge_confirm': True,
     'discharge_bars': 1,
-    'discharge_tf': 'v15',       # TF підтвердження розряду: '1h' | '15m' (рівень — коробка 1h)
+    'discharge_tf': 'vobf',      # 14.12: перший VOB 5m після старту (було 'v15')
+    'dis_vobf_v1': True,         # разова міграція збереженого → 'vobf'
+    'dir_vob5': True,            # 14.12: напрямок угоди = останній VOB 5m на графіку       # TF підтвердження розряду: '1h' | '15m' (рівень — коробка 1h)
     'discharge_bars_15m': 2,    # для 15m: закритих 15m-свічок утримали ціну за межею
     'false_start_exit': True,   # угода ШІ з E2: ціна повернулась у коробку → вихід
     # 📦 ПІДТВЕРДЖЕННЯ ВХОДУ VOB 5m (вимога 09.12): готовий вхід не відкривається
@@ -143,9 +145,12 @@ DISCHARGE_LOOK_LTF = 16        # закритих 15m-свічок назад (4
 # TF / спосіб підтвердження розряду (рівень — завжди коробка 1h). 'v15' (24.11) —
 # звичайний старт розряду, підтверджений САМИМ ОСТАННІМ VOB 15m на графіку в його бік
 # (29.11: було VOB 1H — ключ 'v1h' нормалізується в 'v15').
-DISCHARGE_TFS = ('1h', '15m', '5m', 'v15')
+# 14.12: 'vobf' — старт розряду (закриття 1h за межею коробки) + ПЕРШИЙ VOB 5m після
+# нього, БЕЗ чекання утримання пробою (результат тіні 13.12: найменше хибних стартів).
+DISCHARGE_TFS = ('1h', '15m', '5m', 'v15', 'vobf')
 DISCHARGE_TF_UA = {'1h': '1H закриття', '15m': '15m закриття', '5m': '5m CHoCH+BOS',
                    'v15': '📦 VOB 15m у бік розряду',
+                   'vobf': '⚡ перший VOB 5m після старту',
                    'auto': '🎓 авто (найкращий за тінню)'}
 MEM_BACKFILL_DB = 'ai_memory_backfill_v1'
 MEM_SEED_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -157,11 +162,16 @@ SL_FOLLOW_MAX = 40             # монет тіньових записів, я�
 # входу не можна (DISCHARGE_TFS не змінено).
 # «5m VOB останній» (24.11) — те саме, але точка входу — НАЙНОВІШИЙ VOB 5m у бік
 # розряду після його старту (кожен новий блок — нова точка), а не перший.
-DIS_SHADOW_TFS = DISCHARGE_TFS + ('vob', 'vobl', 'vobf')
+# 14.12: 'rev' — вхід ПРОТИ пробою (відкат у коробку) на старті розряду;
+# 'vdir' / 'vscn' — на КОЖНІЙ готовій точці входу ШІ: напрямок за останнім VOB 5m
+# на графіку проти напрямку сценарію (ті самі точки, порівняння наживо).
+DIS_SHADOW_TFS = DISCHARGE_TFS + ('vob', 'vobl', 'rev', 'vdir', 'vscn')
 # ⚡ 09.12 тінь «перший VOB 5m після старту розряду, напрямок = напрямок VOB»
 VOBF_WAIT_SEC = 4 * 3600        # скільки чекаємо перший VOB 5m після старту
 VOBF_START_MAX_AGE = 2 * 3600   # старт, побачений пізніше (рестарт / нова монета), — не беремо
-DIS_SHADOW_UA = dict(DISCHARGE_TF_UA, vob='5m VOB', vobl='5m VOB останній')
+DIS_SHADOW_UA = dict(DISCHARGE_TF_UA, vob='5m VOB', vobl='5m VOB останній',
+                     rev='↩ реверс: вхід проти пробою', vdir='📦 напрямок за останнім VOB 5m',
+                     vscn='🧩 напрямок сценарію (ті самі точки)')
 DISCHARGE_STARTED = ('live', 'pending', 'confirmed')   # 1h: розряд стартував (не 'none' / 'false')
 VOB_DEFAULTS = {'swing_length': 10, 'ob_end_method': 'Wick', 'max_atr_mult': 3.5}
 STRUCT_LOOK_SEC = 4 * 3600     # 5m-структура: CHoCH+BOS шукаємо за останні 4 год
@@ -291,7 +301,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
-              'loss_hard_only', 'vob5_confirm', 'rr_gate'):
+              'loss_hard_only', 'vob5_confirm', 'rr_gate', 'dir_vob5'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -343,6 +353,11 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         except (TypeError, ValueError):
             pass
     s['sl_cap_v2'] = True
+    # 14.12: «💥 Старт розряду» — лише точки з першим VOB 5m (вимога) → разово
+    # переводимо збережений спосіб підтвердження на 'vobf'; далі вибір поважається.
+    if r and 'dis_vobf_v1' not in r and r.get('discharge_tf') in (None, 'v15', 'v1h'):
+        s['discharge_tf'] = 'vobf'
+    s['dis_vobf_v1'] = True
     # 14.12: очікування нового VOB 5m — старий дефолт 90 хв разово → 30 хв.
     if 'vob5_wait_v2' not in r:
         try:
@@ -1278,6 +1293,80 @@ def first_vob_after(obs: Optional[Dict], start_t: float, swing: int = 5) -> Opti
     return best
 
 
+def discharge_state_vobf(d1: Dict, obs: Optional[Dict], side: str, now: float,
+                         swing: int = 5, any_dir: bool = False,
+                         wait_sec: float = VOBF_WAIT_SEC) -> Dict:
+    """⚡ 14.12 Підтвердження розряду «перший VOB 5m після старту» — БЕЗ чекання
+    утримання пробою. ЧИСТА. Старт = закриття 1h-свічки за межею 24-год коробки
+    (`d1` = {LONG, SHORT} з `discharge_state`); підтвердження = перший блок VOB 5m,
+    що став видимим після закриття свічки пробою.
+    • `any_dir=False` — старт мусить бути в бік `side`, і перший VOB теж у бік `side`;
+    • `any_dir=True` (напрямок за VOB) — старт будь-якого боку, перший VOB у бік `side`.
+    → {'state': confirmed | pending | false | none, 'tf': 'vobf', 'edge', 't'
+       (свічка пробою), 'conf_t' (видимість VOB), 'pierce_side', 'vob', 'zone', 'note'}."""
+    sd = str(side or '').upper()
+    out = {'state': 'none', 'tf': 'vobf', 'edge': None, 't': None, 'held': 0, 'need': 0,
+           'note': 'старту розряду немає'}
+    best = None
+    for p in (('LONG', 'SHORT') if any_dir else (sd,)):
+        x = (d1 or {}).get(p) or {}
+        if x.get('state') not in ('pending', 'confirmed', 'false') or not x.get('t'):
+            continue
+        try:
+            bt = int(float(x['t']))
+        except (TypeError, ValueError):
+            continue
+        if best is None or bt > best[0]:
+            best = (bt, p, x)
+    if best is None:
+        return out
+    bt, pside, x = best
+    end = bt + 3600
+    out.update(t=bt, edge=x.get('edge'), box_hi=x.get('box_hi'), box_lo=x.get('box_lo'),
+               pierce_side=pside)
+    fv = first_vob_after(obs, end, swing)
+    if not fv:
+        if now - end > float(wait_sec):
+            out.update(state='false', note=f'перший VOB 5m не з’явився за {int(wait_sec // 3600)} год')
+        else:
+            out.update(state='pending', note='старт є — чекаємо перший VOB 5m')
+        return out
+    out['vob'] = {k: fv.get(k) for k in ('side', 'vis_t', 'top', 'bottom', 'zone', 'vol_pct')}
+    if fv['side'] != sd:
+        out.update(state='false', note=f"перший VOB 5m {fv['side']} проти {sd}")
+        return out
+    out.update(state='confirmed', conf_t=int(fv['vis_t']), zone=fv.get('zone'),
+               vol_pct=fv.get('vol_pct'),
+               note=(f"перший VOB 5m {sd} після старту"
+                     + ('' if pside == sd else f' (пробій був {pside})')))
+    return out
+
+
+def last_vob_side(obs: Optional[Dict]) -> Optional[str]:
+    """📦 14.12 Напрямок САМОГО ОСТАННЬОГО VOB 5m на графіку (`latest_ob`
+    детектора, не breaker) → 'LONG' | 'SHORT' | None. ЧИСТА."""
+    lo = (obs or {}).get('latest_ob') if obs else None
+    if not lo or lo.get('breaker'):
+        return None
+    return 'LONG' if lo.get('type') == 'Bull' else 'SHORT'
+
+
+def vob_dir_pick(el: Dict, es: Dict, best: Dict, vside: Optional[str]) -> Optional[Dict]:
+    """📦 14.12 «Напрямок угоди = останній VOB 5m»: готова точка сценарію (будь-який
+    бік) — лише ТРИГЕР; угода йде в бік останнього VOB 5m. ЧИСТА.
+    → оцінка входу для боку `vside` із тригерним сценарієм (вето напрямку не діє —
+    напрямок задає VOB) | None (VOB немає)."""
+    if vside not in ('LONG', 'SHORT'):
+        return None
+    base = el if vside == 'LONG' else es
+    out = dict(base or {})
+    out.update(side=vside, scenario=(best or {}).get('scenario'), veto='',
+               score=(best or {}).get('score'),
+               scenario_text=(best or {}).get('scenario_text'),
+               dir_src='vob5', dir_trigger=(best or {}).get('side'))
+    return out
+
+
 def vobf_stats(recs: List[Dict], waiting: int = 0, expired: int = 0) -> Dict:
     """⚡ 09.12 Зведення тіні «перший VOB 5m після старту»: загалом і окремо — VOB
     у бік пробою / проти пробою, + скільки стартів згасли без VOB. ЧИСТА."""
@@ -1302,6 +1391,31 @@ def vobf_stats(recs: List[Dict], waiting: int = 0, expired: int = 0) -> Dict:
             'long': agg([r for r in rs if r.get('side') == 'LONG']),
             'short': agg([r for r in rs if r.get('side') == 'SHORT']),
             'waiting': int(waiting or 0), 'expired': int(expired or 0)}
+
+
+def vdir_stats(recs: List[Dict]) -> Dict:
+    """↩ / 📦 14.12 Зведення тіней «реверс на старті» і «напрямок за останнім VOB 5m
+    проти сценарію» (ті самі точки). ЧИСТА."""
+    def agg(xs):
+        n = len(xs)
+        if not n:
+            return {'n': 0}
+        def _avg(k):
+            v = [float(r[k]) for r in xs if r.get(k) is not None]
+            return round(sum(v) / len(v), 3) if v else None
+        return {'n': n, 'done': sum(1 for r in xs if r.get('done')),
+                'win_pct': round(100.0 * sum(1 for r in xs if (r.get('last') or 0) > 0) / n, 1),
+                'avg_last': _avg('last'), 'avg_mfe': _avg('mfe'), 'avg_mae': _avg('mae')}
+    rs = list(recs or [])
+    rev = [r for r in rs if r.get('tf') == 'rev']
+    vd = [r for r in rs if r.get('tf') == 'vdir']
+    vs = [r for r in rs if r.get('tf') == 'vscn']
+    return {'rev': agg(rev), 'rev_long': agg([r for r in rev if r.get('side') == 'LONG']),
+            'rev_short': agg([r for r in rev if r.get('side') == 'SHORT']),
+            'vdir': agg(vd), 'vscn': agg(vs),
+            'agree': agg([r for r in vd if r.get('agree') is True]),
+            'vdir_diff': agg([r for r in vd if r.get('agree') is False]),
+            'vscn_diff': agg([r for r in vs if r.get('agree') is False])}
 
 
 def dis_shadow_stats(recs: List[Dict]) -> Dict:
@@ -3181,6 +3295,31 @@ class AiEngine:
         need = int(self.ai_settings().get('discharge_bars') or 1)
         return {sd: discharge_state(h, sd, live_price, need=need) for sd in ('LONG', 'SHORT')}
 
+    def _vob5_closed_obs(self, symbol: str, now: Optional[float] = None) -> Optional[Dict]:
+        """VOB 5m над ЗАКРИТИМИ свічками кешу (усі живі блоки — для «першого після
+        старту»). Без мережі."""
+        vp = self._vob_params()
+        m5 = self.closed_bars(symbol, '5m', now)
+        if len(m5) < int(vp['swing_length']) + 5:
+            return None
+        return vob_detect(m5, vp)
+
+    def dis_scen(self, symbol: str, d1: Dict, now: Optional[float] = None) -> Dict:
+        """💥 Стан розряду для сценарію E2. Спосіб «⚡ перший VOB 5m» (14.12) — імпульс
+        лишається закриттям 1h за межею коробки, а follow-through — перший VOB 5m після
+        старту (без утримання пробою). Інші способи — сирий 1h, як раніше."""
+        s = self.ai_settings()
+        if not d1 or self.dis_tf(s) != 'vobf':
+            return d1
+        now = self._clock() if now is None else now
+        try:
+            obs = self._vob5_closed_obs(symbol, now)
+            sw = int(self._vob_params().get('swing_length') or 10)
+        except Exception:
+            return d1
+        anyd = bool(s.get('dir_vob5', True))
+        return {sd: discharge_state_vobf(d1, obs, sd, now, sw, any_dir=anyd) for sd in ('LONG', 'SHORT')}
+
     def closed_1h(self, symbol: str, now: Optional[float] = None) -> List[Dict]:
         return self.closed_bars(symbol, '1h', now)
 
@@ -3210,6 +3349,15 @@ class AiEngine:
         except Exception as e:
             out['vob15'] = {'ok': False, 'note': f'помилка VOB 15m: {e}'[:120]}
         out['v15'] = discharge_state_v15(out.get('1h'), out['vob15'])
+        try:        # ⚡ 14.12: старт розряду + перший VOB 5m (без утримання пробою)
+            _n = self._clock() if now is None else now
+            need = int(s.get('discharge_bars') or 1)
+            d1 = {sd: discharge_state(h, sd, live_price, need=need) for sd in ('LONG', 'SHORT')}
+            out['vobf'] = discharge_state_vobf(d1, self._vob5_closed_obs(symbol, _n), side, _n,
+                                               int(self._vob_params().get('swing_length') or 10),
+                                               any_dir=bool(s.get('dir_vob5', True)))
+        except Exception as e:
+            out['vobf'] = {'state': 'none', 'tf': 'vobf', 'note': f'помилка VOB 5m: {e}'[:120]}
         return out
 
     def _vob15_obs(self, symbol: str) -> Optional[Dict]:
@@ -3285,6 +3433,8 @@ class AiEngine:
         if px <= 0:
             return
         for tf in DIS_SHADOW_TFS:
+            if tf == 'vobf':          # веде _vobf_tick (будь-який напрямок першого VOB)
+                continue
             d = both.get(tf) or {}
             if d.get('state') != 'confirmed' or not d.get('t'):
                 continue
@@ -3337,6 +3487,7 @@ class AiEngine:
                 w = self._vobf_wait[S] = {'t': st['t'], 'bar_t': st['bar_t'], 'side': st['side'],
                                           'edge': st.get('edge'), 'px': px}
                 self._dirty = True
+                self._rev_shadow(S, st, px, now)
         if not w:
             return
         if now - float(w['t']) > VOBF_WAIT_SEC:
@@ -3373,6 +3524,46 @@ class AiEngine:
         if len(self._dis_shadow) > DIS_SHADOW_MAX:
             self._dis_shadow = self._dis_shadow[-DIS_SHADOW_MAX:]
         self._dirty = True
+
+    def _shadow_add(self, rec: Dict) -> bool:
+        if any(r.get('key') == rec['key'] for r in self._dis_shadow):
+            return False
+        self._dis_shadow.append(rec)
+        if len(self._dis_shadow) > DIS_SHADOW_MAX:
+            self._dis_shadow = self._dis_shadow[-DIS_SHADOW_MAX:]
+        self._dirty = True
+        return True
+
+    def _rev_shadow(self, S: str, st: Dict, px: float, now: float) -> None:
+        """↩ 14.12 Тінь «реверс»: на старті розряду — вхід ПРОТИ пробою (відкат у
+        коробку), 24 год. Угод не відкриває."""
+        side = 'SHORT' if st.get('side') == 'LONG' else 'LONG'
+        self._shadow_add({'key': f"{S}|{side}|rev|{int(st['bar_t'])}", 'S': S, 'side': side,
+                          'tf': 'rev', 't': int(now), 'brk_t': int(st['bar_t']), 'px': px,
+                          'edge': None, 'last': 0.0, 'mfe': 0.0, 'mae': 0.0,
+                          'pierce_side': st.get('side'), 'box_edge': st.get('edge')})
+
+    def _vdir_shadow(self, S: str, trig: Dict, vside: Optional[str], px, now: float) -> None:
+        """📦 14.12 Тінь «напрямок за останнім VOB 5m»: на КОЖНІЙ готовій точці
+        входу ШІ — дві тіньові угоди з одного моменту: у бік останнього VOB 5m
+        ('vdir') і в бік сценарію ('vscn'). Угод не відкриває."""
+        try:
+            px = float(px)
+        except (TypeError, ValueError):
+            return
+        if px <= 0:
+            return
+        sc = (trig or {}).get('scenario') or {}
+        pk = f"{sc.get('key')}|{int(float(sc.get('last_t') or now))}"
+        sside = (trig or {}).get('side')
+        agree = (vside == sside) if vside else None
+        base = {'S': S, 't': int(now), 'px': px, 'edge': None, 'last': 0.0, 'mfe': 0.0,
+                'mae': 0.0, 'scen': sc.get('key'), 'scen_side': sside, 'vob_side': vside,
+                'agree': agree}
+        if sside in ('LONG', 'SHORT'):
+            self._shadow_add(dict(base, key=f"{S}|vscn|{pk}", side=sside, tf='vscn'))
+        if vside:
+            self._shadow_add(dict(base, key=f"{S}|vdir|{pk}", side=vside, tf='vdir'))
 
     def _dis_shadow_follow(self, prices: Dict, now: float) -> None:
         """Ведемо відкриті тіньові записи ціною монети (з такту) і 1h-свічками."""
@@ -3437,6 +3628,7 @@ class AiEngine:
         recs = list(self._dis_shadow)
         return {'stats': dis_shadow_stats(recs), 'n': len(recs),
                 'vobf': vobf_stats(recs, len(self._vobf_wait), self._vobf_stat.get('expired')),
+                'vdir': vdir_stats(recs),
                 'last': [{k: r.get(k) for k in ('S', 'side', 'tf', 't', 'px', 'last', 'mfe', 'mae',
                                                  'false_t', 'lead', 'done', 'zone', 'risk', 'zone_t')}
                          for r in recs[-12:]]}
@@ -3743,7 +3935,8 @@ class AiEngine:
                 live = self._fetch_live(S, now)
                 if S in cand:                 # графік 15m/1h/4h — лише кандидатам мозку
                     self._pro_market(S, now)
-                    if s.get('discharge_confirm', True) or s.get('vob5_confirm', True):
+                    if (s.get('discharge_confirm', True) or s.get('vob5_confirm', True)
+                            or s.get('dir_vob5', True)):
                         # 💥 5m-свічки для структурного підтвердження розряду і
                         # 📦 підтвердження входу VOB 5m (кеш 150с)
                         self._pro_fetch_bars(S, '5m', now)
@@ -3783,6 +3976,7 @@ class AiEngine:
                     self._vobf_tick(S, _d1, _px(vw, rec), now)
                 except Exception as e:
                     self._stat['last_err'] = f'тінь VOB-first {S}: {e}'[:200]
+                _d1 = self.dis_scen(S, _d1, now)   # 14.12: E2 — перший VOB 5m замість утримання
                 _cs = (ep or {}).get('started_at')
                 el = entry_score('LONG', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
                 es = entry_score('SHORT', rec, vw, al, now, self._cal, lv, ch, charged, _d1, _cs)
@@ -3801,6 +3995,30 @@ class AiEngine:
                 # ⚖ 07.12: готові ОБИДВА напрямки — це конфлікт, а не вибір навмання
                 conflict = conflict_sides(el, es)
                 ready = entry_decide(best) and _sok and not conflict
+                # 📦 14.12: готова точка сценарію — ТРИГЕР; напрямок угоди = САМИЙ
+                # ОСТАННІЙ VOB 5m на графіку (налаштування `dir_vob5`). Тінь обох
+                # напрямків ('vdir' / 'vscn') пишемо завжди — для аналізу правила.
+                _vdir_block = None
+                _trig = [x for x in (el, es) if entry_decide(x) and self._scen_ok(x, allowed, s)[0]]
+                if _trig:
+                    _tb = best if best in _trig else _trig[0]
+                    try:
+                        _vs = last_vob_side(self._vob_chart(S, self._vob_params()))
+                    except Exception:
+                        _vs = None
+                    try:
+                        self._vdir_shadow(S, _tb, _vs, _px(vw, rec), now)
+                    except Exception as e:
+                        self._stat['last_err'] = f'тінь VOB-напрямку {S}: {e}'[:200]
+                    if s.get('dir_vob5', True):
+                        _nb = vob_dir_pick(el, es, _tb, _vs)
+                        if _nb is None:
+                            ready = False
+                            _vdir_block = '📦 останнього VOB 5m на графіку немає — напрямок не визначено'
+                        else:
+                            best, conflict = _nb, None
+                            _sok, _snote = self._scen_ok(_tb, allowed, s)
+                            ready = True
                 # 🤖🧠 ЄДИНИЙ МОЗОК: напрямок → старт → санітарні перевірки графіка → план
                 pro = self._professional_snapshot(S, now)
                 bc = brain.entry_check(best['side'], best, pro, rec,
@@ -3854,6 +4072,10 @@ class AiEngine:
                                                              banner=bn)[0])
                 if conflict:
                     view[S]['block'] = conflict
+                if _vdir_block:
+                    view[S]['block'] = _vdir_block
+                if best.get('dir_src') == 'vob5':
+                    view[S]['dir_src'] = {'side': best['side'], 'trigger': best.get('dir_trigger')}
                 if ep is not None:
                     for x in (el, es):
                         sc = x.get('scenario') or {}

@@ -215,8 +215,8 @@ def test_ltf_confirmation_uses_the_1h_box_level():
     h = _bars(FLAT)                                   # коробка 1h 99.8 … 100.2
     t0 = h[-1]['t'] // 1000 + 3600                    # 15m-свічки після останньої 1h
     s = A.ai_settings_norm({})
-    assert s['discharge_tf'] == 'v15' and s['discharge_bars_15m'] == 2
-    assert A.ai_settings_norm({'discharge_tf': '1m'})['discharge_tf'] == 'v15'  # невідоме → дефолт 30.11
+    assert s['discharge_tf'] == 'vobf' and s['discharge_bars_15m'] == 2   # 14.12: дефолт vobf
+    assert A.ai_settings_norm({'discharge_tf': '1m'})['discharge_tf'] == 'vobf'  # невідоме → дефолт
     # 15m: пробій 100.3 + дві свічки втримали → confirmed (на 1h ще нічого)
     r = A.discharge_state_ltf(h, _bars15([100.1, 100.3, 100.4, 100.5], t0), 'LONG', 100.5, need=2)
     assert r['state'] == 'confirmed' and r['tf'] == '15m' and abs(r['edge'] - 100.2) < 1e-9
@@ -348,7 +348,7 @@ def test_vob_5m_shadow_only():
     assert A.discharge_state_vob(h, m5, 'LONG', 100.5)['state'] in ('none', 'pending', 'confirmed', 'false')
     # ЛИШЕ тінь: для входу «vob» не обирається
     assert 'vob' not in A.DISCHARGE_TFS and 'vob' in A.DIS_SHADOW_TFS
-    assert A.ai_settings_norm({'discharge_tf': 'vob'})['discharge_tf'] == 'v15'
+    assert A.ai_settings_norm({'discharge_tf': 'vob'})['discharge_tf'] == 'vobf'
     # тіньовий запис: ціна дійшла до зони → «вибило б стоп»
     rec = {'S': 'X', 'side': 'LONG', 'tf': 'vob', 't': t0 + 3600, 'px': 100.5, 'edge': 100.2,
            'zone': 100.05, 'risk': 0.448, 'last': 0.0, 'mfe': 0.0, 'mae': 0.0}
@@ -427,7 +427,7 @@ def test_vob_last_shadow():
     # реальний детектор не падає; ЛИШЕ тінь
     assert A.discharge_state_vob_last(h, m5, 'LONG', 100.5)['state'] in ('none', 'pending', 'confirmed', 'false')
     assert 'vobl' not in A.DISCHARGE_TFS and 'vobl' in A.DIS_SHADOW_TFS
-    assert A.ai_settings_norm({'discharge_tf': 'vobl'})['discharge_tf'] == 'v15'
+    assert A.ai_settings_norm({'discharge_tf': 'vobl'})['discharge_tf'] == 'vobf'
     # рушій: обидва VOB-рядки з ОДНОГО прогону детектора; кожен новий блок — нова точка
     NOW_E = 1.8e9
     eng = A.AiEngine(db=None, clock=lambda: NOW_E)
@@ -469,7 +469,7 @@ def test_vob15_is_the_confirmation_2411():
     assert A.discharge_state_v15({'state': 'false'}, good)['state'] == 'false'
     assert A.discharge_state_v15({'state': 'none'}, good)['state'] == 'none'
     # обрано «📦 VOB 15m» → ворота E2 пропускають саме цей стан
-    s = A.ai_settings_norm({'discharge_tf': 'v15', 'rdy_filter': 'off'})
+    s = A.ai_settings_norm({'discharge_tf': 'v15', 'rdy_filter': 'off', 'dis_vobf_v1': True})
     assert s['discharge_tf'] == 'v15' and 'discharge_vob15' not in s
     brain = {'ok': True, 'confidence': 70}
     both = {'1h': {'state': 'live', 'tf': '1h'}, 'v15': st}
@@ -482,7 +482,7 @@ def test_vob15_is_the_confirmation_2411():
     # рушій: старт 1h + VOB 15m з кешу → стан 'v15' і тінь
     NOW_E = 1.8e9
     eng = A.AiEngine(db=None, clock=lambda: NOW_E)
-    eng._ai_s = A.ai_settings_norm({'discharge_tf': 'v15'})
+    eng._ai_s = A.ai_settings_norm({'discharge_tf': 'v15', 'dis_vobf_v1': True})
     eng._ai_s_at = 1e15
     eng._pro_bars['X'] = {'1h': (NOW_E, _bars(FLAT, t0=int(NOW_E) - 40 * 3600))}
     eng._vob15_obs = lambda sym: {'latest_ob': ob('Bull', int(NOW_E) - 3600)}

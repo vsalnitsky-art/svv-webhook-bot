@@ -4226,7 +4226,7 @@
     var tb = $(".topbar"); if (tb) tb.style.display = ok ? "" : "none";
   }
 
-  var appRevealed = false, bootTimer = null;
+  var appRevealed = false, bootTimer = null, BOOT_COIN_MAX = 12000;
   function revealApp() {
     if (appRevealed) return Promise.resolve();
     var language = window.VSV_I18N && window.VSV_I18N.ready ? window.VSV_I18N.ready : Promise.resolve();
@@ -4252,22 +4252,26 @@
     });
   }
 
-  /* Старт лише після реальних барів і завершення всіх pending-розрахунків.
-     Порожній WATCHLIST або заборонений термінал завантаження не блокують. */
+  /* 14.12: старт — щойно на графіку є СВІЧКИ. Шари (OB / VOB / HH-HL / SBR /
+     обсяг) сервер рахує ОДНИМ фоновим потоком на всіх користувачів; після
+     рестарту бота це хвилини, і раніше LOADING чекав їх усіх. Тепер вони
+     домальовуються самі (статус «⏳ рахується» у куті графіка). */
   function initialCoinReady() {
     if (!pOk("sec_terminal") || !curSym()) return true;
     var c = IW.coin;
-    return !!(c && c.ok && (c.ohlc || []).length && IW.series &&
-      !c.ob_wait && !c.vob_wait && !c.hl_wait && !c.sbr_wait &&
-      !c.vol_wait && !(c.vsplit && c.vsplit.fill));
+    return !!(c && c.ok && (c.ohlc || []).length && IW.series);
   }
   function waitInitialCoin() {
     return new Promise(function (resolve, reject) {
       var lastTry = 0, done = false;
       function finish(fn, value) { if (done) return; done = true; fn(value); }
+      var t0 = Date.now();
       function tick() {
         if (done) return;
         if (initialCoinReady()) { finish(resolve); return; }
+        /* свічок немає довше BOOT_COIN_MAX — відкриваємо сторінку без графіка
+           (він домалюється наступним опитуванням), а не тримаємо LOADING */
+        if (Date.now() - t0 > BOOT_COIN_MAX) { finish(resolve); return; }
         var now = Date.now();
         if (!coinBusy && now - lastTry >= 4000) {
           lastTry = now;

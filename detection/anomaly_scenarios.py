@@ -328,11 +328,14 @@ def _e2(items, d, ctx, choch, now):
     s2 = _st('impulse', 'імпульс: закриття 1h-свічки за межею коробки', t=imp_t,
              why=(f'закриття за межею {edge:g}' if (imp_t and edge) else (dis.get('note') or '')))
     conf_t = _f(dis.get('conf_t')) if st_ == 'confirmed' else None
-    s3 = _st('follow', 'follow-through: пробій утримано закритими свічками', t=conf_t,
+    _vf = dis.get('tf') == 'vobf'     # 14.12: підтвердження — перший VOB 5m після старту
+    s3 = _st('follow', ('підтвердження: перший VOB 5m після старту' if _vf
+                        else 'follow-through: пробій утримано закритими свічками'), t=conf_t,
              why=dis.get('note') or '')
     broken, clean = '', None
     if st_ == 'false':
-        broken = 'хибний старт: свічка закрилась назад у коробці'
+        broken = (dis.get('note') or 'перший VOB 5m проти') if _vf else \
+            'хибний старт: свічка закрилась назад у коробці'
     elif imp_t is not None:
         ab = _after(items, imp_t - 3600 - 1, lambda x: x.get('dir') == _od(d)
                     and x.get('kind') == 'absorb' and x.get('conf') is not False)

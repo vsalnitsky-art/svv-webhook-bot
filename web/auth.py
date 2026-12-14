@@ -1540,7 +1540,7 @@ def ensure_admin():
 # Access gate
 # ==================================================================
 _PUBLIC_EXACT = {'/login', '/register', '/forgot', '/logout', '/pending',
-                 '/api/health', '/api/version', '/favicon.ico'}
+                 '/api/health', '/api/version', '/favicon.ico', '/api/site/logo'}
 # '/info' is public so GUESTS can open the info-site shell (login/registration
 # live ON it). The DATA APIs stay gated — a guest sees the auth hero, not state.
 _PUBLIC_PREFIX = ('/static/', '/confirm/', '/reset/', '/auth/', '/info', '/api/i18n/')
