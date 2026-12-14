@@ -1375,3 +1375,7 @@ table .table-usd{display:inline-block;margin-right:.3em;color:#00e676;font-weigh
 .iw-dec-seg.neg{color:#ef4444;font-weight:700}
 .iw-dec-seg.w{color:#f5b83d}
 .iw-dec-seg.m{color:var(--muted,#94a3b8)}
+/* 14.12: лічильники на перемикачі «Показувати сигнали» · підпис під лоадером графіка · POC-кнопка */
+.sig-chip{display:inline-flex;align-items:center;gap:6px}.sig-chip .sig-cnt{min-width:18px;height:16px;padding:0 5px;border-radius:8px;background:var(--accent-2,#2dd4bf);color:#071016;font:700 10px var(--mono);line-height:16px;text-align:center;text-decoration:none;display:inline-block}
+.sig-chip:not(.on) .sig-cnt{background:var(--line);color:var(--txt-dim)}
+.chart-loading-sub{font:500 11px var(--sans,inherit);color:var(--muted);letter-spacing:0;max-width:300px;text-align:center}

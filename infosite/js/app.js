@@ -826,7 +826,8 @@
   var POC_TFS = ["15m", "1h", "4h"];
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
-             tf: "1h", ob_tf: "1h", vob_tf: "1h", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: true, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
+             tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: false, show_sbr: false, show_shl: false, shl_tf: "1h", show_anom: false,
+             show_poc: false, show_struct: false, cleanBoot: true,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
   var SBR_TFS = ["1h", "4h"];   // TF особистих 🔔 підписок (02.12: лише 1H / 4H; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
@@ -1137,8 +1138,12 @@
     if (pd) pd.innerHTML = POC_DAYS.map(function (n) { return '<option value="' + n + '"' + (n === Number(IW.poc_days) ? " selected" : "") + ">" + n + " дн</option>"; }).join("");
     var pt = $("#iw-poc-tf");
     if (pt) pt.innerHTML = POC_TFS.map(function (tf) { return '<option value="' + tf + '"' + (tf === IW.poc_tf ? " selected" : "") + ">" + tfLbl(tf) + "</option>"; }).join("");
+    var pb = $("#iw-poc-on");
+    if (pb) { pb.className = "iw-tgl ly-poc" + (IW.show_poc ? " on" : ""); pb.setAttribute("aria-pressed", IW.show_poc ? "true" : "false"); }
+    if (pd) pd.disabled = !IW.show_poc; if (pt) pt.disabled = !IW.show_poc;
     var lay = $("#iw-layers");
     if (lay) lay.innerHTML =
+      (pOk("ly_struct") ? '<button type="button" data-layer="show_struct" class="ly-struct ' + (IW.show_struct ? "on" : "") + '" title="Структура — CHoCH / BOS (зміна і продовження структури ринку)">CHoCH/BOS</button>' : "") +
       (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців">IMB</button>' : "") +
       (pOk("ly_hl") ? hlCtl() : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
@@ -1176,6 +1181,12 @@
     }
     // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
     try { if (window.VSV_TOOLS && window.VSV_TOOLS.syncWl) window.VSV_TOOLS.syncWl(IW.wl); } catch (e) {}
+    /* 14.12: на старті інфосайту — ЧИСТИЙ графік 1H: усі шари вимкнені,
+       збережений вибір кнопок графіка на старті не застосовується. */
+    if (IW.cleanBoot) {
+      IW.cleanBoot = false;
+      d = Object.assign({}, d, { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: false });
+    }
     var changed = iwKey({ view: IW.view, sel: d.sel, tf: d.tf || IW.tf, ob_tf: d.ob_tf || IW.ob_tf, vob_tf: d.vob_tf || IW.vob_tf, poc_days: d.poc_days || IW.poc_days, poc_tf: d.poc_tf || IW.poc_tf, hl_tf: d.hl_tf || IW.hl_tf, sbr_tf: d.sbr_tf || IW.sbr_tf, shl_tf: d.shl_tf || IW.shl_tf, show_anom: IW.show_anom }) !== iwKey();
     IW.sel = d.sel || "";
     if (d.tf) IW.tf = d.tf;
@@ -1337,7 +1348,7 @@
       IW.sig = ""; renderTfBar(); loadCoin(false, true);
       var tb = {}; tb[tk] = IW[tk]; saveMine(tb); return;
     }
-    var lyr = e.target.closest ? e.target.closest("#iw-layers [data-layer]") : null;
+    var lyr = e.target.closest ? e.target.closest("#iw-layers [data-layer], #iw-poc-on") : null;
     if (lyr) {
       var k = lyr.getAttribute("data-layer");
       IW[k] = !IW[k]; renderTfBar();
@@ -2328,7 +2339,7 @@
   function setPoc(poc) {
     if (!IW.series) return;
     if (IW.pocLine) { try { IW.series.removePriceLine(IW.pocLine); } catch (x) {} IW.pocLine = null; }
-    if (!poc || !poc.poc) return;
+    if (!poc || !poc.poc || !IW.show_poc) return;
     IW.pocLine = IW.series.createPriceLine({ price: Number(poc.poc), color: "#f5f5f5", lineWidth: 1, lineStyle: 0, axisLabelVisible: true, lineVisible: !_lvTitleOff(), title: _lvTitleOff() ? "" : "POC" });
   }
   function _lvTitleOff() { return !!(LQ && LQ.on && LQ.data); }
@@ -2451,13 +2462,13 @@
     var box = $("#iw-box");
     if (box) box.classList.toggle("is-loading", !!on);
   }
-  function setLoading() {
+  function setLoading(sub) {
     /* Єдиний вигляд процесу завантаження скрізь: лого → LOADING → круг.
        Жодних додаткових текстів. Непрозорий шар перекриває й попередні
        свічки, й SVG-малюнки / QM-позиції до фінального рендера монети. */
     var n = $("#iw-note"); if (!n) return;
     chartLoading(true);
-    n.innerHTML = '<span class="chart-loading"><img src="' + vsvLogoSrc() + '" alt="VSV"><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span></span>';
+    n.innerHTML = '<span class="chart-loading"><img src="' + vsvLogoSrc() + '" alt="VSV"><b>LOADING</b><span class="boot-spin" aria-hidden="true"></span>' + (sub ? '<small class="chart-loading-sub">' + esc(sub) + '</small>' : '') + '</span>';
     n.style.display = "";
   }
   function setWait(c) {
@@ -3059,9 +3070,9 @@
     if (keptRange) IW.chart.timeScale().setVisibleLogicalRange(keptRange);
     IW.lastT = o.length ? o[o.length - 1].time : null;
     liveSet(c); volApply(c);
-    var st = structOf(c); IW.series.setMarkers(st.marks);
+    var st = structOf(c); if (!IW.show_struct) st.lines = []; IW.series.setMarkers(st.marks);
     var lv = [];
-    if (c.poc && c.poc.poc) lv.push({ price: Number(c.poc.poc), title: "POC", color: "#f5f5f5" });
+    if (IW.show_poc && c.poc && c.poc.poc) lv.push({ price: Number(c.poc.poc), title: "POC", color: "#f5f5f5" });
     if (c.shl && IW.show_shl) ["high", "low"].forEach(function (k) { var v = c.shl[k]; if (v && v.price > 0) lv.push({ price: Number(v.price), title: (v.label || "") + " " + (c.shl.tf || ""), color: k === "high" ? "#f87171" : "#4ade80" }); });
     IW.prim.setHl(st.hl); IW.prim.set(boxesOf(c), st.lines, sbrOf(c).concat(anomOf(c)).concat(vsvOf(c)), lv); setPoc(c.poc); setShl(c.shl);
     if ((fit || IW.chartKey !== key) && o.length) { setAutoScale(true); centerView(o.length); IW.chartKey = key; }
@@ -3160,6 +3171,20 @@
     if (ch) renderTfBar();
     return ch;
   }
+  var _coinFail = { sym: "", n: 0, t: null };
+  function coinRetry(sym, req) {
+    if (_coinFail.sym !== sym) _coinFail = { sym: sym, n: 0, t: null };
+    _coinFail.n++;
+    var wait = Math.min(30, 3 * _coinFail.n);
+    setLoading(coinWaitText(_coinFail.n, wait));
+    clearTimeout(_coinFail.t);
+    _coinFail.t = setTimeout(function () { if (req === coinSeq && curSym() === sym) loadCoin(true); }, wait * 1000);
+  }
+  /* ЧИСТА: підпис під лоадером при повторних спробах. */
+  function coinWaitText(n, wait) {
+    if (n <= 1) return "сервер готує дані графіка…";
+    return "сервер ще готує дані (спроба " + n + ") — повтор через " + wait + " с";
+  }
   function loadCoin(force, keepBars) {
     if (!pOk("sec_terminal")) return Promise.resolve(null);
     var sym = curSym();
@@ -3197,13 +3222,14 @@
       });
     }).then(function (c) {
       if (req !== coinSeq || want !== iwKey() || c.same) return c;
-      IW.coin = c; IW.sig = c.sig || ""; IW.coinAt = Date.now();
+      IW.coin = c; IW.sig = c.sig || ""; IW.coinAt = Date.now(); _coinFail.n = 0;
       if (c.ok && c.ohlc && c.ohlc.length) HIST.put(hk, c.ohlc);
       renderHead(); renderQuotes(); drawCoin(c, force);
       if (!c.ok || c.ob_wait || c.vob_wait || c.hl_wait || c.sbr_wait || c.vol_wait || (c.vsplit && c.vsplit.fill)) setTimeout(function () { if (req === coinSeq && want === iwKey()) loadCoin(false, true); }, 4000);
       return c;
     }).catch(function (e) {
-      if (req === coinSeq) { setNote("не вдалося завантажити графік"); chartLoading(false); }
+      /* 14.12: замість «не вдалося завантажити графік» — лого-лоадер і повтор із наростаючою паузою. */
+      if (req === coinSeq && !(e && (e.status === 401 || e.status === 403))) coinRetry(sym, req);
       if (e && (e.status === 401 || e.status === 403)) throw e;
       return null;
     });
@@ -3929,7 +3955,7 @@
     recBusy = true;
     return api("/api/info/recommended").then(function (d) {
       if (!d || !d.ok) { card.style.display = "none"; spbRender(null); return d; }
-      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; recRender(); recSetupSync(REC.rows); spbRender(d); recAnRefresh(); return d;
+      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; sigCountPaint(); recRender(); recSetupSync(REC.rows); spbRender(d); recAnRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { recBusy = false; return d; });
   }
   document.addEventListener("click", function (e) {
@@ -3953,6 +3979,19 @@
   /* ── Вибір джерела сигналів: завжди активний лише один режим. ── */
   var SIG_SHOW = { vsv: true, qm: false };
   try { if (localStorage.getItem("vsv_sig_source") === "qm") SIG_SHOW = { vsv: false, qm: true }; } catch (e) {}
+  /* 14.12: лічильники на перемикачі «Показувати сигнали» — лише коли сигнали є. */
+  function sigCounts() {
+    return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0 };
+  }
+  function sigCountPaint() {
+    var n = sigCounts();
+    document.querySelectorAll("#sig-show .sig-chip[data-sig]").forEach(function (b) {
+      var k = b.getAttribute("data-sig"), v = n[k] || 0, el = b.querySelector(".sig-cnt");
+      if (!v) { if (el) el.remove(); return; }
+      if (!el) { el = document.createElement("b"); el.className = "sig-cnt"; el.setAttribute("data-i18n-ignore", ""); b.appendChild(el); }
+      if (el.textContent !== String(v)) el.textContent = String(v);
+    });
+  }
   function sigShowApply() {
     var selected = SIG_SHOW.qm === true && SIG_SHOW.vsv !== true ? "qm" : "vsv";
     SIG_SHOW = { vsv: selected === "vsv", qm: selected === "qm" };
@@ -4037,7 +4076,7 @@
     }).join("") + "</span>";
   }
   /* 13.12: рішення бота по входу (ретест QML + останні VOB 15m / 5m) */
-  var QM_DEC = { exec: ["i-check", "pos"], trigger: ["i-clock-plain", "warn"], retest: ["i-info", "muted"], notrade: ["i-info", "muted"] };
+  var QM_DEC = { exec: ["i-check", "pos"], trigger: ["i-clock-plain", "warn"], retest: ["i-info", "muted"], notrade: ["i-info", "muted"], check: ["i-clock-plain", "muted"] };
   function qmAct(r) {
     if (r.dec && QM_DEC[r.dec.state]) {
       var dm = QM_DEC[r.dec.state];
@@ -4105,11 +4144,14 @@
   });
   function loadQm() {
     var card = $("#qm-card"); if (!card || QM.busy || !pOk("sec_signals")) return Promise.resolve(null);
-    if (SIG_SHOW.qm === false) { card.style.display = ""; return Promise.resolve(null); }
+    var showQm = SIG_SHOW.qm !== false;
+    if (!showQm) card.style.display = "";
     QM.busy = true;
     return api("/api/info/qm").then(function (d) {
-      if (!d || !d.ok) { card.style.display = "none"; return d; }
-      card.style.display = ""; QM.rows = d.rows || []; QM.meta = d; qmCachePut(QM.rows, QM.meta); qmRender(); qmMapRefresh(); return d;
+      if (!d || !d.ok) { if (showQm) card.style.display = "none"; return d; }
+      QM.rows = d.rows || []; QM.meta = d; sigCountPaint();      // 14.12: лічильник — і коли QM не обрано
+      if (!showQm) return d;
+      card.style.display = ""; qmCachePut(QM.rows, QM.meta); qmRender(); qmMapRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { QM.busy = false; return d; });
   }
   /* ЧИСТА: об'єкти дорожньої карти сетапу (існуючі інструменти малювання).

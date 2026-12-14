@@ -98,7 +98,7 @@ def test_personal_list_rules():
     _check(len(ip.iwl_norm(['C%dUSDT' % i for i in range(100)])) == ip.IWL_MAX, 'стеля')
     cur = ip.user_info({}, ['BTCUSDT'])
     _check(cur['wl'] == ['BTCUSDT', 'ETHUSDT'] and cur['sel'] == 'BTCUSDT', 'стартовий набір')
-    _check((cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('1h', '1h', '1h'), 'TF за замовчуванням — 1H, OB і VOB 1H (02.12)')
+    _check((cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('1h', 'off', 'off'), 'TF за замовчуванням — 1H, OB і VOB вимкнені (чистий графік 14.12)')
     cur, err = ip.apply_change(cur, {'add': 'pepe'}, ['BTCUSDT'])
     _check(not err and cur['wl'][-1] == 'PEPEUSDT' and cur['sel'] == 'PEPEUSDT',
            'монету поза ботом теж можна додати')
@@ -108,7 +108,7 @@ def test_personal_list_rules():
     _check('PEPEUSDT' not in cur['wl'] and cur['sel'] in cur['wl'], 'видалення обраної → обирається інша')
     cur, _ = ip.apply_change(cur, {'sel': 'ETHUSDT', 'tf': '4h', 'ob_tf': 'off', 'vob_tf': 'zz'}, [])
     _check(cur['sel'] == 'ETHUSDT' and cur['tf'] == '4h' and cur['ob_tf'] == 'off'
-           and cur['vob_tf'] == '1h', 'вибір монети і TF (некоректний TF ігнорується)')
+           and cur['vob_tf'] == 'off', 'вибір монети і TF (некоректний TF ігнорується — лишається попередній)')
     full = {'wl': ['C%dUSDT' % i for i in range(20)], 'sel': 'C0USDT'}
     _c, err = ip.apply_change(full, {'add': 'ZZZ'}, [])
     _check('20' in err, 'понад 20 монет — відмова')

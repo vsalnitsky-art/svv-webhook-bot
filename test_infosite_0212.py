@@ -130,10 +130,10 @@ console.log(JSON.stringify(r));"""
 def test_unsaved_chart_opens_on_1h():
     ip = _ip()
     cur = ip.user_info({}, ['BTCUSDT'], {'tf': '15m', 'ob_tf': '4h', 'vob_tf': '5m'})
-    assert (cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('1h', '1h', '1h')
+    assert (cur['tf'], cur['ob_tf'], cur['vob_tf']) == ('1h', 'off', 'off')   # 14.12: чистий графік
     cur = ip.user_info({'info': {'tf': '4h', 'vob_tf': '15m'}}, ['BTCUSDT'])
     assert (cur['tf'], cur['vob_tf']) == ('4h', '15m')                # збережене — сильніше
-    assert 'tf: "1h", ob_tf: "1h", vob_tf: "1h"' in _rd('infosite/js/app.js')
+    assert 'tf: "1h", ob_tf: "off", vob_tf: "off"' in _rd('infosite/js/app.js')   # 14.12
 
 
 if __name__ == '__main__':

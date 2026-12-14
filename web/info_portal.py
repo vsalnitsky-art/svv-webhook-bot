@@ -1545,7 +1545,7 @@ def anom_norm(raw, wl=None):
 
 # 📈 02.12: графік, який ще ніколи не налаштовували, відкривається на 1H, і OB / VOB
 # теж на 1H (особисті дефолти кабінету — НЕ залежать від TF сканера бота).
-INFO_DFL = {'tf': '1h', 'ob_tf': '1h', 'vob_tf': '1h'}
+INFO_DFL = {'tf': '1h', 'ob_tf': OFF, 'vob_tf': OFF}   # 14.12: чистий графік 1H на старті
 
 
 def user_info(prefs, uni, dfl=None):
@@ -1566,9 +1566,9 @@ def user_info(prefs, uni, dfl=None):
             'hl_tf': norm_tf(info.get('hl_tf'), HL_TFS, OFF, allow_off=True),
             'sbr_tf': sbr_tf_norm(info.get('sbr_tf')),
             # що малювати на графіку (лише показ, рахується завжди)
-            'show_imb': bool(info.get('show_imb', True)),
+            'show_imb': bool(info.get('show_imb', False)),
             'show_sbr': bool(info.get('show_sbr', False)),
-            'show_shl': bool(info.get('show_shl', True)),
+            'show_shl': bool(info.get('show_shl', False)),
             'shl_tf': norm_tf(info.get('shl_tf'), HL_TFS, '1h'),
             # ⚠ сигнали «Аномалії обсягу» на графіку (24.11, деф. вимк.)
             'show_anom': bool(info.get('show_anom', False)),
@@ -3458,7 +3458,8 @@ _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml
             'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok')
 # 13.12: рішення по входу (професійні терміни) — режим «retest» (VOB 15m + VOB 5m)
 QM_DECISION_UA = {'exec': 'Вхід виконано', 'trigger': 'Очікуємо тригер VOB 5m',
-                  'notrade': 'No trade: VOB 15m не в бік', 'retest': 'Очікуємо ретест QML'}
+                  'notrade': 'No trade: VOB 15m не в бік', 'retest': 'Очікуємо ретест QML',
+                  'check': 'Перевіряємо VOB 15m / 5m'}
 
 
 def qm_decision(r):
@@ -3480,6 +3481,10 @@ def qm_decision(r):
         st, why = 'notrade', v5.get('why') or ''
     elif r.get('stage') == 'mss':
         st, why = 'retest', 'MSS підтверджено — ціна ще не повернулась у зону QML'
+    elif r.get('stage') in ('retest', 'signal'):
+        # 14.12: ретест є, але перевірки останніх VOB 15m / 5m ще не було (вона йде на
+        # закритті 5m) — не «сетап актуальний», а очікування рішення бота.
+        st, why = 'check', 'ретест QML є — бот перевіряє останні VOB 15m і 5m на закритті 5m'
     else:
         return None
     return {'state': st, 'label': QM_DECISION_UA[st], 'why': why}

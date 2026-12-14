@@ -75,6 +75,8 @@
   try{var saved=JSON.parse(localStorage.getItem("vsv_chart_indicators")||"null");if(saved)Object.assign(T.ind,saved)}catch(e){}
   /* 24.11: «Обсяг» і «Аномалії обсягу» — завжди ВИМКНЕНІ на відкритті сторінки, діють лише поки вікно відкрите (вибір не запамʼятовується). */
   T.ind.volume=false;T.ind.volanom=false;
+  /* 14.12: чистий графік на старті — EMA теж вимкнені (вибір діє лише до перезавантаження сторінки). */
+  T.ind.ema20=false;T.ind.ema50=false;T.ind.ema200=false;
   load();
   function priceFmt(v){var iw=currentIW(),d=iw&&iw.prec!=null?iw.prec:4;return Number(v).toFixed(Math.min(d,6))}
   /* Стандартна модель «Корекції Фібоначчі»: палітра TradingView, незалежні
