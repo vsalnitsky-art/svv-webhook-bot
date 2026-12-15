@@ -61,6 +61,8 @@ VOL_SPIKE = 1.2             # > SMA20 × 1.2 (скрипт TV / PhenLabs)
 SL_MIN_ATR = 1.0            # підлога стопу: не ближче 1×ATR(14) від входу (MQL5)
 EXT_K = 0.618               # ціль 3: розширення 0.618 ноги «голова → точка 4»
 RR_MIN_PLAN = 1.0           # R:R від QML до точки 4 < 1 → кандидата знімаємо
+HEAD_CONTEXT_BARS = 48      # 15.12: голова = найвища точка контексту (48 свічок до H1), інакше це не вершина
+ENTRY_LATE_SHARE = 0.5      # 15.12: ціна пройшла > ½ шляху QML → точка 4 — вхід «запізно», чекаємо повернення
 RUNAWAY_LEG = 1.0           # до ретесту ціна пройшла за точку 4 ще 1× ногу імпульсу → рух відбувся
 CONFIRM_MAX_BARS = 12       # ретест є, підтвердження немає N свічок TF → знімаємо
 NEAR_ZONE_ATR = 2.0         # 15m тягнемо лише коли ціна ближче 2·ATR до зони QML
@@ -83,7 +85,8 @@ REASON_UA = {'head': 'ціна пройшла голову (тінню)', 'head_
              'runaway': 'ціна пішла далеко за точку 4 без ретесту — рух відбувся',
              'low_rr': 'R:R від QML до точки 4 < 1 — не варто',
              'gone': 'структура змінилась (нова голова / продовження тренду / вікно)',
-             'illiquid': 'монета неліквідна (обіг 24 год нижче порогу)'}
+             'illiquid': 'монета неліквідна (обіг 24 год нижче порогу)',
+             'tp1_passed': 'ціна пройшла точку 4 (TP1) до входу — рух відпрацьовано без нас'}
 W = {'sweep': 15, 'mss': 15, 'disp': 10, 'htf': 15, 'fvg': 10, 'pd': 10, 'ltf': 5,
      'vol': 10, 'trend': 5, 'fresh': 5}
 GRADES = ((80, 'A'), (65, 'B'), (50, 'C'), (0, 'D'))
@@ -268,6 +271,12 @@ def _detect_short(bars: List[Dict], ltf: Optional[List[Dict]], tf_sec: int,
         if k - j > SWEEP_MAX_BARS:
             return None
     head = {'t': bars[head_i]['t'], 'p': bars[head_i]['h']}
+    # 15.12 (кейс ZROUSDT): голова мусить бути ВЕРШИНОЮ контексту — найвищою за
+    # HEAD_CONTEXT_BARS свічок до плеча. Вище неї вже є максимум → це нижчий максимум
+    # усередині низхідного руху (продовження), а не зняття ліквідності на вершині.
+    c0 = max(0, H1['i'] - HEAD_CONTEXT_BARS)
+    if c0 < H1['i'] and max(b['h'] for b in bars[c0:H1['i']]) > head['p']:
+        return None
     head_atr = (head['p'] - H1['p']) / a_at
     if head_atr > HEAD_MAX_ATR:
         return None                           # імпульс тренду, а не зняття ліквідності
@@ -1147,6 +1156,29 @@ def entry_levels(d: Dict, price) -> Optional[Dict]:
                 risk_pct=round(risk / price * 100, 2))
 
 
+def entry_window(d: Dict, price) -> Tuple[str, str]:
+    """15.12: чи ціна ще в «вікні входу» патерну (ЧИСТА). `done` — ціна вже пройшла
+    точку 4 (TP1): рух відпрацьовано без нас, патерн знімаємо; `late` — пройдено більше
+    ENTRY_LATE_SHARE шляху QML → точка 4: входити звідси невигідно (стоп за головою далеко,
+    ціль близько), чекаємо повернення до зони; `ok` — вхід дозволено. Немає даних → ok."""
+    try:
+        price = float(price)
+        qml, tp1 = float(d.get('qml')), float(d.get('tp1'))
+    except (TypeError, ValueError):
+        return 'ok', ''
+    sg = 1 if d.get('side') == 'LONG' else -1
+    leg = (tp1 - qml) * sg
+    if leg <= 0:
+        return 'ok', ''
+    done = (price - qml) * sg
+    if done >= leg:
+        return 'done', REASON_UA['tp1_passed']
+    if done > ENTRY_LATE_SHARE * leg:
+        return 'late', (f'⏳ запізно: ціна пройшла {done / leg * 100:.0f}% шляху QML → точка 4 — '
+                        'чекаємо повернення до зони')
+    return 'ok', ''
+
+
 # ── рушій ─────────────────────────────────────────────────────────────────
 DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
@@ -1858,6 +1890,23 @@ class QmEngine:
                         self._end(dict(d, S=S, src=src, stage='broken', why='head',
                                        why_ua=REASON_UA.get('head', 'ціна пройшла голову')), now)
                     self._dirty = True
+                continue
+            ew, ew_why = entry_window(d, px) if px is not None else ('ok', '')
+            if ew == 'done':
+                with self._lock:
+                    self._gone[gk] = now
+                    self._vwait.pop(gk, None)
+                    self._v5[gk] = {'state': 'dead', 'why': ew_why, 't': now}
+                    tr = self._track.get(S) or {}
+                    if (tr.get(side) or {}).get('key') == d.get('key'):
+                        tr.pop(side, None)
+                        self._end(dict(d, S=S, src=src, stage='runaway', why='tp1_passed',
+                                       why_ua=ew_why), now)
+                    self._dirty = True
+                continue
+            if ew == 'late':
+                with self._lock:
+                    self._v5[gk] = {'state': 'late', 'why': ew_why, 't': now}
                 continue
             if retest:
                 chk = retest_entry_decide(side, o15.get(S), obs)

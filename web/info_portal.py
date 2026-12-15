@@ -3526,6 +3526,8 @@ def qm_decision(r):
             why = 'проти тренду VSV-Trend: TP-1 на ½ шляху QML → точка 4'
         elif en.get('trend') == 'with':
             why = 'за трендом VSV-Trend'
+    elif v5.get('state') in ('late', 'dead'):
+        return None                     # 15.12: ціна далеко від зони / патерн знято — не радимо
     elif v5.get('state') == 'wait5':
         st, why = 'trigger', v5.get('why') or ''
     elif v5.get('state') == 'no15':

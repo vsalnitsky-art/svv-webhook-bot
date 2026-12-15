@@ -1317,7 +1317,7 @@
     if (pd) pd.disabled = !IW.show_poc; if (pt) pt.disabled = !IW.show_poc;
     var lay = $("#iw-layers");
     if (lay) lay.innerHTML =
-      (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців">IMB</button>' : "") +
+      (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="FVG — Fair Value Gap (імбаланс) з розкладом обсягу покупців / продавців">FVG</button>' : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
       // ⚠ 15.12: кнопку «⚠ Сигнали» з панелі графіка приховано (сповіщення й шар аномалій вимкнено)
       (ANOM_LAYER_ON && pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
@@ -2322,7 +2322,7 @@
       while (k0 > 0 && Number(o[k0].time) > t0) k0--;
       out.push({ kind: "imb", thin: true, t: t0, top: z.top, bottom: z.bottom, ext: (o.length - 1 - k0) + IMB_EXT_BARS,
         fill: L ? IMB_BG_BUY : IMB_BG_SELL, stroke: "rgba(0,0,0,0)", text: L ? "#5eead4" : "#fdba74",
-        volTxt: fmtVol(z.vol, 3), topPct: z.sell_pct, botPct: z.buy_pct, topCol: IMB_SELL, botCol: IMB_BUY, label: "IMB" });
+        volTxt: fmtVol(z.vol, 3), topPct: z.sell_pct, botPct: z.buy_pct, topCol: IMB_SELL, botCol: IMB_BUY, label: "FVG" });
     });
     return out;
   }
@@ -2669,7 +2669,7 @@
       '<span title="Volumized Order Block"><i style="background:rgba(34,197,94,.55)"></i>VOB ' + tfLbl(IW.vob_tf) + "</span>" +
       '<span title="Order Block"><i style="background:rgba(41,98,255,.2);outline:1px solid rgba(120,160,255,.7)"></i>OB ' + tfLbl(IW.ob_tf) + "</span>" +
       '<span title="CHoCH — зміна характеру руху · BOS — злам структури"><i style="background:#22c55e;height:2px"></i>CHoCH/BOS</span>' +
-      '<span title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців"><i style="background:rgba(234,128,38,.6)"></i>IMB</span>' +
+      '<span title="FVG — Fair Value Gap (імбаланс) з розкладом обсягу покупців / продавців"><i style="background:rgba(234,128,38,.6)"></i>FVG</span>' +
       '<span title="SBR — Session Band Reversal"><i style="background:#f23645;width:9px"></i><i style="background:#22c55e;width:9px;margin-left:-3px"></i>SBR</span>' +
       '<span title="POC — Point of Control"><i style="background:#f5f5f5;height:2px"></i>POC</span>' +
       '<span title="High / Low — межі дилінг-діапазону"><i style="background:#f87171;height:2px;width:7px"></i><i style="background:#4ade80;height:2px;width:7px;margin-left:-3px"></i>High/Low</span>';
@@ -3641,7 +3641,7 @@
     var dp = base > 0 ? (st.total_pnl_usd || 0) / base * 100 : null;
     var bal = ppCard("Тестовий баланс", ppMoney(pa.equity), dp == null ? "депозит " + ppMoney(pa.deposit) : '<span class="' + ppCls(dp) + '">' + ppPct(dp) + "</span> депозиту", "", "");
     var n = st.total_closed || 0;
-    if (!n) { host.innerHTML = bal + '<div class="pp-empty">Закритих тестових угод ' + label + " немає</div>"; return; }
+    if (!n) { host.innerHTML = bal + '<div class="pp-empty"><span>Закритих тестових угод немає</span> · <span>' + esc(label) + "</span></div>"; return; }
     var wr = st.win_rate || 0, pf = st.profit_factor;
     host.innerHTML = ppCard("Чистий P&amp;L", ppUsd(st.total_pnl_usd), '<span class="pp-up">' + ppUsd(st.gross_profit_usd) + '</span> · <span class="pp-dn">' + ppUsd(st.gross_loss_usd) + "</span>", PP.shown ? ppCls(st.total_pnl_usd) : "", "") + bal +
       ppCard("Відсоток успішних", wr + "%", n + ' угод · <span class="pp-up">' + (st.wins || 0) + ' W</span> · <span class="pp-dn">' + (st.losses || 0) + " L</span>" + (st.breakeven ? " · " + st.breakeven + " БЗ" : "") + '<div class="pp-bar"><i style="width:' + Math.max(0, Math.min(100, wr)) + '%"></i></div>', wr >= 50 ? "pp-up" : "pp-dn", "") +
