@@ -119,7 +119,7 @@ def _utm(uid=7, key='USERKEY'):
 
 def test_perms_terminal_default_off_and_books():
     e = UP.effective(False, None)
-    assert e['term_paper'] is False and e['term_real'] is False
+    assert e['term_paper'] is True and e['term_real'] is False     # 15.12: тестовий термінал деф. УВІМК
     keys = [x['key'] for x in UP.defs()['perms']]
     assert 'term_paper' in keys and 'term_real' in keys        # тумблери в редакторі прав
     assert UP.books({'term_paper': True}) == ('paper',)

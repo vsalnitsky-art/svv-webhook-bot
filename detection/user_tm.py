@@ -738,9 +738,17 @@ def hand_bot_control(uid, email, symbol, book, on) -> Dict:
     r = t.update_manual_mode(S, not bool(on), is_shadow=(book == 'paper')) or {}
     if not r.get('ok'):
         return {'ok': False, 'reason': r.get('reason') or 'не прийнято'}
+    cleared = []
+    if on:
+        # 🤖 15.12: бот веде угоду → Manual TP-1 / TP-2 людини очищаються
+        try:
+            cleared = t.clear_manual_tps(S, is_shadow=(book == 'paper')) or []
+        except Exception:
+            cleared = []
     t.log(S, 'sltp', ('🤖 бот контролює угоду' if on else
-                      '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}')
-    return {'ok': True, 'bot': bool(on)}
+                      '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}'
+          + (' · очищено ' + ', '.join(cleared) if cleared else ''))
+    return {'ok': True, 'bot': bool(on), 'cleared': cleared}
 
 
 def hand_clear(uid, email, what, book='paper', symbol=None, closed_at=None) -> Dict:

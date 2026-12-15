@@ -1451,3 +1451,27 @@ body.pp-none .pm-pp{display:none!important}
 .ut-log-t span{white-space:normal}
 .pp-parts{font:600 10px var(--mono);color:#fbbf24;margin-left:4px;cursor:help}
 .pp-tbl tr.pp-row-part td{background:color-mix(in srgb,#fbbf24 6%,transparent)}
+/* 💬 15.12: вікно підтвердження vsvAsk — кольори за типом дії, Inter для тексту, IBM Plex Mono для чисел */
+.vsv-ask{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(4,7,12,.62);backdrop-filter:blur(3px);animation:vsvAskIn .14s ease}
+.vsv-ask.out{opacity:0;transition:opacity .14s ease}
+@keyframes vsvAskIn{from{opacity:0}to{opacity:1}}
+.vsv-ask-box{--k:var(--accent,#7c9cff);width:min(420px,100%);background:var(--elev,#161b24);border:1px solid color-mix(in srgb,var(--k) 38%,var(--line,#2a3140));border-radius:14px;box-shadow:0 18px 48px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.02) inset;overflow:hidden;font-family:var(--font);animation:vsvAskPop .16s ease}
+@keyframes vsvAskPop{from{transform:translateY(6px) scale(.98)}to{transform:none}}
+.vsv-ask-box.k-long{--k:var(--long,#22c55e)}.vsv-ask-box.k-short{--k:var(--short,#ef4444)}.vsv-ask-box.k-real{--k:var(--warn,#f5a623)}.vsv-ask-box.k-danger{--k:var(--short,#ef4444)}.vsv-ask-box.k-info{--k:var(--accent,#7c9cff)}
+.vsv-ask-h{display:flex;align-items:center;gap:12px;padding:16px 18px 14px;background:linear-gradient(135deg,color-mix(in srgb,var(--k) 22%,transparent),transparent 70%);border-bottom:1px solid color-mix(in srgb,var(--k) 22%,var(--line,#2a3140))}
+.vsv-ask-ic{flex:none;width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font:700 18px/1 var(--font);color:var(--k);background:color-mix(in srgb,var(--k) 16%,transparent);border:1px solid color-mix(in srgb,var(--k) 45%,transparent)}
+.vsv-ask-t{min-width:0}
+.vsv-ask-title{font:700 16px/1.3 var(--font);color:var(--txt,#e8edf5);letter-spacing:.01em}
+.vsv-ask-sub{margin-top:3px;font:500 12px/1.4 var(--font);color:color-mix(in srgb,var(--k) 75%,var(--txt,#e8edf5))}
+.vsv-ask-rows{padding:12px 18px 4px;display:grid;gap:7px}
+.vsv-ask-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:8px 11px;border-radius:8px;background:rgba(255,255,255,.025);border:1px solid var(--line,#2a3140)}
+.vsv-ask-row .l{font:600 10.5px/1.3 var(--font);color:var(--muted,#8b95a7);text-transform:uppercase;letter-spacing:.06em}
+.vsv-ask-row .v{font:600 14px/1.3 var(--mono);color:var(--txt,#e8edf5);text-align:right}
+.vsv-ask-row .v.sl{color:var(--short,#ef4444)}.vsv-ask-row .v.tp{color:var(--long,#22c55e)}.vsv-ask-row .v.px{font:500 12.5px/1.3 var(--font);color:#f5c451}
+.vsv-ask-note{margin:10px 18px 0;padding:8px 11px;border-left:3px solid var(--k);border-radius:4px;background:color-mix(in srgb,var(--k) 8%,transparent);font:500 12.5px/1.45 var(--font);color:var(--txt,#e8edf5)}
+.vsv-ask-b{display:flex;justify-content:flex-end;gap:10px;padding:16px 18px 18px}
+.vsv-ask-b button{min-width:112px;height:38px;padding:0 16px;border-radius:9px;font:600 13.5px/1 var(--font);cursor:pointer;transition:filter .12s ease,transform .12s ease}
+.vsv-ask-no{background:transparent;color:var(--txt,#e8edf5);border:1px solid var(--line,#2a3140)}.vsv-ask-no:hover{background:rgba(255,255,255,.05)}
+.vsv-ask-ok{background:var(--k);color:#0b0f16;border:1px solid var(--k);box-shadow:0 4px 14px color-mix(in srgb,var(--k) 35%,transparent)}.vsv-ask-ok:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.vsv-ask-b button:focus-visible{outline:2px solid color-mix(in srgb,var(--k) 70%,#fff);outline-offset:2px}
+@media (max-width:480px){.vsv-ask-b button{flex:1;min-width:0}}

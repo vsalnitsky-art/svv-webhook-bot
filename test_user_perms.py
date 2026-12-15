@@ -43,17 +43,17 @@ def test_user_defaults_and_dependency():
     e = P.effective(False, {'sec_terminal': False, 'trade_paper': True, 'ly_ob': True})
     # без Термінала немає ні шарів, ні сповіщень, ні торгівлі
     assert not any(e[k] for k in P.KEYS if k.startswith(('ly_', 'ntf_', 'trade_')))
-    assert e['sec_signals'] and not e['sec_paper']             # 🧪 перегляд paper — деф. вимк
+    assert e['sec_signals'] and e['sec_paper']                 # 🧪 перегляд paper — деф. УВІМК (15.12)
 
 
 def test_paper_is_admin_only():
     """🧪 15.12: ПЕРЕГЛЯД тестових угод вмикає адміністратор кожному (деф. вимк);
     ТОРГІВЛЯ paper — лише адміністратор."""
     assert set(P.ADMIN_ONLY) == {'trade_paper'}
-    assert not P.effective(False, None)['sec_paper']           # за замовчуванням вимкнено
+    assert P.effective(False, None)['sec_paper']               # 15.12: за замовчуванням УВІМК
     e = P.effective(False, {k: True for k in P.KEYS})
     assert e['sec_paper'] and not e['trade_paper'] and e['trade_real']
-    assert P.books(P.effective(False, {'trade_paper': True, 'trade_real': True})) == ('real',)
+    assert P.books(P.effective(False, {'trade_paper': True, 'trade_real': True, 'term_paper': False})) == ('real',)
     assert P.books(e) == ('paper', 'real')          # 15.12: тестовий термінал дає свою книгу
     a = P.effective(True, {})
     assert a['sec_paper'] and a['trade_paper']
@@ -85,7 +85,7 @@ def test_strip_coin_hides_forbidden_layers_without_touching_cache():
     pay = {'ok': True, 'ohlc': [1], 'ob': [{'a': 1}], 'vob': [{'b': 1}], 'imb': [1], 'events': [1],
            'sbr': [1], 'sbr_last': {'1h': {'t': 1}}, 'hl': [1], 'poc': {'poc': 1}, 'shl': {'h': 1},
            'pd': {'pct': 10}, 'vsplit': {'m': []}, 'sig': 'x'}
-    pm = P.effective(False, {'ly_ob': False, 'ly_pd': False, 'ly_sbr': False})
+    pm = P.effective(False, {'ly_ob': False, 'ly_pd': False, 'ly_sbr': False, 'ly_anom': True})
     out = P.strip_coin(pay, pm)
     assert out['ob'] == [] and out['pd'] is None and out['sbr'] == [] and out['sbr_last'] == {}
     assert out['vob'] == [{'b': 1}] and out['ohlc'] == [1]

@@ -24,8 +24,8 @@ PERMS = (
      'Список монет користувача і графік з усіма шарами нижче.'),
     ('sec_signals', 'sections', 'VSV SIGNALS + банер VSV Forecast', True, None,
      'Таблиця сигналів ШІ (точки входу) і банер «куди накручено пружину».'),
-    ('sec_paper', 'sections', 'P&L тестових угод бота', False, None,
-     'Перегляд віртуального рахунку і таблиць тестових (paper) угод бота. За замовчуванням вимкнено — вмикає адміністратор.'),
+    ('sec_paper', 'sections', 'P&L тестових угод бота', True, None,
+     'Перегляд віртуального рахунку і таблиць тестових (paper) угод бота.'),
 
     ('ly_struct', 'layers', 'CHoCH / BOS', True, 'sec_terminal', 'Події структури на графіку.'),
     ('ly_ob', 'layers', 'OB — Order Blocks', True, 'sec_terminal', ''),
@@ -33,7 +33,7 @@ PERMS = (
     ('ly_imb', 'layers', 'IMB — імбаланси', True, 'sec_terminal', ''),
     ('ly_sbr', 'layers', 'SBR — сигнали S/B на графіку', True, 'sec_terminal',
      'Позначки S/B і бейджі останнього сигналу 1H/4H.'),
-    ('ly_anom', 'layers', '⚠ Аномалії обсягу — сигнали входу на графіку', True, 'sec_terminal',
+    ('ly_anom', 'layers', '⚠ Аномалії обсягу — сигнали входу на графіку', False, 'sec_terminal',
      'Позначки B/S там, де склався сценарій входу (той самий сигнал, що в Telegram).'),
     ('ly_hl', 'layers', 'HH / HL / LH / LL', True, 'sec_terminal', ''),
     ('ly_poc', 'layers', 'POC', True, 'sec_terminal', ''),
@@ -45,7 +45,7 @@ PERMS = (
 
     ('ntf_sbr', 'notify', '🔔 SBR-сигнали в Telegram', True, 'sec_terminal',
      'Особисті підписки на сигнали SBR по монетах WATCHLIST.'),
-    ('ntf_anom', 'notify', '⚠ Аномалії обсягу в Telegram', True, 'sec_terminal',
+    ('ntf_anom', 'notify', '⚠ Аномалії обсягу в Telegram', False, 'sec_terminal',
      'Особисті сповіщення «сценарій входу».'),
 
     ('trade_paper', 'trade', '🧪 Paper-торгівля', False, 'sec_terminal',
@@ -55,7 +55,7 @@ PERMS = (
      'Ключі й депозит бота не використовуються ніколи.'),
     # 📈 15.12: ТЕРМІНАЛ — угода прямо з об'єкта Long / Short на графіку (як у
     # TradingView). Деф. ВИМК; вмикає адміністратор кожному окремо.
-    ('term_paper', 'trade', '🧪 Тестовий термінал — власні тестові угоди', False, 'sec_terminal',
+    ('term_paper', 'trade', '🧪 Тестовий термінал — власні тестові угоди', True, 'sec_terminal',
      'Свій тестовий (paper) рахунок користувача: угоди з об\'єкта Long / Short на графіку. '
      'Ключі біржі не потрібні, рахунок бота не використовується.'),
     ('term_real', 'trade', '🏦 Реальний термінал — угоди з графіка', False, 'sec_terminal',
@@ -189,3 +189,19 @@ def defs():
             'perms': [{'key': k, 'group': g, 'label': l, 'default': d, 'needs': n, 'hint': h}
                       for k, g, l, d, n, h in PERMS if k not in ADMIN_ONLY],
             'admin_only': list(ADMIN_ONLY)}
+
+
+# 🔁 15.12 (четверта правка): разова зміна для ВСІХ наявних користувачів —
+# «P&L тестових угод бота» і «Тестовий термінал» увімкнено, «⚠ Аномалії обсягу
+# в Telegram» і «⚠ Аномалії на графіку» вимкнено. Збережені раніше значення
+# перекривають дефолти, тому без міграції зміна побачила б лише нових.
+MIGRATE_1512 = {'sec_paper': True, 'term_paper': True, 'ntf_anom': False, 'ly_anom': False}
+MIGRATE_1512_KEY = 'perms_migrated_1512'
+
+
+def migrate_1512(raw):
+    """ЧИСТА: права користувача після разової зміни 15.12 (адміністратор потім
+    може перемкнути будь-яке з них знову)."""
+    out = dict(raw) if isinstance(raw, dict) else {}
+    out.update(MIGRATE_1512)
+    return out

@@ -394,6 +394,7 @@
   // права не прийшли або не дано явно — не показуємо нічого про paper.
   // 15.12: перегляд тестових угод (sec_paper) видає адміністратор (деф. вимк) —
   // як і торгівля paper, показується лише явним «так».
+  var ANOM_LAYER_ON = false;   // ⚠ 15.12: шар «⚠ Сигнали» на графіку приховано для всіх
   var PERM_EXPLICIT = ["sec_paper", "trade_paper", "term_paper", "term_real"];
   function pOk(k) {
     if (PERM_EXPLICIT.indexOf(k) >= 0) return !!(PERMS && PERMS[k] === true);
@@ -418,6 +419,60 @@
 
   /* 📈 15.12: ТЕРМІНАЛ — угода з об'єкта Long / Short на графіку. Книги дає
      адміністратор (🛡 «Тестовий термінал» / «Реальний термінал», деф. вимк). */
+
+  /* 💬 15.12: власне вікно підтвердження замість сірого window.confirm —
+     кольори за типом дії (LONG / SHORT / реальна / видалення), рівні рядками.
+     vsvAsk({kind, icon, title, sub, rows:[[підпис, значення, клас]], note, ok, cancel})
+     → Promise<bool>. Текст — український, перекладає спостерігач i18n. */
+  function vsvAsk(o) {
+    o = o || {};
+    return new Promise(function (resolve) {
+      var old = document.getElementById("vsv-ask"); if (old) old.remove();
+      var ov = document.createElement("div"); ov.id = "vsv-ask"; ov.className = "vsv-ask";
+      var box = document.createElement("div"); box.className = "vsv-ask-box k-" + (o.kind || "info");
+      box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true");
+      var hd = document.createElement("div"); hd.className = "vsv-ask-h";
+      var ic = document.createElement("span"); ic.className = "vsv-ask-ic"; ic.textContent = o.icon || "?";
+      var tt = document.createElement("div"); tt.className = "vsv-ask-t";
+      var t1 = document.createElement("div"); t1.className = "vsv-ask-title"; t1.textContent = o.title || "";
+      tt.appendChild(t1);
+      if (o.sub) { var t2 = document.createElement("div"); t2.className = "vsv-ask-sub"; t2.textContent = o.sub; tt.appendChild(t2); }
+      hd.appendChild(ic); hd.appendChild(tt); box.appendChild(hd);
+      if (o.rows && o.rows.length) {
+        var gr = document.createElement("div"); gr.className = "vsv-ask-rows";
+        o.rows.forEach(function (r) {
+          var row = document.createElement("div"); row.className = "vsv-ask-row";
+          var l = document.createElement("span"); l.className = "l"; l.textContent = r[0];
+          var v = document.createElement("span"); v.className = "v " + (r[2] || ""); v.textContent = r[1];
+          row.appendChild(l); row.appendChild(v); gr.appendChild(row);
+        });
+        box.appendChild(gr);
+      }
+      if (o.note) { var nt = document.createElement("div"); nt.className = "vsv-ask-note"; nt.textContent = o.note; box.appendChild(nt); }
+      var bt = document.createElement("div"); bt.className = "vsv-ask-b";
+      var bc = document.createElement("button"); bc.type = "button"; bc.className = "vsv-ask-no"; bc.textContent = o.cancel || "Відміна";
+      var bo = document.createElement("button"); bo.type = "button"; bo.className = "vsv-ask-ok"; bo.textContent = o.ok || "Підтвердити";
+      bt.appendChild(bc); bt.appendChild(bo); box.appendChild(bt);
+      ov.appendChild(box); document.body.appendChild(ov);
+      var done = false;
+      function fin(v) {
+        if (done) return; done = true;
+        document.removeEventListener("keydown", key, true);
+        ov.classList.add("out"); setTimeout(function () { ov.remove(); }, 140);
+        resolve(v);
+      }
+      function key(e) {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); fin(false); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); fin(true); }
+      }
+      document.addEventListener("keydown", key, true);
+      bc.addEventListener("click", function () { fin(false); });
+      bo.addEventListener("click", function () { fin(true); });
+      ov.addEventListener("mousedown", function (e) { if (e.target === ov) fin(false); });
+      setTimeout(function () { try { bo.focus(); } catch (e) {} }, 30);
+    });
+  }
+  window.vsvAsk = vsvAsk;
   var TERM = { books: [], has_key: true, owner: "user", at: 0 };
   function termLoad() {
     if (!pOk("term_paper") && !pOk("term_real")) {
@@ -438,11 +493,16 @@
     var fp = function (v) { return Number(v) > 0 ? fmtPrice(Number(v)) : "—"; };
     var real = book === "real";
     if (real && TERM.owner !== "bot" && !TERM.has_key) { recToast("Підключіть свої ключі API Bybit — без них реальну угоду не відкрити", true); return; }
-    var msg = (real ? "🏦 РЕАЛЬНА угода " : "🧪 Тестова угода ") + side + " " + sym +
-      "\n\nСтоп (Manual SL): " + fp(pos.stop) + "\nЦіль (Manual TP): " + fp(pos.target) +
-      "\nВхід — за поточною ціною." +
-      (real ? (TERM.owner === "bot" ? "\n\nНа рахунку БОТА." : "\n\nНа ВАШОМУ рахунку Bybit, вашими ключами.") : "");
-    if (!window.confirm(msg)) return;
+    vsvAsk({
+      kind: real ? "real" : (side === "LONG" ? "long" : "short"),
+      icon: side === "LONG" ? "▲" : "▼",
+      title: (real ? "Реальна угода " : "Тестова угода ") + side + " · " + sym,
+      sub: real ? (TERM.owner === "bot" ? "🏦 На рахунку БОТА" : "🏦 На вашому рахунку Bybit, вашими ключами") : "🧪 Тестовий рахунок",
+      rows: [["Вхід", "за поточною ціною", "px"], ["Стоп (Manual SL)", fp(pos.stop), "sl"], ["Ціль (Manual TP)", fp(pos.target), "tp"]],
+      ok: side === "LONG" ? "Відкрити LONG" : "Відкрити SHORT"
+    }).then(function (yes) { if (yes) termDoOpen(pos, book, sym, side, real); });
+  }
+  function termDoOpen(pos, book, sym, side, real) {
     apiPostJ("/api/me/terminal/open", { symbol: sym, side: side, book: book, sl: pos.stop, tp: pos.target }).then(function (d) {
       if (d && d.ok) {
         pos.opened = (pos.opened || "") + book + ",";
@@ -721,36 +781,52 @@
       if (!sym) { utMsg(trU("Вкажіть монету"), true); return; }
       if (!/USDT$/.test(sym)) sym += "USDT";
       var sd = o.getAttribute("data-utopen"), bk = (bar && bar.getAttribute("data-utbar")) || "paper";
-      if (!window.confirm(trU(bk === "real" ? "🏦 Реальна угода" : "🧪 Тестова угода") + " " + sd + " " + sym + "?" + (bk === "real" ? "\n\n" + trU("На вашому рахунку Bybit, вашими ключами.") : ""))) return;
-      utPost("/api/me/tm/open", { symbol: sym, side: sd, book: bk }, "✅ " + sym + " " + sd + " " + trU("відкрито")); return;
+      vsvAsk({ kind: bk === "real" ? "real" : (sd === "LONG" ? "long" : "short"), icon: sd === "LONG" ? "▲" : "▼",
+        title: (bk === "real" ? "Реальна угода " : "Тестова угода ") + sd + " · " + sym,
+        sub: bk === "real" ? "🏦 На вашому рахунку Bybit, вашими ключами" : "🧪 Тестовий рахунок",
+        rows: [["Вхід", "за поточною ціною", "px"]], ok: sd === "LONG" ? "Відкрити LONG" : "Відкрити SHORT" })
+        .then(function (y) { if (y) utPost("/api/me/tm/open", { symbol: sym, side: sd, book: bk }, "✅ " + sym + " " + sd + " " + trU("відкрито")); });
+      return;
     }
     var a = t.closest("[data-utadd]");
     if (a) {
       var s1 = a.getAttribute("data-utadd"), b1 = a.getAttribute("data-utbook");
-      if (!window.confirm("➕ " + trU("Додати до угоди") + " " + s1 + " (" + trU(TR_BOOK[b1]) + ")?\n" + trU("Розмір — як у нової угоди."))) return;
-      utPost("/api/me/tm/add", { symbol: s1, book: b1 }, "✅ " + s1 + ": " + trU("додано до угоди")); return;
+      vsvAsk({ kind: b1 === "real" ? "real" : "info", icon: "➕", title: "Додати до угоди · " + s1, sub: TR_BOOK[b1],
+        note: "Розмір — як у нової угоди.", ok: "Додати" })
+        .then(function (y) { if (y) utPost("/api/me/tm/add", { symbol: s1, book: b1 }, "✅ " + s1 + ": " + trU("додано до угоди")); });
+      return;
     }
     var c = t.closest("[data-utclose]");
     if (c) {
       var s2 = c.getAttribute("data-utclose"), b2 = c.getAttribute("data-utbook");
-      if (!window.confirm("✕ " + trU("Закрити угоду") + " " + s2 + " (" + trU(TR_BOOK[b2]) + ")?")) return;
-      utPost("/api/me/tm/close", { symbol: s2, book: b2 }, "✅ " + s2 + " " + trU("закрито")); return;
+      vsvAsk({ kind: "danger", icon: "✕", title: "Закрити угоду · " + s2, sub: TR_BOOK[b2],
+        note: "Угоду буде закрито за поточною ціною.", ok: "Закрити" })
+        .then(function (y) { if (y) utPost("/api/me/tm/close", { symbol: s2, book: b2 }, "✅ " + s2 + " " + trU("закрито")); });
+      return;
     }
     // 🗑 15.12: очистити журнал / закриті угоди, видалити один запис
     var cl = t.closest("[data-utclear]");
     if (cl) {
       e.preventDefault(); e.stopPropagation();
       var what = cl.getAttribute("data-utclear"), b3 = cl.getAttribute("data-utbook") || "paper";
-      if (!window.confirm("🗑 " + trU(what === "log" ? "Очистити журнал угод?" : (b3 === "real" ? "Очистити закриті реальні угоди?" : "Очистити закриті тестові угоди?")) + "\n" + trU("Дію не можна скасувати."))) return;
-      utPost("/api/me/tm/clear", { what: what, book: b3 }, "✅ " + trU(what === "log" ? "Журнал очищено" : "Закриті угоди очищено")).then(function () { if (typeof loadPaper === "function") loadPaper(true); });
+      vsvAsk({ kind: "danger", icon: "🗑", title: what === "log" ? "Очистити журнал угод?" : (b3 === "real" ? "Очистити закриті реальні угоди?" : "Очистити закриті тестові угоди?"),
+        note: "Дію не можна скасувати.", ok: "Очистити" })
+        .then(function (y) {
+          if (!y) return;
+          utPost("/api/me/tm/clear", { what: what, book: b3 }, "✅ " + trU(what === "log" ? "Журнал очищено" : "Закриті угоди очищено")).then(function () { if (typeof loadPaper === "function") loadPaper(true); });
+        });
       return;
     }
     var dc = t.closest("[data-utdelc]");
     if (dc) {
       var s4 = dc.getAttribute("data-utdelc");
-      if (!window.confirm("✕ " + trU("Видалити запис закритої угоди") + " " + s4 + "?")) return;
-      utPost("/api/me/tm/clear", { what: "one", book: "paper", symbol: s4, closed_at: Number(dc.getAttribute("data-utc")) }, "✅ " + s4 + ": " + trU("запис видалено"))
-        .then(function () { if (typeof loadPaper === "function") loadPaper(true); });
+      var dcT = Number(dc.getAttribute("data-utc"));
+      vsvAsk({ kind: "danger", icon: "✕", title: "Видалити запис закритої угоди · " + s4, note: "Дію не можна скасувати.", ok: "Видалити" })
+        .then(function (y) {
+          if (!y) return;
+          utPost("/api/me/tm/clear", { what: "one", book: "paper", symbol: s4, closed_at: dcT }, "✅ " + s4 + ": " + trU("запис видалено"))
+            .then(function () { if (typeof loadPaper === "function") loadPaper(true); });
+        });
     }
   });
   // ✏️ 15.12: Enter у полі рівня — зберегти (change), Esc — повернути як було
@@ -774,19 +850,34 @@
     }
     if (t.hasAttribute && t.hasAttribute("data-utbot")) {
       var bs = t.getAttribute("data-utbot"), bb = t.getAttribute("data-utbook");
-      utPost("/api/me/tm/bot", { symbol: bs, book: bb, on: t.checked }, "✅ " + bs + ": " + trU(t.checked ? "бот контролює угоду" : "угода за вашими рівнями"))
-        .then(function () { if (typeof loadPaper === "function") loadPaper(true); });
+      var bOn = t.checked;
+      utPost("/api/me/tm/bot", { symbol: bs, book: bb, on: bOn }, "✅ " + bs + ": " + trU(bOn ? "бот контролює угоду" : "угода за вашими рівнями"))
+        .then(function (d) {
+          if (d && d.ok !== false && d.cleared && d.cleared.length) utMsg("✅ " + bs + ": " + trU("бот контролює угоду") + " · " + trU("очищено") + " " + d.cleared.join(", "));
+          if (typeof loadPaper === "function") loadPaper(true);
+        });
       return;
     }
     if (!t.id) return;
     if (t.id === "ut-real") {
-      if (t.checked && !window.confirm("Увімкнути РЕАЛЬНУ торгівлю вашого Trade Manager?\n\nУгоди — на вашому рахунку Bybit, вашими ключами.")) { t.checked = false; return; }
-      utPost("/api/me/tm/settings", { settings: { enabled: t.checked } }); return;
+      if (t.checked) {
+        t.checked = false;
+        vsvAsk({ kind: "real", icon: "🏦", title: "Увімкнути РЕАЛЬНУ торгівлю?", sub: "Ваш Trade Manager",
+          note: "Угоди — на вашому рахунку Bybit, вашими ключами.", ok: "Увімкнути" })
+          .then(function (y) { if (y) { t.checked = true; utPost("/api/me/tm/settings", { settings: { enabled: true } }); } });
+        return;
+      }
+      utPost("/api/me/tm/settings", { settings: { enabled: false } }); return;
     }
     if (t.id === "ut-paper") { utPost("/api/me/tm/settings", { settings: { test_mode: t.checked } }); return; }
     if (t.id === "ut-mset") { utPost("/api/me/tm/settings", { meta: { mirror_settings: t.checked } }); return; }
     if (t.id === "ut-msig") {
-      if (t.checked && ($("#ut-mbook") || {}).value === "real" && !window.confirm("Дублювати угоди бота на вашому РЕАЛЬНОМУ рахунку?")) { t.checked = false; return; }
+      if (t.checked && ($("#ut-mbook") || {}).value === "real") {
+        t.checked = false;
+        vsvAsk({ kind: "real", icon: "🪞", title: "Дублювати угоди бота на вашому РЕАЛЬНОМУ рахунку?", ok: "Дублювати" })
+          .then(function (y) { if (y) { t.checked = true; utPost("/api/me/tm/settings", { meta: { mirror_signals: true, mirror_book: "real" } }); } });
+        return;
+      }
       utPost("/api/me/tm/settings", { meta: { mirror_signals: t.checked, mirror_book: ($("#ut-mbook") || {}).value } }); return;
     }
     if (t.id === "ut-mbook") utPost("/api/me/tm/settings", { meta: { mirror_book: t.value } });
@@ -1199,7 +1290,8 @@
     if (lay) lay.innerHTML =
       (pOk("ly_imb") ? '<button type="button" data-layer="show_imb" class="ly-imb ' + (IW.show_imb ? "on" : "") + '" title="IMB — імбаланс (Fair Value Gap) з розкладом обсягу покупців / продавців">IMB</button>' : "") +
       (pOk("ly_sbr") ? sbrCtl() : "") +
-      (pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
+      // ⚠ 15.12: кнопку «⚠ Сигнали» з панелі графіка приховано (сповіщення й шар аномалій вимкнено)
+      (ANOM_LAYER_ON && pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
     // 14.12: структура графіка — у ВЕРХНЬОМУ ряду, поруч із Long / Short
     var top = $("#iw-layers-top");
     if (top) top.innerHTML =
@@ -2082,7 +2174,7 @@
     if (IW.max && (IW.wl || []).length >= IW.max) { recToast("WATCHLIST заповнено: максимум " + IW.max + " монет — спершу приберіть одну", true); return; }
     saveMine({ add: sym }).then(function (d) {
       if (d && d.error) recToast(d.error, true);
-      else if (d) { recToast("⭐ " + sym + " додано до вашого WATCHLIST"); if (REC.rows.length) recRender(); }
+      else if (d) { recToast("⭐ " + sym + " — додано до вашого WATCHLIST"); if (REC.rows.length) recRender(); }
       else recToast("не вдалося зберегти", true);
     });
   }

@@ -482,6 +482,58 @@ def _update_user(uid, **fields):
         s.close()
 
 
+
+def migrate_perms_1512():
+    """🔁 15.12: разово для ВСІХ наявних користувачів (не адмінів) — «P&L
+    тестових угод бота» і «🧪 Тестовий термінал» увімкнено, «⚠ Аномалії обсягу
+    в Telegram» і «⚠ Аномалії на графіку» вимкнено. Позначка в БД — щоб далі
+    вибір адміністратора поважався. Повертає к-сть змінених користувачів."""
+    try:
+        from storage.db_operations import get_db
+        db = get_db()
+    except Exception:
+        return 0
+    up = _up()
+    try:
+        if db.get_setting(up.MIGRATE_1512_KEY, False):
+            return 0
+    except Exception:
+        return 0
+    n = 0
+    s = get_session()
+    try:
+        for u in s.query(User).all():
+            if u.is_admin:
+                continue
+            try:
+                p = json.loads(u.prefs or '{}')
+            except Exception:
+                p = {}
+            if not isinstance(p, dict):
+                p = {}
+            p['perms'] = up.migrate_1512(p.get('perms'))
+            u.prefs = json.dumps(p)[:20000]
+            n += 1
+        s.commit()
+    except Exception as e:
+        s.rollback()
+        print(f"[AUTH] migrate_perms_1512 error: {e}")
+        return 0
+    finally:
+        s.close()
+    try:
+        db.set_setting(up.MIGRATE_1512_KEY, True)
+    except Exception:
+        pass
+    for _inv in ('sbr_subs_invalidate', 'anom_subs_invalidate'):
+        try:
+            import web.info_portal as _ip
+            getattr(_ip, _inv)()
+        except Exception:
+            pass
+    print(f"[AUTH] 🔁 права 15.12 оновлено: {n} користувачів")
+    return n
+
 def _perms_mod():
     """web.user_perms без важкого пакетного імпорту (`web/__init__` тягне
     flask_app): той самий модуль на процес (`sys.modules`)."""
@@ -2746,6 +2798,10 @@ def init_auth(app):
         ensure_admin()
     except Exception as e:
         print(f"[AUTH] ensure_admin error: {e}")
+    try:
+        migrate_perms_1512()
+    except Exception as e:
+        print(f"[AUTH] perms migrate error: {e}")
     try:
         from web.tg_bot import start_tg_bot
         start_tg_bot()

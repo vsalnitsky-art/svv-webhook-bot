@@ -11430,6 +11430,40 @@ class TradeManager:
             pass
         return {'ok': True, 'position': updated}
     
+    def clear_manual_tps(self, symbol: str, is_shadow: bool = False) -> List[str]:
+        """🤖 15.12: «бот контролює угоду» → поля Manual TP-1 / TP-2 очищаються,
+        щоб цілі вела логіка бота, а не залишені рівні людини. НЕ як ручне
+        зняття (`pilot_tp_cleared` не ставимо — інакше бот вважав би, що людина
+        заборонила автоматичну фіксацію). Повертає перелік очищених полів."""
+        store = self._shadow_positions if is_shadow else self._positions
+        done = []
+        with self._lock:
+            pos = store.get(symbol)
+            if not pos:
+                return done
+            for k, lbl in (('manual_tp1', 'TP-1'), ('manual_tp', 'TP-2')):
+                v = pos.get(k)
+                try:
+                    has = v is not None and float(v) > 0
+                except (TypeError, ValueError):
+                    has = bool(v)
+                if has:
+                    pos.pop(k, None)
+                    done.append(lbl)
+            if done:
+                for k in ('manual_tp_src', 'manual_tp_by', 'manual_tp1_src', 'manual_tp1_by',
+                          'pilot_tp_cleared', 'pilot_tp_set', '_tp_cleared_logged'):
+                    pos.pop(k, None)
+        if done:
+            try:
+                if is_shadow:
+                    self._persist_shadow_positions()
+                else:
+                    self._persist_positions()
+            except Exception as e:
+                print(f"[TM] clear_manual_tps persist error: {e}")
+        return done
+
     def update_manual_mode(self, symbol: str, enabled: bool,
                             is_shadow: bool = False) -> Dict:
         """Toggle per-position MANUAL MODE.
