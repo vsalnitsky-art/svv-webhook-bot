@@ -32,10 +32,11 @@ def _row(stage='signal', side='SHORT', sig_t=1000.0, **kw):
 
 def test_sig_show_norm_and_apply():
     ip = _ip()
-    assert ip.sig_show_norm(None) == {'vsv': True, 'qm': True}
-    assert ip.sig_show_norm({'qm': False, 'x': 1}) == {'vsv': True, 'qm': False}
+    # 15.12: третє джерело — rdy (VSV READY)
+    assert ip.sig_show_norm(None) == {'vsv': True, 'qm': True, 'rdy': True}
+    assert ip.sig_show_norm({'qm': False, 'x': 1}) == {'vsv': True, 'qm': False, 'rdy': True}
     out, err = ip.apply_change({'wl': ['BTCUSDT'], 'sel': 'BTCUSDT'}, {'sig_show': {'vsv': False}}, ['BTCUSDT'])
-    assert out['sig_show'] == {'vsv': False, 'qm': True}
+    assert out['sig_show'] == {'vsv': False, 'qm': True, 'rdy': True}
 
 
 def test_xag_case_from_screenshot_is_worked_out():
@@ -95,7 +96,7 @@ def test_routes_and_wiring():
         assert k in ix
     a = _src('infosite/js/app.js')
     for k in ('function loadQm', 'function qmRoadmap', 'VT.setOverlay(r.symbol', 'VP.place(m.pos)',
-              'saveMine({ sig_show: { vsv: SIG_SHOW.vsv, qm: SIG_SHOW.qm } })', 'if (!on && QM.map) qmMapDraw(null)'):
+              'saveMine({ sig_show: SIG_SHOW })', 'if (!on && QM.map) qmMapDraw(null)'):
         assert k in a
     ct = _src('infosite/js/chart-tools.js')
     assert 'function setOverlay' in ct and 'o.ov=1' in ct

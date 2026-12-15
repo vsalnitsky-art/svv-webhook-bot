@@ -1592,7 +1592,7 @@ def user_info(prefs, uni, dfl=None):
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
-SIG_KINDS = ('vsv', 'qm')
+SIG_KINDS = ('vsv', 'qm', 'rdy')
 
 
 def sig_show_norm(v):
@@ -3697,6 +3697,81 @@ def qm_payload(now=None):
     return data
 
 
+# ─── 🧩 15.12: «VSV-ГОТОВНІСТЬ» У «ПОКАЗУВАТИ СИГНАЛИ» ───
+# Монети банера 🧩 VSV-Готовність, що ГОТУЮТЬСЯ до руху: блок дав монеті
+# напрямок (бал вищого боку ≥ СЕРЕДНІЙ і перевага > 10 п.п. — правило
+# `fuel_filter.rdy_mm_dir`, ЄДИНЕ джерело). Свого розрахунку тут немає: лише
+# ЧИТАННЯ готового знімка блоку (`mm_monitor_state(book='rdy')`).
+RDY_TTL = 5.0
+_rdy_cache = {'at': 0.0, 'data': None}
+RDY_GRADE_CLS = {'ВІДМІННИЙ': 'A', 'ХОРОШИЙ': 'B', 'СЕРЕДНІЙ': 'C'}
+
+
+def _fc_side(f):
+    """ЧИСТА: прогноз {'side','pct','conf'} → 'LONG' / 'SHORT' / 'FLAT' / None."""
+    if not isinstance(f, dict) or f.get('side') is None:
+        return None
+    try:
+        sd = int(f.get('side') or 0)
+    except (TypeError, ValueError):
+        return None
+    return 'LONG' if sd > 0 else 'SHORT' if sd < 0 else 'FLAT'
+
+
+def rdy_sig_rows(rows):
+    """ЧИСТА: рядки блоку 🧩 → рядки таблиці інфосайту. Лише монети з
+    напрямком (LONG / SHORT); ⚖ рівновага і «немає даних» не показуються.
+    Порядок: 🎯 HOT першими → вищий бал → більша перевага → символ."""
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        side = r.get('mm')
+        if side not in ('LONG', 'SHORT') or r.get('rdy_score') is None:
+            continue
+        g = str(r.get('rdy_grade') or '')
+        out.append({
+            'symbol': str(r.get('symbol') or '').upper(), 'side': side,
+            'score': int(r.get('rdy_score') or 0), 'grade': g,
+            'cls': RDY_GRADE_CLS.get(g, 'C'), 'hot': bool(r.get('rdy_hot')),
+            'l': r.get('rdy_l'), 's': r.get('rdy_s'),
+            'edge': int(r.get('strength') or 0),
+            'since': r.get('state_since'),
+            'price': r.get('price'), 'chg': r.get('price_chg'),
+            'pdir': r.get('price_dir'), 'span': r.get('price_span'),
+            'f1': _fc_side(r.get('f1')), 'f4': _fc_side(r.get('f4')),
+            'in_trade': bool(r.get('in_trade')),
+        })
+    out.sort(key=lambda x: (not x['hot'], -x['score'], -x['edge'], x['symbol']))
+    return out
+
+
+def rdy_payload(now=None):
+    now = time.time() if now is None else now
+    c = _rdy_cache
+    if c['data'] is not None and now - c['at'] < RDY_TTL:
+        return c['data']
+    data = {'ok': True, 'rows': [], 'enabled': False, 'ts': now}
+    try:
+        from detection.fuel_filter import get_fuel_filter
+        ff = get_fuel_filter()
+        if ff is not None and hasattr(ff, 'mm_monitor_state'):
+            st = ff.mm_monitor_state(ff.get_settings(), book='rdy') or {}
+            bias = st.get('bias') or {}
+            sc = st.get('scan') or {}
+            data.update({'rows': rdy_sig_rows(st.get('rows')),
+                         'enabled': bool(st.get('enabled')),
+                         'bias': {'dir': bias.get('dir'), 'pct': bias.get('pct'),
+                                  'since': bias.get('since')},
+                         'scan': {'ts': sc.get('ts'), 'next_at': sc.get('next_at'),
+                                  'interval_min': sc.get('interval_min'),
+                                  'graded': sc.get('graded')}})
+    except Exception as e:
+        data['error'] = str(e)[:160]
+    c['at'], c['data'] = now, data
+    return data
+
+
 # ─── 🔱 13.12: КАРТА QM ДЛЯ ГРАФІКА — з активних патернів і з угод (`pos['qm']`) ───
 QM_MAP_DAYS = 7
 QM_MAP_MAX = 6
@@ -4122,6 +4197,15 @@ def register_info_portal(app):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(qm_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/rdy')
+    def api_info_rdy():
+        """🧩 VSV-Готовність — монети, що готуються до руху (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(rdy_payload())
         r.headers['Cache-Control'] = 'no-store'
         return r
 

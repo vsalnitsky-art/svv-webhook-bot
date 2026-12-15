@@ -1490,3 +1490,21 @@ body.pp-none .pm-pp{display:none!important}
 .pp-tbl input.ut-lvl.ut-lvl-tp2:focus{border-color:var(--long)}
 .pp-tbl span.ut-lvl-tp1{color:#fbbf24;font-weight:600}
 #pp-open td.pp-tp1-price{color:#fbbf24}
+/* 🎯 15.12: VSV READY — сетапи, що готуються до руху */
+.rdy-badge{background:linear-gradient(92deg,#2dd4bf 20%,#a7f3d0 50%,#2dd4bf 80%)!important;background-size:220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important}
+.rdy-badge svg,.sig-chip[data-sig="rdy"] svg{color:#2dd4bf;stroke:#2dd4bf}
+.rdy-tbl td{vertical-align:middle}
+.rdy-grade{display:inline-block;margin-left:6px;padding:0 5px;border:1px solid;border-radius:4px;font:600 9.5px var(--mono);letter-spacing:.04em;vertical-align:middle}
+.rdy-ls{display:inline-flex;flex-direction:column;gap:3px;font:500 10.5px var(--mono)}
+.rdy-ls-r{display:inline-flex;align-items:center;gap:5px}
+.rdy-ls-r b{width:9px;font-weight:700}
+.rdy-ls-r .num{width:22px;text-align:right;color:var(--txt-dim)}
+.rdy-ls-bar{display:inline-block;width:64px;height:5px;border-radius:3px;background:color-mix(in srgb,var(--line) 80%,transparent);overflow:hidden}
+.rdy-ls-bar i{display:block;height:100%;border-radius:3px}
+.rdy-ls-bar.long i{background:var(--long)}.rdy-ls-bar.short i{background:var(--short)}
+.rdy-fc{display:inline-block;margin-right:5px;padding:1px 6px;border:1px solid var(--line);border-radius:10px;font:600 10px var(--mono);opacity:.75}
+.rdy-fc.on{opacity:1;border-color:currentColor}
+.rdy-bias{font:600 10.5px var(--mono);padding:2px 9px;border:1px solid var(--line);border-radius:12px}
+.rdy-bias span{color:var(--muted);font-weight:500;text-transform:uppercase;letter-spacing:.06em;font-size:9.5px}
+.rdy-bias.pos{border-color:color-mix(in srgb,var(--long) 55%,transparent)}.rdy-bias.neg{border-color:color-mix(in srgb,var(--short) 55%,transparent)}
+.rdy-tbl td:last-child{white-space:normal;line-height:1.3}

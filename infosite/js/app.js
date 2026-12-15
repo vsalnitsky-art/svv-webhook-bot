@@ -414,7 +414,7 @@
     if (was === now) return;
     if (!started) return;
     if (p.ly_liq === false && typeof LQ !== "undefined" && LQ.on && typeof liqOff === "function") liqOff();
-    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadPaper(); loadRows();
+    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadRdy(); loadPaper(); loadRows();
   }
 
   /* 📈 15.12: ТЕРМІНАЛ — угода з об'єкта Long / Short на графіку. Книги дає
@@ -1371,9 +1371,9 @@
     if (!d) return;
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
     if (d.sig_show) {
-      var qmSelected = d.sig_show.qm === true && d.sig_show.vsv !== true;
-      SIG_SHOW = { vsv: !qmSelected, qm: qmSelected };
-      try { localStorage.setItem("vsv_sig_source", qmSelected ? "qm" : "vsv"); } catch (e) {}
+      var _sel = sigPick(d.sig_show);
+      SIG_SHOW = sigOne(_sel);
+      try { localStorage.setItem("vsv_sig_source", _sel); } catch (e) {}
       sigShowApply();
     }
     // ✏️ 01.12: малюнки — свої в кожного користувача; прибрана з WATCHLIST монета → без малюнків
@@ -3789,7 +3789,7 @@
     }).join("");
     ppFitTradeTable("pp-open-body");
   }
-  var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
+  var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", ai_lock_exit: "Фіксація прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
   function ppPeakShare(c) {
     if (!c || c.reason !== "exh_exit") return null;
@@ -4289,11 +4289,21 @@
   document.addEventListener("vsv:language", function () { if (REC.rows.length) recRender(); });
 
   /* ── Вибір джерела сигналів: завжди активний лише один режим. ── */
-  var SIG_SHOW = { vsv: true, qm: false };
-  try { if (localStorage.getItem("vsv_sig_source") === "qm") SIG_SHOW = { vsv: false, qm: true }; } catch (e) {}
+  /* 15.12: третє джерело — VSV READY (сетапи банера готовності бота). */
+  var SIG_KINDS = ["vsv", "qm", "rdy"];
+  function sigOne(k) { var o = {}; SIG_KINDS.forEach(function (x) { o[x] = x === k; }); return o; }
+  function sigPick(o) {   // ЧИСТА: {kind: bool} → обране джерело (одне)
+    o = o || {};
+    if (o.rdy === true && o.vsv !== true && o.qm !== true) return "rdy";
+    if (o.qm === true && o.vsv !== true) return "qm";
+    return "vsv";
+  }
+  var SIG_SHOW = sigOne("vsv");
+  try { var _sk = localStorage.getItem("vsv_sig_source"); if (SIG_KINDS.indexOf(_sk) >= 0) SIG_SHOW = sigOne(_sk); } catch (e) {}
   /* 14.12: лічильники на перемикачі «Показувати сигнали» — лише коли сигнали є. */
   function sigCounts() {
-    return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0 };
+    return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0,
+             rdy: (RDY && RDY.rows) ? RDY.rows.length : 0 };
   }
   function sigCountPaint() {
     var n = sigCounts();
@@ -4305,8 +4315,8 @@
     });
   }
   function sigShowApply() {
-    var selected = SIG_SHOW.qm === true && SIG_SHOW.vsv !== true ? "qm" : "vsv";
-    SIG_SHOW = { vsv: selected === "vsv", qm: selected === "qm" };
+    var selected = sigPick(SIG_SHOW);
+    SIG_SHOW = sigOne(selected);
     var bar = $("#sig-show"); if (bar) bar.hidden = !(PERMS && pOk("sec_signals"));
     document.querySelectorAll("#sig-show .sig-chip[data-sig]").forEach(function (b) {
       var on = b.getAttribute("data-sig") === selected;
@@ -4314,24 +4324,28 @@
       b.setAttribute("aria-checked", on ? "true" : "false");
       b.setAttribute("tabindex", on ? "0" : "-1");
     });
-    var rc = $("#rec-card"), qc = $("#qm-card");
+    var rc = $("#rec-card"), qc = $("#qm-card"), dc = $("#rdy-card");
     if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv);
     if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm);
+    if (dc) dc.classList.toggle("sig-off", !SIG_SHOW.rdy);
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
-    var k = b.getAttribute("data-sig") === "qm" ? "qm" : "vsv";
-    SIG_SHOW = { vsv: k === "vsv", qm: k === "qm" };
+    var k = SIG_KINDS.indexOf(b.getAttribute("data-sig")) >= 0 ? b.getAttribute("data-sig") : "vsv";
+    SIG_SHOW = sigOne(k);
     try { localStorage.setItem("vsv_sig_source", k); } catch (e) {}
     sigShowApply();
     if (k === "qm") loadQm();
-    saveMine({ sig_show: { vsv: SIG_SHOW.vsv, qm: SIG_SHOW.qm } });
+    if (k === "rdy") loadRdy();
+    saveMine({ sig_show: SIG_SHOW });
   });
   document.addEventListener("keydown", function (e) {
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
     if (["ArrowLeft", "ArrowRight", "Home", "End"].indexOf(e.key) < 0) return;
     e.preventDefault();
-    var next = e.key === "Home" ? "vsv" : e.key === "End" ? "qm" : (b.getAttribute("data-sig") === "vsv" ? "qm" : "vsv");
+    var i = SIG_KINDS.indexOf(b.getAttribute("data-sig")), L = SIG_KINDS.length;
+    var next = e.key === "Home" ? SIG_KINDS[0] : e.key === "End" ? SIG_KINDS[L - 1] :
+      SIG_KINDS[(i + (e.key === "ArrowLeft" ? L - 1 : 1)) % L];
     var target = document.querySelector('#sig-show .sig-chip[data-sig="' + next + '"]');
     if (target) { target.click(); target.focus(); }
   });
@@ -4557,6 +4571,101 @@
   });
   document.addEventListener("vsv:language", function () { if (QM.rows.length) qmRender(); });
   window.VSV_QM = { roadmap: qmRoadmap, openServer: qmOpenServer };
+
+  /* ── 🎯 VSV READY (15.12): сетапи, що готуються до руху (банер готовності бота) ── */
+  var RDY = { rows: [], f: "all", meta: null, busy: false };
+  try { RDY.f = localStorage.getItem("vsv_rdy_f") || "all"; } catch (e) {}
+  var RDY_GRADE_COL = { "ВІДМІННИЙ": "#2dd4bf", "ХОРОШИЙ": "#4ade80", "СЕРЕДНІЙ": "#94a3b8" };
+  function rdyScoreCell(r) {
+    var v = Number(r.score); if (!isFinite(v)) return '<span class="muted">—</span>';
+    var c = RDY_GRADE_COL[r.grade] || "#94a3b8", cls = String(r.cls || "C").toUpperCase();
+    var sc = Math.max(0, Math.min(100, v)).toFixed(0);
+    return '<span class="rec-score g-' + esc(cls) + '" style="--score:' + sc + ';--score-color:' + c + '" title="' + esc("Бал сетапу " + sc) + '">' +
+      '<span class="rec-score-ring" role="img" aria-label="' + esc("Бал сетапу " + sc) + '"><i></i><b>' + sc + "</b></span>" +
+      '<span class="rdy-grade" style="color:' + c + ';border-color:' + c + '">' + esc(r.grade || "") + "</span></span>";
+  }
+  function rdyLsCell(r) {
+    var l = r.l == null ? null : Number(r.l), s = r.s == null ? null : Number(r.s);
+    var bar = function (v, cls) { return '<span class="rdy-ls-bar ' + cls + '"><i style="width:' + Math.max(0, Math.min(100, v || 0)) + '%"></i></span>'; };
+    return '<span class="rdy-ls"><span class="rdy-ls-r"><b class="pos">L</b>' + bar(l, "long") + '<span class="num">' + (l == null ? "—" : l) + "</span></span>" +
+      '<span class="rdy-ls-r"><b class="neg">S</b>' + bar(s, "short") + '<span class="num">' + (s == null ? "—" : s) + "</span></span></span>";
+  }
+  function rdyFcCell(r) {
+    var one = function (tf, v) {
+      var cls = v === "LONG" ? "pos" : v === "SHORT" ? "neg" : "muted";
+      var t = v === "LONG" ? "▲" : v === "SHORT" ? "▼" : v === "FLAT" ? "⚖" : "—";
+      var agree = v && v === r.side;
+      return '<span class="rdy-fc ' + cls + (agree ? " on" : "") + '">' + tf + " " + t + "</span>";
+    };
+    return one("1H", r.f1) + one("4H", r.f4);
+  }
+  function rdyState(r) {
+    var n = (r.f1 === r.side ? 1 : 0) + (r.f4 === r.side ? 1 : 0);
+    if (r.in_trade) return '<span class="status-inline">В угоді бота</span>';
+    if (r.hot) return '<span class="status-inline pos">Сетап готовий — чекаємо тригер</span>';
+    if (n === 2) return '<span class="status-inline warn">Формується · старші TF за напрямком</span>';
+    if (n === 0 && (r.f1 || r.f4)) return '<span class="status-inline">Формується · старші TF ще проти</span>';
+    return '<span class="status-inline">Формується</span>';
+  }
+  function rdyRow(r) {
+    var sd = r.side === "LONG", chg = r.chg == null ? null : Number(r.chg);
+    var chgCls = chg == null ? "muted" : chg > 0 ? "pos" : chg < 0 ? "neg" : "muted";
+    return '<tr class="qm-row rdy-row ' + (sd ? "qm-long" : "qm-short") + '" data-sym="' + esc(r.symbol) + '" title="Подвійний клік — відкрити на графіку">' +
+      '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span></td>" +
+      "<td>" + tradeSideHtml(r.side, true) + '<br><small class="muted">' + esc("перевага +" + (r.edge || 0) + " п.п.") + "</small></td>" +
+      "<td>" + rdyScoreCell(r) + "</td><td>" + rdyLsCell(r) + "</td>" +
+      '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "—") + "</td>" +
+      '<td class="r">' + qmFp(r.price) + '<br><small class="' + chgCls + '">' + (chg == null ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(2) + "%") + "</small></td>" +
+      "<td>" + rdyFcCell(r) + "</td><td>" + rdyState(r) + "</td></tr>";
+  }
+  function rdyRender() {
+    var rows = RDY.rows || [], n = { all: rows.length, LONG: 0, SHORT: 0, hot: 0 };
+    rows.forEach(function (r) { n[r.side] = (n[r.side] || 0) + 1; if (r.hot) n.hot++; });
+    var lbl = { all: "Усі", LONG: "LONG", SHORT: "SHORT", hot: "HOT" };
+    document.querySelectorAll("#rdy-tabs button[data-d]").forEach(function (b) {
+      var d = b.getAttribute("data-d");
+      var dot = d === "LONG" ? '<span class="dir-dot long" aria-hidden="true"></span>' : d === "SHORT" ? '<span class="dir-dot short" aria-hidden="true"></span>' : "";
+      b.innerHTML = dot + esc(lbl[d]) + " (" + (n[d] || 0) + ")"; b.classList.toggle("on", d === RDY.f);
+    });
+    var vis = rows.filter(function (r) { return RDY.f === "all" || (RDY.f === "hot" ? r.hot : r.side === RDY.f); });
+    var tb = $("#rdy-body"); if (!tb) return;
+    var m = RDY.meta || {};
+    tb.innerHTML = vis.length ? vis.map(rdyRow).join("") :
+      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Блок готовності вимкнено в боті" : "Зараз немає сетапів, що готуються до руху") + "</td></tr>";
+    var bi = $("#rdy-bias");
+    if (bi) {
+      var b = m.bias || {}, dir = b.dir;
+      bi.className = "rdy-bias " + (dir === "LONG" ? "pos" : dir === "SHORT" ? "neg" : "muted");
+      bi.title = recT("Напрямок банера готовності бота по всіх монетах");
+      bi.innerHTML = '<span>' + esc("Ринок") + "</span> <b>" + (dir ? esc(dir) + "</b>" + (b.pct != null ? " " + Number(b.pct).toFixed(0) + "%" : "") : "⚖</b>");
+    }
+    var note = $("#rdy-note"), sc = m.scan || {};
+    if (note) note.innerHTML = sc.ts ? "<span>" + esc("оновлено") + "</span> " + esc(locHM(sc.ts)) + (sc.interval_min ? " · <span>" + esc("кожні " + sc.interval_min + " хв") + "</span>" : "") : "";
+  }
+  function loadRdy() {
+    var card = $("#rdy-card"); if (!card || RDY.busy || !pOk("sec_signals")) return Promise.resolve(null);
+    RDY.busy = true;
+    return api("/api/info/rdy").then(function (d) {
+      if (!d || !d.ok) { if (SIG_SHOW.rdy) card.style.display = "none"; return d; }
+      RDY.rows = d.rows || []; RDY.meta = d; card.style.display = ""; sigCountPaint();
+      if (SIG_SHOW.rdy) rdyRender();
+      return d;
+    }).catch(function () { return null; }).then(function (d) { RDY.busy = false; return d; });
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest) return;
+    var ib = e.target.closest("#rdy-info-btn");
+    if (ib) { var box = $("#rdy-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
+    var b = e.target.closest("#rdy-tabs button[data-d]"); if (!b) return;
+    RDY.f = b.getAttribute("data-d"); try { localStorage.setItem("vsv_rdy_f", RDY.f); } catch (x) {} rdyRender();
+  });
+  document.addEventListener("dblclick", function (e) {
+    var tr = e.target.closest ? e.target.closest("#rdy-body tr[data-sym]") : null; if (!tr) return;
+    if (e.target.closest("a,button")) return;
+    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
+  });
+  document.addEventListener("vsv:language", function () { if (RDY.rows.length) rdyRender(); });
+
   /* 🏷 07.12: права смуга, куди підписи карти не заходять — профіль
      ліквідності (коли увімкнений) + шкала цін. */
   window.VSV_LIQ_W = function () {
@@ -4576,6 +4685,7 @@
     if (!ok) { var n = $("#notify-card"); if (n) n.style.display = "none"; }
     if (!ok) { var pc = $("#pp-card"); if (pc) pc.style.display = "none"; }
     if (!ok) { var rc = $("#rec-card"); if (rc) rc.style.display = "none"; }
+    if (!ok) { var dc = $("#rdy-card"); if (dc) dc.style.display = "none"; }
     if (!ok) { var sb = $("#spb-card"); if (sb) sb.style.display = "none"; }
     var tb = $(".topbar"); if (tb) tb.style.display = ok ? "" : "none";
   }
@@ -4644,7 +4754,7 @@
   function syncAccount() { return Promise.all([refreshNotify(), refreshTrade()]); }
   function syncAll() {
     if (document.hidden) return Promise.resolve([]);
-    return Promise.all([syncMarket(), loadRec(), loadQm(), syncProfile(), syncAccount(), loadUniverse()]);
+    return Promise.all([syncMarket(), loadRec(), loadQm(), loadRdy(), syncProfile(), syncAccount(), loadUniverse()]);
   }
 
   var started = false;
@@ -4654,6 +4764,7 @@
     setInterval(function () { if (!document.hidden) syncMarket(); }, REFRESH);
     setInterval(function () { if (!document.hidden) loadRec(); }, REC_MS);
     setInterval(function () { if (!document.hidden) loadQm(); }, QM_MS);
+    setInterval(function () { if (!document.hidden) loadRdy(); }, QM_MS);
     setInterval(function () { if (!document.hidden) syncProfile(); }, PROFILE_MS);
     setInterval(function () { if (!document.hidden) syncAccount(); }, ACCOUNT_MS);
     setInterval(function () { if (!document.hidden) loadUniverse(); }, UNIVERSE_MS);
@@ -4668,7 +4779,7 @@
       var first = !started;
       startSync();
       if (first) syncAccount();
-      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm()])
+      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy()])
         .then(waitInitialCoin)
         .then(revealApp);
     }).catch(function (e) {
