@@ -5123,6 +5123,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <option value="ob">OB 15m → 5m</option><option value="plan">структура / ATR 15m</option><option value="pct">% від входу</option></select></label>
             <label title="Стоп не ближче N % від входу: тісніший стоп відсувається до цієї відстані (шум 15m не вибиває угоду). 0 = без мінімуму.">не ближче <input type="number" id="aip-sl-min" min="0" max="10" step="0.1" style="width:52px" onchange="aipSave()"> %</label>
             <label title="Стоп не далі N % від входу: задалекий підтягується. 0 = без стелі.">не далі <input type="number" id="aip-sl-max" min="0" max="20" step="0.1" style="width:52px" onchange="aipSave()"> %</label>
+            <label title="🏃 Анти-погоня: BTC за останні 4 год уже пройшов ≥ N % у бік угоди → рух відбувся, вхід запізнілий. За 616 угодами такі входи дали −0.42% у середньому (38% у плюсі). 0 = вимкнено.">🏃 BTC 4 год ≥ <input type="number" id="aip-chase" min="0" max="20" step="0.5" style="width:52px" onchange="aipSave()"> %</label>
+            <label title="⏸ Пауза після збитку: після збиткової угоди ШІ по монеті новий вхід по ній не раніше ніж через N хв. Повторні входи ≤ 60 хв після збитку дали −0.55% (39% у плюсі). 0 = вимкнено.">⏸ після збитку <input type="number" id="aip-loss-cd" min="0" max="1440" step="10" style="width:56px" onchange="aipSave()"> хв</label>
             <label title="🎯 Впевненість мозку (0-100) = 40% сила сценарію входу (бал аномалій) + 20% натяг Пружини в бік угоди + 25% старші TF 1h/4h за угодою + 15% участь обсягу. Нижче порогу — вхід не беремо. 0 = вимкнено.">🎯 впевненість ≥ <input type="number" id="aip-min-conf" min="0" max="100" step="1" style="width:52px" onchange="aipSave()"></label>
             <label class="sm-checkbox" title="📐 Контроль R:R (14.12, за замовчуванням ВИМК). Увімкнено → вхід ШІ лише коли R після комісій ≥ 1.3 (і в мозку графіка, і після стопа). Вимкнено → R лише рахується (план угоди, лог, тінь, база еталонів) і вхід не блокує."><input type="checkbox" id="aip-rr-gate" onchange="aipSave()"> 📐 контроль R:R ≥ 1.3</label>
         </div>
@@ -7560,7 +7562,7 @@ function aipApply(d) {
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
-        vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf);
+        vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf); vl('aip-chase', a.chase_btc_pct); vl('aip-loss-cd', a.loss_cooldown_min);
         vl('aip-et-sim', a.etalon_min_sim); vl('aip-et-p', a.etalon_min_p);
         document.querySelectorAll('[data-aip-side]').forEach(c => c.classList.toggle('on', a[c.dataset.aipSide] !== false));
         const sc = g('aip-scen');
@@ -7728,11 +7730,19 @@ function _aipSelfLearnHTML(L) {
     return `<div>${head}</div>`
         + (bnt ? `<div title="Усі готові точки входу (і відсічені воротами) за положенням відносно банерів у момент точки: тінь 8 год, ✅ = +1.5R раніше −1R. Так видно, чи ворота за банерами рятують від поганих входів, чи ріжуть хороші.">🧭 банери: ${bnt}</div>` : '<div style="color:#6b7280">🧭 банери: даних ще немає — кожна готова точка пишеться в тінь разом зі станом банерів</div>')
         + cft
+        + _aipChaseHTML(L.chase)
         + _aipVob5HTML(L.vob5)
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
         + (exv ? `<div>виходи (тінь 4 год): ${exv}</div>` : '')
         + _aipOvobHTML(L.ovob, L.last_ovob);
+}
+// 🏃 Анти-погоня (15.12): точки входу за рухом BTC за 4 год у бік угоди
+function _aipChaseHTML(c) {
+    c = c || {};
+    const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
+    if (!c.against && !c.flat && !c.with_1_2 && !c.with_2) return '';
+    return `<div title="Усі готові точки входу за рухом BTC за 4 год у бік угоди в момент точки (тінь 8 год). Так видно, чи ворота «🏃 погоня» відсікають запізнілі входи.">🏃 BTC за 4 год: проти угоди ${gl(c.against)} · флет ${gl(c.flat)} · у бік 1–2% ${gl(c.with_1_2)} · у бік ≥2% ${gl(c.with_2)}</div>`;
 }
 // 📦 Підтвердження входу VOB 5m (09.12): що дали точки за результатом очікування
 function _aipVob5HTML(v) {
@@ -7846,7 +7856,7 @@ async function aipSave() {
         discharge_tf: (g('aip-dis-tf') || {}).value || '1h', discharge_bars_15m: n('aip-dis-bars15', 2),
         rdy_filter: (g('aip-rdy') || {}).value || 'off',
         banner_filter: (g('aip-banner') || {}).value || 'smc_rdy',
-        sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 2), min_conf: n('aip-min-conf', 40), learning_enabled: !!(g('aip-learn') || {}).checked,
+        sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 2), min_conf: n('aip-min-conf', 40), chase_btc_pct: n('aip-chase', 2), loss_cooldown_min: n('aip-loss-cd', 60), learning_enabled: !!(g('aip-learn') || {}).checked,
         etalon_enabled: !!(g('aip-etalon') || {}).checked, etalon_min_r: n('aip-et-r', 1.5),
         etalon_min_sim: n('aip-et-sim', 0.35), etalon_min_p: n('aip-et-p', 0.6), cleanup_enabled: !!(g('aip-clean') || {}).checked,
         self_learning: !!(g('aip-self') || {}).checked,

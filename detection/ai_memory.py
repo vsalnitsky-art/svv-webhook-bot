@@ -88,18 +88,21 @@ _CLASSES = (
     ('discharge', ('💥 розряд не підтверджено',)),
     ('conf', ('🎯 впевненість',)),
     ('flip', ('перевертання',)),
+    ('chase', ('🏃 погоня',)),
+    ('cooldown', ('⏸ пауза після збитку',)),
     ('charge', ('монета не в роботі ШІ',)),
 )
 # ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
 OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
-               'discharge', 'conf', 'flip')
+               'discharge', 'conf', 'flip', 'chase', 'cooldown')
 NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'banner')
 CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
             'discharge': '💥 розряд не підтверджено', 'conf': '🎯 впевненість', 'flip': 'перевертання',
-            'charge': 'заряд', 'other': 'інше'}
+            'charge': 'заряд', 'chase': '🏃 погоня за рухом BTC', 'cooldown': '⏸ пауза після збитку',
+            'other': 'інше'}
 
 
 def block_class(reason) -> str:
@@ -165,7 +168,7 @@ def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
             'feat': dict(sl_rec.get('feat') or {}),
             'ctx': _slim(dict(ctx or {}, px=sl_rec.get('px'), risk=sl_rec.get('risk'),
                               dis_tf=sl_rec.get('dis_tf'), dis_state=sl_rec.get('dis_state'),
-                              vob15=sl_rec.get('vob15'))),
+                              vob15=sl_rec.get('vob15'), btc4=sl_rec.get('btc4'))),
             'path': None}
 
 

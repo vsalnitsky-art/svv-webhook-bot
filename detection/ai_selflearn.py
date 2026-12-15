@@ -117,6 +117,17 @@ BANNER_UA = {'smc_with': '✅ за SMC Forecast', 'smc_against': '⛔ проти
              'none': '⚖ обидва без напрямку'}
 
 
+def CHASE_BUCKET(m: float) -> str:
+    """Кошик руху BTC за 4 год у бік угоди (%). ЧИСТА."""
+    if m < -1:
+        return 'against'
+    if m <= 1:
+        return 'flat'
+    if m < 2:
+        return 'with_1_2'
+    return 'with_2'
+
+
 def entry_new(S, side, scen, t, px, risk_pct=None, feat=None, conf=None,
               src='ai', dis=None, block='', banner=None, conflict=False) -> Optional[Dict]:
     """Тіньовий запис готової точки входу. ЧИСТА. `banner` / `conflict` — для
@@ -512,6 +523,16 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         rs = [r for r in done if r.get('vob5') == a]
         if rs:
             v5[a] = _grp(rs)
+    # 🏃 15.12: точки входу за рухом BTC за 4 год у бік угоди (анти-погоня)
+    ch = {}
+    for r in done:
+        b = _f(r.get('btc4'))
+        if b is None:
+            continue
+        m = b * _sg(r.get('side'))
+        k = CHASE_BUCKET(m)
+        ch.setdefault(k, []).append(r)
+    ch = {k: _grp(v) for k, v in ch.items()}
     ex: Dict[str, Dict] = {}
     xd = [r for r in exits or [] if r.get('done') and r.get('res')]
     for v in sorted({r.get('verdict') or '?' for r in xd}):
@@ -540,7 +561,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
-            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5,
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch,
             'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},

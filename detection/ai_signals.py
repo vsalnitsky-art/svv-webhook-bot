@@ -91,6 +91,14 @@ AI_DEFAULTS = {
     # ≥ ai_brain.MIN_NET_RR (1.3); вимкнено → R лише рахується і записується.
     'rr_gate': False,
     'min_conf': 40,            # 🎯 впевненість мозку ≥ N, інакше вхід не беремо (0 = вимк)
+    # 🏃 АНТИ-ПОГОНЯ (15.12, аналіз 616 угод): BTC за 4 год уже пройшов ≥ N % у бік
+    # угоди → рух відбувся, вхід запізнілий (такі угоди: −0.42% у середньому, 38% у
+    # плюсі проти +0.2% / 58% решти). 0 = вимкнено.
+    'chase_btc_pct': 2.0,
+    # ⏸ ПАУЗА ПІСЛЯ ЗБИТКУ (15.12): повторний вхід по тій самій монеті ≤ 60 хв після
+    # збиткової угоди ШІ дав −0.55% / 39% у плюсі (36 угод; кейс PIEVERSE / GRASS 15.12:
+    # два SL поспіль за 50 хв). 0 = вимкнено.
+    'loss_cooldown_min': 60,
     # 🧩 Фільтр за блоком «VSV-Готовність» (23.11): off · banner (бік угоди =
     # банер) · coin (вкладка монети = бік) · both (обидва).
     # 07.12 → деф. off: угоди ПРОТИ банера дали +1.36% у середньому (25), за
@@ -342,7 +350,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('etalon_min_p', 0.3, 0.95, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
                             ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
-                            ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int)):
+                            ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int),
+                            ('chase_btc_pct', 0.0, 20.0, float), ('loss_cooldown_min', 0, 1440, int)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
@@ -395,9 +404,63 @@ def _mem():
     return _sib('ai_memory')
 
 
+CHASE_SEC = 4 * 3600           # 🏃 вікно руху BTC для анти-погоні
+
+
+def btc_move_pct(bars: Optional[List[Dict]], sec: int = CHASE_SEC) -> Optional[float]:
+    """Зміна ціни (%) за останні `sec` по ЗАКРИТИХ 1h-свічках: закриття останньої
+    свічки проти закриття свічки `sec` тому. Мало свічок → None. ЧИСТА."""
+    n = int(sec // 3600)
+    rows = [b for b in (bars or []) if _bar_close(b) is not None]
+    if n < 1 or len(rows) < n + 1:
+        return None
+    a, b = _bar_close(rows[-1 - n]), _bar_close(rows[-1])
+    return round((b - a) / a * 100.0, 3) if a else None
+
+
+def _bar_close(b) -> Optional[float]:
+    for k in ('p', 'close', 'c'):
+        try:
+            v = float((b or {}).get(k))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if v > 0:
+            return v
+    return None
+
+
+def chase_block(side: str, btc_move: Optional[float], max_pct) -> str:
+    """🏃 Анти-погоня (15.12): BTC за 4 год уже пройшов ≥ `max_pct` % у бік угоди →
+    рух відбувся, вхід запізнілий. Немає даних / 0 → не блокує. ЧИСТА."""
+    try:
+        mx = float(max_pct or 0)
+    except (TypeError, ValueError):
+        mx = 0.0
+    if mx <= 0 or btc_move is None:
+        return ''
+    sg = 1.0 if str(side).upper() == 'LONG' else -1.0
+    if sg * float(btc_move) >= mx:
+        return (f'🏃 погоня: BTC за 4 год {float(btc_move):+.2f}% у бік угоди ≥ {mx:g}% — '
+                f'рух уже відбувся, вхід запізнілий')
+    return ''
+
+
+def loss_cooldown_block(loss_t, now: float, minutes) -> str:
+    """⏸ Пауза після збитку по монеті (15.12). ЧИСТА."""
+    try:
+        cd, lt = float(minutes or 0) * 60, float(loss_t or 0)
+    except (TypeError, ValueError):
+        return ''
+    if cd <= 0 or lt <= 0 or now - lt >= cd:
+        return ''
+    ago, left = int((now - lt) // 60), int((cd - (now - lt)) // 60) + 1
+    return (f'⏸ пауза після збитку: угода ШІ по монеті закрилась у мінус {ago} хв тому — '
+            f'повтор не раніше ніж через {left} хв')
+
+
 def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
                            discharge=None, scen_key='', learned=None, knn_ok=False,
-                           banner=None) -> tuple:
+                           banner=None, btc_move=None, loss_t=None) -> tuple:
     """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
     Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
     КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
@@ -408,7 +471,8 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
     skip, notes = set(), []
     for _ in range(10):
         why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
-                             discharge=discharge, scen_key=scen_key, skip=skip, banner=banner)
+                             discharge=discharge, scen_key=scen_key, skip=skip, banner=banner,
+                             btc_move=btc_move, loss_t=loss_t)
         if not why:
             return '', notes
         cls = m.block_class(why)
@@ -428,7 +492,7 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
                    eb: Optional[Dict], open_n: int, opens: List[float],
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
                    discharge: Optional[Dict] = None, scen_key: str = '',
-                   skip=(), banner: Optional[Dict] = None) -> str:
+                   skip=(), banner: Optional[Dict] = None, btc_move=None, loss_t=None) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -454,6 +518,14 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
     conf = brain.get('confidence')
     if mc > 0 and conf is not None and float(conf) < mc and 'conf' not in skip:
         return f'🎯 впевненість {int(conf)} < {int(mc)}'
+    if 'chase' not in skip:
+        cb = chase_block(sd, btc_move, s.get('chase_btc_pct', 0))
+        if cb:
+            return cb
+    if 'cooldown' not in skip:
+        lb = loss_cooldown_block(loss_t, now, s.get('loss_cooldown_min', 0))
+        if lb:
+            return lb
     sig = ep.get('signal') or {}
     if sig.get('own') and 'episode' not in skip:
         return f"у цьому епізоді заряду вже була угода ШІ ({sig.get('side')})"
@@ -3070,6 +3142,7 @@ class AiEngine:
         self._anom_sent: Dict[str, float] = {}   # 'S|side|key|last_t' → коли надіслано
         self._anom_marks: Dict[str, List[Dict]] = {}   # ⚠ позначки на графіку (24.11)
         self._anom_last: Dict[str, float] = {}   # 'S|side' → останнє надсилання
+        self._loss_at: Dict[str, float] = {}     # ⏸ S → коли угода ШІ закрилась у мінус
         self.db = db
         self._md = md
         self._sc = scanner
@@ -4054,7 +4127,7 @@ class AiEngine:
                                         or self._entry_block(ep, best['side'], s, bc, view[S]['etalon'],
                                                              _open_n, self._ai_last.get(S), now, rdy=rv,
                                                              discharge=ds, scen_key=_skey, kn=kn,
-                                                             banner=bn)[0])
+                                                             banner=bn, S=S)[0])
                 if conflict:
                     view[S]['block'] = conflict
                 if _vdir_block:
@@ -4319,7 +4392,7 @@ class AiEngine:
             banner = self.banner_state(s, rdy)
         why, mem_notes = self._entry_block(ep, side, s, brain, eb, open_n, self._ai_last.get(S), now,
                                            rdy=rdy, discharge=discharge, scen_key=_skey, kn=kn,
-                                           banner=banner)
+                                           banner=banner, S=S)
         if scen_note:
             mem_notes = [('scenario', scen_note)] + list(mem_notes or [])
         if why:
@@ -5012,16 +5085,28 @@ class AiEngine:
             return {}
 
     def _entry_block(self, ep, side, s, brain, eb, open_n, last, now, rdy=None, discharge=None,
-                     scen_key='', kn=None, banner=None) -> tuple:
+                     scen_key='', kn=None, banner=None, S='') -> tuple:
         """Ворота входу ШІ: з пам'яттю (коли 🧠 увімкнено) або як раніше."""
+        bm = self.btc_move(now) if float(s.get('chase_btc_pct') or 0) > 0 else None
+        lt = (getattr(self, '_loss_at', {}) or {}).get(str(S or '').upper())
         if not self._mem_on(s):
             return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                   rdy=rdy, discharge=discharge, scen_key=scen_key,
-                                  banner=banner), []
+                                  banner=banner, btc_move=bm, loss_t=lt), []
         return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                       rdy=rdy, discharge=discharge, scen_key=scen_key,
                                       learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
-                                      banner=banner)
+                                      banner=banner, btc_move=bm, loss_t=lt)
+
+    def btc_move(self, now: Optional[float] = None) -> Optional[float]:
+        """🏃 Рух BTC за 4 год (%, закриті 1h-свічки). Кеш рушія (`PRO_CACHE_TTL`),
+        за потреби — один запит. Помилка → None (ворота не блокують)."""
+        now = self._clock() if now is None else now
+        try:
+            self._pro_fetch_bars('BTCUSDT', '1h', now)
+            return btc_move_pct(self.closed_bars('BTCUSDT', '1h', now))
+        except Exception:
+            return None
 
     def banner_state(self, s: Optional[Dict] = None, rdy: Optional[Dict] = None) -> Dict:
         """🧭 Напрямок банерів для воріт ШІ (07.12): спільний «VSV Forecast»
@@ -5101,6 +5186,11 @@ class AiEngine:
         r = self._sl().entry_new(S, x['side'], sc.get('key') or '', now, _px(vw, rec), risk, feat,
                                  (bc or {}).get('conf_raw', (bc or {}).get('confidence')),
                                  dis=ds, block=block, banner=banner, conflict=conflict)
+        if r is not None:
+            try:                   # 🏃 15.12: рух BTC за 4 год у момент точки (аналітика)
+                r['btc4'] = self.btc_move(now)
+            except Exception:
+                r['btc4'] = None
         if not r:
             return False
         r['k'] = key
@@ -5182,6 +5272,15 @@ class AiEngine:
 
     def selflearn_exit(self, closed: Dict) -> bool:
         """Угода ШІ закрилась → тінь «чи вийшли вчасно»."""
+        try:                       # ⏸ 15.12: пауза після збитку по монеті
+            if float(closed.get('pnl_pct') or 0) < 0 and closed.get('symbol'):
+                if not isinstance(getattr(self, '_loss_at', None), dict):
+                    self._loss_at = {}
+                self._loss_at[str(closed['symbol']).upper()] = float(closed.get('closed_at') or self._clock())
+                self._loss_at = {k: v for k, v in self._loss_at.items()
+                                 if self._clock() - v < 86400}
+        except (TypeError, ValueError):
+            pass
         try:                       # 🛑 тінь стопів і утримання в мінусі (07.12)
             _sn = getattr(self._sl(), 'sls_new', None)
             rec_s = _sn(closed) if _sn else None
@@ -5334,6 +5433,7 @@ class AiEngine:
             self.db.set_setting(DB_STATE, {'eps': self._eps, 'anom_sent': self._anom_sent,
                                            'anom_marks': self._anom_marks,
                                            'anom_last': self._anom_last,
+                                           'loss_at': getattr(self, '_loss_at', {}),
                                            'ai_opens': self._ai_opens[-50:],
                                            'ai_last': self._ai_last,
                                            'cleanup_at': self._cleanup_at,
@@ -5379,7 +5479,8 @@ class AiEngine:
             if isinstance(am, dict):
                 self._anom_marks = {str(k).upper(): [m for m in v if isinstance(m, dict)]
                                     for k, v in am.items() if isinstance(v, list)}
-            for k, attr in (('anom_sent', '_anom_sent'), ('anom_last', '_anom_last')):
+            for k, attr in (('anom_sent', '_anom_sent'), ('anom_last', '_anom_last'),
+                            ('loss_at', '_loss_at')):
                 v = st.get(k)
                 if isinstance(v, dict):
                     setattr(self, attr, {str(a): float(b) for a, b in v.items()
