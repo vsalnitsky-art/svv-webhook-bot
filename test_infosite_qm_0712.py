@@ -79,7 +79,8 @@ def test_near_rows_only_near_entry_and_fresh():
             _row(stage='retest', v5={'state': 'wait5'}), _row(stage='retest', key='X2'),
             _row(stage='signal', sig_t=0), _row(stage='broken')]
     out = ip.qm_near_rows(rows, now=ip.QM_SIG_FRESH + 10, prices={'XAGUSDT': 46.2})
-    assert [r['stage'] for r in out] == ['retest', 'mss']
+    # 15.12: MSS без ретесту зони на сайті НЕ показуємо
+    assert [r['stage'] for r in out] == ['retest']
     for k in ('h1', 'l1', 'mss', 'plan', 'act', 'price', 'times'):
         assert k in out[0]
 

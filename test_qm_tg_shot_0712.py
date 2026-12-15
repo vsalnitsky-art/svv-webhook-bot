@@ -27,7 +27,7 @@ def test_late_and_past_tp1_are_hidden():
     rows = ip.qm_near_rows([_row('mss')], 2000, prices={'STRKUSDT': 0.05106})
     assert rows == []
     # ціна пішла від входу, але ще до TP1 → запізно → теж не показуємо
-    r = _row('mss', tp1=0.060)
+    r = _row('retest', tp1=0.060, v5={'state': 'wait5'})
     assert ip.qm_actuality('SHORT', ip.qm_plan(r), 0.0660)['state'] == 'late'
     assert ip.qm_near_rows([r], 2000, prices={'STRKUSDT': 0.0660}) == []
     # біля QML → можна входити

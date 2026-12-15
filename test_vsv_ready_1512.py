@@ -48,7 +48,7 @@ def test_page_has_chip_card_and_translations():
     assert 'data-sig="rdy"' in html and 'id="rdy-card"' in html and 'VSV READY' in html
     assert 'VSV-Готовність' not in html     # своя назва кнопки (вимога 15.12)
     js = open(os.path.join(ROOT, 'infosite/js/app.js'), encoding='utf-8').read()
-    assert 'var SIG_KINDS = ["vsv", "qm", "rdy"]' in js and 'api("/api/info/rdy")' in js
+    assert 'var SIG_KINDS = ["rdy", "qm", "vsv"]' in js and 'api("/api/info/rdy")' in js
     i18n = open(os.path.join(ROOT, 'infosite/js/i18n-ui.js'), encoding='utf-8').read()
     tail = i18n[i18n.index('15.12: VSV READY'):]
     for k in ('VSV READY — сетапи, що готуються до руху', 'Сетап готовий — чекаємо тригер', 'перевага +{} п.п.'):
@@ -63,6 +63,34 @@ def test_sig_pick_js():
     code = js[a:b] + '\nconsole.log(JSON.stringify([sigPick({rdy:true,vsv:false,qm:false}),sigPick({qm:true,vsv:false}),sigPick({}),sigPick({vsv:true,qm:true,rdy:true})]));'
     r = subprocess.run(['node', '-e', code], capture_output=True, text=True)
     assert json.loads(r.stdout) == ['rdy', 'qm', 'vsv', 'vsv']
+
+
+
+
+def test_ready_banner_only_order_names_qm_retest_1512():
+    """15.12 (друга правка): READY — лише монети за банером, без вкладок і «Стану сетапу»;
+    порядок кнопок READY · Quasimodo · SIGNALS BOT; QM на сайті лише після ретесту;
+    «⚖ збір даних» → «накопичення» з перекладом."""
+    import json, re, subprocess
+    js = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
+    html = open(os.path.join(ROOT, 'infosite', 'index.html'), encoding='utf-8').read()
+    assert 'id="rdy-tabs"' not in html and 'Стан сетапу' not in html and 'rdyState' not in js
+    i, q, v = (html.index('data-sig="%s"' % k) for k in ('rdy', 'qm', 'vsv'))
+    assert i < q < v and '<span>READY</span>' in html and '<span>SIGNALS BOT</span>' in html
+    a = js.index('function rdyBanner'); b = js.index('\n  }', a) + 4
+    code = js[a:b] + ('\nconsole.log(JSON.stringify([rdyBanner([{side:"LONG"},{side:"SHORT"}],{dir:"SHORT"}).length,'
+                      'rdyBanner([{side:"LONG"}],{dir:"FLAT"}).length, rdyBanner([{side:"LONG"}],null).length]));')
+    r = subprocess.run(['node', '-e', code], capture_output=True, text=True, timeout=30)
+    assert json.loads(r.stdout) == [1, 0, 0]
+    ip = _ip()
+    assert ip.QM_NEAR_STAGES == ('retest', 'signal')
+    assert '"НАКОПИЧЕННЯ"' in js and 'ЗБІР ДАНИХ' not in js
+    sm = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
+    assert "'НАКОПИЧЕННЯ'" in sm
+    ui = open(os.path.join(ROOT, 'infosite', 'js', 'i18n-ui.js'), encoding='utf-8').read()
+    blk = ui[ui.index('15.12: READY за банером'):]
+    for k in ('НАКОПИЧЕННЯ', 'MSS · чекаємо ретест', 'ретест QML', 'Банер ринку без напрямку'):
+        assert blk.count(k) >= 5, k
 
 
 if __name__ == '__main__':

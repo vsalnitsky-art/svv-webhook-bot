@@ -4182,7 +4182,7 @@
     var icon = SPB_ICON[b.ex] || "", head = '<div class="spb-h">' + icon + '<span class="spb-lab">' + esc(b.label) + "</span>";
     if (!b.ok) return head + '</div><div class="spb-empty muted">ще немає даних</div>';
     var dir = b.lean === "LONG" || b.lean === "SHORT", pl = Math.max(0, Math.min(100, Number(b.prob_long) || 50)), ps = 100 - pl;
-    var st = b.lean === "LONG" ? ['<span class="spb-dot up"></span>LONG', "up"] : (b.lean === "SHORT" ? ['<span class="spb-dot dn"></span>SHORT', "dn"] : ["⚖ " + (b.enough ? "РІВНОВАГА" : "ЗБІР ДАНИХ"), "flat"]);
+    var st = b.lean === "LONG" ? ['<span class="spb-dot up"></span>LONG', "up"] : (b.lean === "SHORT" ? ['<span class="spb-dot dn"></span>SHORT', "dn"] : ["⚖ " + (b.enough ? "РІВНОВАГА" : "НАКОПИЧЕННЯ"), "flat"]);
     var tip = "▲ LONG " + pl.toFixed(1) + "% · ▼ SHORT " + ps.toFixed(1) + "%";
     // Ширина кольору відповідає відсотку напрямку; центральний колір — колір LONG/SHORT.
     var right = b.ex === "bybit", longCol = "#08775b", shortCol = "#a92b3c";
@@ -4290,7 +4290,7 @@
 
   /* ── Вибір джерела сигналів: завжди активний лише один режим. ── */
   /* 15.12: третє джерело — VSV READY (сетапи банера готовності бота). */
-  var SIG_KINDS = ["vsv", "qm", "rdy"];
+  var SIG_KINDS = ["rdy", "qm", "vsv"];
   function sigOne(k) { var o = {}; SIG_KINDS.forEach(function (x) { o[x] = x === k; }); return o; }
   function sigPick(o) {   // ЧИСТА: {kind: bool} → обране джерело (одне)
     o = o || {};
@@ -4303,7 +4303,7 @@
   /* 14.12: лічильники на перемикачі «Показувати сигнали» — лише коли сигнали є. */
   function sigCounts() {
     return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0,
-             rdy: (RDY && RDY.rows) ? RDY.rows.length : 0 };
+             rdy: (RDY && RDY.rows) ? rdyBanner(RDY.rows, (RDY.meta || {}).bias).length : 0 };
   }
   function sigCountPaint() {
     var n = sigCounts();
@@ -4573,8 +4573,14 @@
   window.VSV_QM = { roadmap: qmRoadmap, openServer: qmOpenServer };
 
   /* ── 🎯 VSV READY (15.12): сетапи, що готуються до руху (банер готовності бота) ── */
-  var RDY = { rows: [], f: "all", meta: null, busy: false };
-  try { RDY.f = localStorage.getItem("vsv_rdy_f") || "all"; } catch (e) {}
+  var RDY = { rows: [], meta: null, busy: false };
+  /* ЧИСТА (15.12): лише монети в поточному напрямку банера готовності; банер без
+     напрямку → нічого (вкладок Усі / LONG / SHORT / HOT більше немає). */
+  function rdyBanner(rows, bias) {
+    var dir = bias && bias.dir;
+    if (dir !== "LONG" && dir !== "SHORT") return [];
+    return (rows || []).filter(function (r) { return r && r.side === dir; });
+  }
   var RDY_GRADE_COL = { "ВІДМІННИЙ": "#2dd4bf", "ХОРОШИЙ": "#4ade80", "СЕРЕДНІЙ": "#94a3b8" };
   function rdyScoreCell(r) {
     var v = Number(r.score); if (!isFinite(v)) return '<span class="muted">—</span>';
@@ -4599,14 +4605,6 @@
     };
     return one("1H", r.f1) + one("4H", r.f4);
   }
-  function rdyState(r) {
-    var n = (r.f1 === r.side ? 1 : 0) + (r.f4 === r.side ? 1 : 0);
-    if (r.in_trade) return '<span class="status-inline">В угоді бота</span>';
-    if (r.hot) return '<span class="status-inline pos">Сетап готовий — чекаємо тригер</span>';
-    if (n === 2) return '<span class="status-inline warn">Формується · старші TF за напрямком</span>';
-    if (n === 0 && (r.f1 || r.f4)) return '<span class="status-inline">Формується · старші TF ще проти</span>';
-    return '<span class="status-inline">Формується</span>';
-  }
   function rdyRow(r) {
     var sd = r.side === "LONG", chg = r.chg == null ? null : Number(r.chg);
     var chgCls = chg == null ? "muted" : chg > 0 ? "pos" : chg < 0 ? "neg" : "muted";
@@ -4616,22 +4614,15 @@
       "<td>" + rdyScoreCell(r) + "</td><td>" + rdyLsCell(r) + "</td>" +
       '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "—") + "</td>" +
       '<td class="r">' + qmFp(r.price) + '<br><small class="' + chgCls + '">' + (chg == null ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(2) + "%") + "</small></td>" +
-      "<td>" + rdyFcCell(r) + "</td><td>" + rdyState(r) + "</td></tr>";
+      "<td>" + rdyFcCell(r) + "</td></tr>";
   }
   function rdyRender() {
-    var rows = RDY.rows || [], n = { all: rows.length, LONG: 0, SHORT: 0, hot: 0 };
-    rows.forEach(function (r) { n[r.side] = (n[r.side] || 0) + 1; if (r.hot) n.hot++; });
-    var lbl = { all: "Усі", LONG: "LONG", SHORT: "SHORT", hot: "HOT" };
-    document.querySelectorAll("#rdy-tabs button[data-d]").forEach(function (b) {
-      var d = b.getAttribute("data-d");
-      var dot = d === "LONG" ? '<span class="dir-dot long" aria-hidden="true"></span>' : d === "SHORT" ? '<span class="dir-dot short" aria-hidden="true"></span>' : "";
-      b.innerHTML = dot + esc(lbl[d]) + " (" + (n[d] || 0) + ")"; b.classList.toggle("on", d === RDY.f);
-    });
-    var vis = rows.filter(function (r) { return RDY.f === "all" || (RDY.f === "hot" ? r.hot : r.side === RDY.f); });
+    var m = RDY.meta || {}, vis = rdyBanner(RDY.rows, m.bias);
     var tb = $("#rdy-body"); if (!tb) return;
-    var m = RDY.meta || {};
+    var bd = (m.bias || {}).dir, empty = m.enabled === false ? "Блок готовності вимкнено в боті" :
+      (bd !== "LONG" && bd !== "SHORT") ? "Банер ринку без напрямку — сетапів за банером немає" : "Зараз немає сетапів, що готуються до руху";
     tb.innerHTML = vis.length ? vis.map(rdyRow).join("") :
-      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Блок готовності вимкнено в боті" : "Зараз немає сетапів, що готуються до руху") + "</td></tr>";
+      '<tr><td colspan="7" class="muted">' + esc(empty) + "</td></tr>";
     var bi = $("#rdy-bias");
     if (bi) {
       var b = m.bias || {}, dir = b.dir;
@@ -4656,8 +4647,6 @@
     if (!e.target.closest) return;
     var ib = e.target.closest("#rdy-info-btn");
     if (ib) { var box = $("#rdy-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
-    var b = e.target.closest("#rdy-tabs button[data-d]"); if (!b) return;
-    RDY.f = b.getAttribute("data-d"); try { localStorage.setItem("vsv_rdy_f", RDY.f); } catch (x) {} rdyRender();
   });
   document.addEventListener("dblclick", function (e) {
     var tr = e.target.closest ? e.target.closest("#rdy-body tr[data-sym]") : null; if (!tr) return;

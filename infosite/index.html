@@ -229,14 +229,14 @@
     <div class="sig-show pm-sec_signals" id="sig-show" hidden role="radiogroup" aria-label="Джерело сигналів">
       <span class="sig-show-t">Показувати сигнали</span>
       <div class="sig-segment">
-        <button type="button" class="sig-chip on" data-sig="vsv" role="radio" aria-checked="true" title="Радар волатильності VSV SIGNALS"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>VSV SIGNALS</span></button>
+        <button type="button" class="sig-chip" data-sig="rdy" role="radio" aria-checked="false" tabindex="-1" title="VSV READY — сетапи, що готуються до руху"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>READY</span></button>
         <button type="button" class="sig-chip" data-sig="qm" role="radio" aria-checked="false" tabindex="-1" title="Патерн Quasimodo — лише монети біля входу"><svg aria-hidden="true"><use href="#i-qm"/></svg><span class="qm-name">Quasimodo</span></button>
-        <button type="button" class="sig-chip" data-sig="rdy" role="radio" aria-checked="false" tabindex="-1" title="VSV READY — сетапи, що готуються до руху"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>VSV READY</span></button>
+        <button type="button" class="sig-chip on" data-sig="vsv" role="radio" aria-checked="true" title="Радар волатильності VSV SIGNALS"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>SIGNALS BOT</span></button>
       </div>
     </div>
     <section class="card rec-card pm-sec_signals" id="rec-card" style="display:none">
       <div class="pp-head">
-        <span class="rec-badge">VSV SIGNALS</span>
+        <span class="rec-badge">SIGNALS BOT</span>
         <button type="button" class="rec-info-btn" id="rec-info-btn" aria-expanded="false" aria-controls="rec-info" title="Що показує VSV SIGNALS"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span></button>
         <div class="pp-period" id="rec-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="charged"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h5m-2-2 2 2-2 2M21 12h-5m2-2-2 2 2 2M10 5v14M14 5v14"/></svg><span>Стиснення (0)</span></button><button type="button" data-d="impulse"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 3 8-9"/><path d="M15 5h6v6"/></svg><span>Імпульс (0)</span></button><button type="button" data-d="ai">VSV·AI (0)</button></div>
         <label class="rec-grade-filter" title="Фільтр класу VSV Score"><span>VSV Score</span><select id="rec-grade" aria-label="Ранг VSV Score"><option value="A">A — найкращі</option><option value="B">B — сильні</option><option value="C">C — помірні</option><option value="all" selected>Усі класи</option></select></label>
@@ -302,9 +302,8 @@
 
     <section class="card qm-card rdy-card pm-sec_signals sig-off" id="rdy-card" style="display:none">
       <div class="pp-head">
-        <span class="rec-badge rdy-badge"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>VSV READY</span></span>
+        <span class="rec-badge rdy-badge"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>READY</span></span>
         <button type="button" class="rec-info-btn" id="rdy-info-btn" aria-expanded="false" aria-controls="rdy-info" title="Як читати VSV READY"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span></button>
-        <div class="pp-period" id="rdy-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="LONG"><span class="dir-dot long"></span>LONG (0)</button><button type="button" data-d="SHORT"><span class="dir-dot short"></span>SHORT (0)</button><button type="button" data-d="hot">HOT (0)</button></div>
         <span class="rdy-bias" id="rdy-bias"></span>
         <span class="pp-note muted" id="rdy-note"></span>
       </div>
@@ -315,13 +314,13 @@
           <li><b>Бал сетапу</b> — бал сильнішого боку 0–100 і клас: <b>ВІДМІННИЙ</b> ≥ 70 · <b>ХОРОШИЙ</b> ≥ 53 · <b>СЕРЕДНІЙ</b> ≥ 38.</li>
           <li><b>LONG / SHORT</b> — бали обох боків поруч: видно, наскільки однозначна картина.</li>
           <li><b>Перевага</b> — різниця балів: чим більша, тим чистіший сетап.</li>
-          <li><b>HOT</b> — усі ключові блоки сетапу зійшлися без жодного вето: сетап готовий до входу.</li>
+          <li><b>Лише за банером</b> — у таблиці тільки монети в поточному напрямку банера ринку; монети протилежного боку не показуються.</li>
           <li><b>У стані</b> — скільки часу монета тримає поточний напрямок.</li>
           <li><b>Рух 15 хв</b> і <b>Прогноз 1H / 4H</b> — чи вже почався рух і чи узгоджений він зі старшими таймфреймами.</li>
         </ul>
         <p class="rec-warn">⚠ VSV READY — це підготовка до руху, а не сигнал входу. Входьте лише після власного тригера (злам структури на молодшому TF, ретест зони, реакція обсягу) і з вашим ризик-менеджментом.</p>
       </div>
-      <div class="rec-wrap qm-wrap"><table class="pp-tbl qm-tbl rdy-tbl" id="rdy-tbl"><colgroup><col style="width:13%"><col style="width:12%"><col style="width:14%"><col style="width:15%"><col style="width:9%"><col style="width:12%"><col style="width:11%"><col style="width:14%"></colgroup><thead><tr><th>Монета</th><th>Ймовірний напрямок</th><th>Бал сетапу</th><th>LONG / SHORT</th><th class="r">У стані</th><th class="r">Ціна · рух 15 хв</th><th>Прогноз 1H / 4H</th><th>Стан сетапу</th></tr></thead><tbody id="rdy-body"><tr><td colspan="8" class="muted">Завантаження…</td></tr></tbody></table></div>
+      <div class="rec-wrap qm-wrap"><table class="pp-tbl qm-tbl rdy-tbl" id="rdy-tbl"><colgroup><col style="width:16%"><col style="width:14%"><col style="width:16%"><col style="width:16%"><col style="width:10%"><col style="width:13%"><col style="width:15%"></colgroup><thead><tr><th>Монета</th><th>Ймовірний напрямок</th><th>Бал сетапу</th><th>LONG / SHORT</th><th class="r">У стані</th><th class="r">Ціна · рух 15 хв</th><th>Прогноз 1H / 4H</th></tr></thead><tbody id="rdy-body"><tr><td colspan="7" class="muted">Завантаження…</td></tr></tbody></table></div>
     </section>
     <div id="pp-anchor">
     <section class="card pp-card pm-pp" id="pp-card" style="display:none">
@@ -371,9 +370,9 @@
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=313"></script>
+  <script src="js/i18n-ui.js?v=314"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=355"></script>
+  <script src="js/app.js?v=356"></script>
   <script src="js/chart-pro.js?v=225"></script>
   <script src="js/chart-tools.js?v=279"></script>
   <script src="js/ui.js?v=326"></script>
