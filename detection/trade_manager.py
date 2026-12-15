@@ -1478,6 +1478,11 @@ def lot_fit_min(qty: float, price: float, step: float, min_qty: float = 0.0,
     return 0.0, (f'сума угоди ${qty * price:.2f} нижча за мінімум біржі '
                  f'(${max(mn, mq * price):.2f}) — збільште розмір угоди')
 
+# ↩ 15.12: поля Manual TP, які зберігає «бот контролює» на випадок повернення тумблера
+TP_SAVE_KEYS = ('manual_tp1', 'manual_tp', 'manual_tp1_src', 'manual_tp1_by',
+                'manual_tp_src', 'manual_tp_by')
+
+
 class TradeManager:
 
     # 👤 Власник екземпляра (вимога 24.11: «Trade Manager має працювати окремо
@@ -11441,6 +11446,7 @@ class TradeManager:
             pos = store.get(symbol)
             if not pos:
                 return done
+            saved = {k: pos.get(k) for k in TP_SAVE_KEYS}
             for k, lbl in (('manual_tp1', 'TP-1'), ('manual_tp', 'TP-2')):
                 v = pos.get(k)
                 try:
@@ -11451,6 +11457,8 @@ class TradeManager:
                     pos.pop(k, None)
                     done.append(lbl)
             if done:
+                # ↩ 15.12: копія рівнів людини — повертаємо, якщо тумблер вимкнуть назад
+                pos['bot_tp_saved'] = {k: saved[k] for k in saved if saved[k] is not None}
                 for k in ('manual_tp_src', 'manual_tp_by', 'manual_tp1_src', 'manual_tp1_by',
                           'pilot_tp_cleared', 'pilot_tp_set', '_tp_cleared_logged'):
                     pos.pop(k, None)
@@ -11462,6 +11470,47 @@ class TradeManager:
                     self._persist_positions()
             except Exception as e:
                 print(f"[TM] clear_manual_tps persist error: {e}")
+        return done
+
+    def restore_manual_tps(self, symbol: str, is_shadow: bool = False) -> List[str]:
+        """↩ 15.12: людина вимкнула «бот контролює» назад → повертаємо Manual TP-1 /
+        TP-2, очищені `clear_manual_tps`. Рівень, що з'явився за цей час (бот або
+        людина вже вписали інше), НЕ перезаписуємо; TP-1, що вже виконався, —
+        не повертаємо. Копія знімається."""
+        store = self._shadow_positions if is_shadow else self._positions
+        done = []
+        with self._lock:
+            pos = store.get(symbol)
+            sv = (pos or {}).get('bot_tp_saved')
+            if not pos or not isinstance(sv, dict):
+                return done
+            pos.pop('bot_tp_saved', None)
+            for k, lbl, extra in (('manual_tp1', 'TP-1', ('manual_tp1_src', 'manual_tp1_by')),
+                                  ('manual_tp', 'TP-2', ('manual_tp_src', 'manual_tp_by'))):
+                v = sv.get(k)
+                try:
+                    v = float(v) if v is not None else 0.0
+                except (TypeError, ValueError):
+                    v = 0.0
+                cur = pos.get(k)
+                try:
+                    busy = cur is not None and float(cur) > 0
+                except (TypeError, ValueError):
+                    busy = bool(cur)
+                if v <= 0 or busy or (k == 'manual_tp1' and pos.get('tp1_done')):
+                    continue
+                pos[k] = v
+                for e in extra:
+                    if sv.get(e) is not None:
+                        pos[e] = sv[e]
+                done.append(lbl)
+        try:
+            if is_shadow:
+                self._persist_shadow_positions()
+            else:
+                self._persist_positions()
+        except Exception as e:
+            print(f"[TM] restore_manual_tps persist error: {e}")
         return done
 
     def update_manual_mode(self, symbol: str, enabled: bool,

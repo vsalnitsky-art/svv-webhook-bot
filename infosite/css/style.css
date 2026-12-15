@@ -1475,3 +1475,18 @@ body.pp-none .pm-pp{display:none!important}
 .vsv-ask-ok{background:var(--k);color:#0b0f16;border:1px solid var(--k);box-shadow:0 4px 14px color-mix(in srgb,var(--k) 35%,transparent)}.vsv-ask-ok:hover{filter:brightness(1.08);transform:translateY(-1px)}
 .vsv-ask-b button:focus-visible{outline:2px solid color-mix(in srgb,var(--k) 70%,#fff);outline-offset:2px}
 @media (max-width:480px){.vsv-ask-b button{flex:1;min-width:0}}
+/* 15.12: журнал-гармошка (≤10 рядків, далі прокрутка) · кольори рівнів SL / TP-1 / TP-2 своїх угод */
+.ut-log-head .count-badge{margin-left:2px}
+.ut-log-head .ut-clear{margin-left:auto}
+.ut-log-head .ut-clear+.acc-caret{margin-left:8px}
+.ut-log-scroll{overflow-y:auto}
+.ut-log-scroll thead th,.ut-log-scroll tbody tr td{scroll-margin-top:0}
+.pp-tbl input.ut-lvl.ut-lvl-sl{color:var(--short);border-color:color-mix(in srgb,var(--short) 55%,var(--line))}
+.pp-tbl input.ut-lvl.ut-lvl-tp1{color:#fbbf24;border-color:color-mix(in srgb,#fbbf24 55%,var(--line))}
+.pp-tbl input.ut-lvl.ut-lvl-tp2{color:var(--long);border-color:color-mix(in srgb,var(--long) 55%,var(--line))}
+.pp-tbl input.ut-lvl:placeholder-shown{border-color:var(--line)}
+.pp-tbl input.ut-lvl.ut-lvl-sl:focus{border-color:var(--short)}
+.pp-tbl input.ut-lvl.ut-lvl-tp1:focus{border-color:#fbbf24}
+.pp-tbl input.ut-lvl.ut-lvl-tp2:focus{border-color:var(--long)}
+.pp-tbl span.ut-lvl-tp1{color:#fbbf24;font-weight:600}
+#pp-open td.pp-tp1-price{color:#fbbf24}

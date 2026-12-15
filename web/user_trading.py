@@ -159,7 +159,7 @@ def user_tm_view(t, light=False):
     else:
         v['meta'] = {**v['meta'], 'mirror_book': 'real'}
     if not light:
-        v['log'] = t.user_log(60)
+        v["log"] = t.user_log(100)
         if t.bybit is not None:
             try:
                 v['wallet'] = t.wallet_info()

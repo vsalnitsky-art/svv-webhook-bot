@@ -635,9 +635,34 @@
     return '<span class="pp-msg' + (m ? " on" : "") + (m && m.bad ? " bad" : "") + '" id="ut-real-msg">' + (m ? esc(m.t) : "") + "</span>";
   }
   // 🧾 Журнал — одразу ПІСЛЯ таблиці закритих угод (15.12), а не окремою вкладкою.
+  /* 🧾 15.12: журнал — гармошка (деф. ЗГОРНУТО, стан у localStorage['vsv_utlog_open']);
+     не більше 10 рядків, далі прокрутка; до 10 — висота за наповненням. */
+  var UTLOG_KEY = "vsv_utlog_open", UTLOG_ROWS = 10;
+  function utLogOpen() { try { return localStorage.getItem(UTLOG_KEY) === "1"; } catch (e) { return false; } }
   function utLogBlock(d) {
-    return '<h3 class="pp-h"><span class="section-title">🧾 Журнал</span>' +
-      (((d || {}).log || []).length ? '<button class="tglink-btn tr-del ut-clear" data-utclear="log">🗑 Очистити журнал</button>' : "") + "</h3>" + utLogHTML(d);
+    var n = ((d || {}).log || []).length, op = utLogOpen();
+    return '<h3 class="pp-h acc-h ut-log-head" aria-expanded="' + (op ? "true" : "false") + '"><span class="section-title">🧾 Журнал</span>' +
+      '<span class="count-badge">' + n + "</span>" +
+      (n ? '<button class="tglink-btn tr-del ut-clear" data-utclear="log">🗑 Очистити журнал</button>' : "") +
+      '<span class="acc-caret">▸</span></h3>' +
+      '<div class="ut-log-box"' + (op ? "" : ' hidden') + ">" + utLogHTML(d) + "</div>";
+  }
+  // висота вікна журналу = рівно перші 10 рядків (рядки бувають у 2 стрічки)
+  function utLogFit() {
+    document.querySelectorAll(".ut-log-box:not([hidden]) .ut-log-scroll").forEach(function (w) {
+      var tr = w.querySelectorAll("tbody tr");
+      if (tr.length <= UTLOG_ROWS) { w.style.maxHeight = ""; return; }
+      var top = w.getBoundingClientRect().top, last = tr[UTLOG_ROWS - 1].getBoundingClientRect();
+      w.style.maxHeight = Math.ceil(last.bottom - top + w.scrollTop + 1) + "px";
+    });
+  }
+  function utLogFitSoon() { (window.requestAnimationFrame || setTimeout)(utLogFit); }
+  function utLogToggle() {
+    var op = !utLogOpen();
+    try { localStorage.setItem(UTLOG_KEY, op ? "1" : "0"); } catch (e) {}
+    document.querySelectorAll(".ut-log-head").forEach(function (h) { h.setAttribute("aria-expanded", op ? "true" : "false"); });
+    document.querySelectorAll(".ut-log-box").forEach(function (b) { if (op) b.removeAttribute("hidden"); else b.setAttribute("hidden", ""); });
+    if (op) utLogFitSoon();
   }
   /* ✋ «Відкрити угоду» стоїть у шапці PAPER поруч із «Період» (15.12). Місце під
      нею тримається і на «Бот» (visibility), щоб шапка не стрибала при
@@ -649,6 +674,7 @@
     if (ob) { ob.style.display = hasOwn ? "" : "none"; ob.style.visibility = own ? "visible" : "hidden"; }
     var lg = $("#pp-log-slot");
     if (lg) lg.innerHTML = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : "";
+    utLogFitSoon();
   }
   function utSetHTML(d) {
     var tm = TR.tm || {};
@@ -688,8 +714,8 @@
   // 🌐 15.12: рядок журналу — частинами (« · »), щоб кожна перекладалась окремо
   function utLogParts(t) { return String(t).split(" · ").map(function (x) { return "<span>" + esc(x) + "</span>"; }).join('<span class="ut-log-dot"> · </span>'); }
   function utLogHTML(d) {
-    var lg = ((d || {}).log || []).slice(0, 30);
-    return '<div class="pp-wrap tr-wrap"><table class="pp-tbl"><tbody>' +
+    var lg = ((d || {}).log || []).slice(0, 200);
+    return '<div class="pp-wrap tr-wrap ut-log-scroll"><table class="pp-tbl"><tbody>' +
       (lg.map(function (e) {
         return '<tr data-chart-symbol="' + esc(e.symbol || "") + '"><td class="nw">' + esc(locDM(e.t || 0)) + '</td><td class="sym">' + esc(String(e.symbol || "").replace(/USDT$/, "")) + '</td><td class="muted ut-log-t">' + utLogParts(e.detail || e.event || "") + "</td></tr>";
       }).join("") || '<tr><td class="muted">Подій ще немає</td></tr>') + "</tbody></table></div>";
@@ -804,6 +830,8 @@
         .then(function (y) { if (y) utPost("/api/me/tm/close", { symbol: s2, book: b2 }, "✅ " + s2 + " " + trU("закрито")); });
       return;
     }
+    // 🧾 15.12: шапка журналу — гармошка (клік по 🗑 не згортає)
+    if (t.closest(".ut-log-head") && !t.closest("[data-utclear]")) { utLogToggle(); return; }
     // 🗑 15.12: очистити журнал / закриті угоди, видалити один запис
     var cl = t.closest("[data-utclear]");
     if (cl) {
@@ -854,6 +882,7 @@
       utPost("/api/me/tm/bot", { symbol: bs, book: bb, on: bOn }, "✅ " + bs + ": " + trU(bOn ? "бот контролює угоду" : "угода за вашими рівнями"))
         .then(function (d) {
           if (d && d.ok !== false && d.cleared && d.cleared.length) utMsg("✅ " + bs + ": " + trU("бот контролює угоду") + " · " + trU("очищено") + " " + d.cleared.join(", "));
+          if (d && d.ok !== false && d.restored && d.restored.length) utMsg("↩ " + bs + ": " + trU("угода за вашими рівнями") + " · " + trU("повернуто") + " " + d.restored.join(", "));
           if (typeof loadPaper === "function") loadPaper(true);
         });
       return;
@@ -3703,9 +3732,9 @@
   function utLvlPx(v) { var n = Number(v); return n > 0 ? fmtPrice(n).replace("$", "").replace(/,/g, "") : ""; }
   // ✏️ 15.12: поле рівня СВОЄЇ угоди (Enter / вихід з поля — зберегти, порожньо — зняти)
   function utLvlInput(p, book, key, val, done) {
-    if (done) return ppLvl(val, true);
+    if (done) return '<span class="ut-lvl-' + key + '">' + ppLvl(val, true) + "</span>";
     var v = utLvlPx(val);
-    return '<input type="text" inputmode="decimal" class="ut-lvl" spellcheck="false" placeholder="—" data-utlvl="' + key +
+    return '<input type="text" inputmode="decimal" class="ut-lvl ut-lvl-' + key + '" spellcheck="false" placeholder="—" data-utlvl="' + key +
       '" data-utsym="' + esc(p.symbol || "") + '" data-utbook="' + book + '" data-orig="' + esc(v) + '" value="' + esc(v) +
       '" title="Впишіть ціну і натисніть Enter · порожнє поле — зняти рівень">';
   }
@@ -3752,7 +3781,7 @@
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
         (act ? '<td class="r">' + utLvlInput(p, "paper", "sl", p.manual_sl) + '</td><td class="r">' + utLvlInput(p, "paper", "tp1", p.manual_tp1, p.tp1_done) +
           '</td><td class="r">' + utLvlInput(p, "paper", "tp2", p.manual_tp) + "</td>"
-          : ppSlCell(p) + '<td class="r pp-tp-price">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r pp-tp-price">' + ppLvl(p.manual_tp) + "</td>") +
+          : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r pp-tp-price">' + ppLvl(p.manual_tp) + "</td>") +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td>" +
         (act ? '<td class="c">' + utBotSw(p, "paper") + "</td>" : "") +
         (act ? '<td class="r nw"><button class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="paper" title="Додати до угоди (розмір — як у нової)">➕</button> ' +

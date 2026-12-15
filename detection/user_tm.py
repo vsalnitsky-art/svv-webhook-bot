@@ -745,10 +745,18 @@ def hand_bot_control(uid, email, symbol, book, on) -> Dict:
             cleared = t.clear_manual_tps(S, is_shadow=(book == 'paper')) or []
         except Exception:
             cleared = []
+    restored = []
+    if not on:
+        # ↩ 15.12: тумблер повернули назад → рівні людини, очищені при вмиканні, повертаємо
+        try:
+            restored = t.restore_manual_tps(S, is_shadow=(book == 'paper')) or []
+        except Exception:
+            restored = []
     t.log(S, 'sltp', ('🤖 бот контролює угоду' if on else
                       '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}'
-          + (' · очищено ' + ', '.join(cleared) if cleared else ''))
-    return {'ok': True, 'bot': bool(on), 'cleared': cleared}
+          + (' · очищено ' + ', '.join(cleared) if cleared else '')
+          + (' · повернуто ' + ', '.join(restored) if restored else ''))
+    return {'ok': True, 'bot': bool(on), 'cleared': cleared, 'restored': restored}
 
 
 def hand_clear(uid, email, what, book='paper', symbol=None, closed_at=None) -> Dict:
