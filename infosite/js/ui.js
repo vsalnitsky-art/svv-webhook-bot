@@ -21,6 +21,11 @@
     return target;
   }
 
+  function mainHeaderSpace() {
+    var bar = document.querySelector(".topbar");
+    return (bar ? bar.getBoundingClientRect().height : 0) + 12;
+  }
+
   document.querySelectorAll(".main-nav a").forEach(function (a) {
     a.addEventListener("click", function (e) {
       document.querySelectorAll(".main-nav a").forEach(function (x) { x.classList.remove("active"); });
@@ -33,7 +38,7 @@
       setTimeout(function () {
         var target = mainNavTarget(href);
         if (!target) return;
-        var top = target.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 12;
+        var top = target.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - mainHeaderSpace();
         var reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
         window.scrollTo({ top: Math.max(0, top), behavior: reduced ? "auto" : "smooth" });
       }, 0);
@@ -50,6 +55,42 @@
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); }
     });
   });
+
+  /* Вертикальний scrollbar починається нижче фактичної шапки таблиці.
+     Значення стосується лише вигляду: scrollTop, оновлення й дані не змінюються. */
+  function paintTableScrollbar(wrap) {
+    var head = wrap.querySelector("table > thead");
+    if (!head) return;
+    if (wrap.__vsvScrollbarHead !== head) {
+      if (wrap.__vsvScrollbarObserver) wrap.__vsvScrollbarObserver.disconnect();
+      wrap.__vsvScrollbarHead = head;
+      if (window.ResizeObserver) {
+        wrap.__vsvScrollbarObserver = new ResizeObserver(function () { paintTableScrollbar(wrap); });
+        wrap.__vsvScrollbarObserver.observe(head);
+      }
+    }
+    var height = Math.ceil(head.getBoundingClientRect().height);
+    if (height > 0) wrap.style.setProperty("--vsv-scrollbar-top", (height + 1) + "px");
+  }
+
+  function syncTableScrollbars() {
+    document.querySelectorAll(".pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll").forEach(paintTableScrollbar);
+  }
+
+  var tableScrollbarFrame = 0;
+  function queueTableScrollbars() {
+    if (tableScrollbarFrame) return;
+    tableScrollbarFrame = requestAnimationFrame(function () {
+      tableScrollbarFrame = 0;
+      syncTableScrollbars();
+    });
+  }
+
+  syncTableScrollbars();
+  window.addEventListener("resize", queueTableScrollbars, { passive: true });
+  if (window.MutationObserver) {
+    new MutationObserver(queueTableScrollbars).observe(document.body, { childList: true, subtree: true });
+  }
 
   // 14.12: варіант лого обирається ЛИШЕ на сервері бота (/api/site/logo);
   // інфосайт тільки читає його. localStorage — кеш, щоб не блимало при старті.
