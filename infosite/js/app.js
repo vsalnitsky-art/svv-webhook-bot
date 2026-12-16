@@ -40,6 +40,48 @@
 
   function $(sel) { return document.querySelector(sel); }
 
+  /* Оновлення даних не має повертати користувача на початок таблиці. Знімок
+     прив’язаний до стабільного контейнера, тому працює і коли замінюють лише
+     tbody, і коли перемальовують всю вкладку Trade Manager. */
+  var VSV_SCROLL_SEL = ".pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll,.iw-list,.rec-an-dlg,[data-vsv-scroll]";
+  function vsvScrollRestoreState(items, scope) {
+    var current = [];
+    if (scope && scope.matches && scope.matches(VSV_SCROLL_SEL)) current.push(scope);
+    if (scope && scope.querySelectorAll) Array.prototype.push.apply(current, scope.querySelectorAll(VSV_SCROLL_SEL));
+    items.forEach(function (s) {
+      var el = current[s.index];
+      if (!el || vsvScrollSignature(el) !== s.signature) return;
+      var maxTop = Math.max(0, el.scrollHeight - el.clientHeight), maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+      var top = s.atBottom ? maxTop : s.atTop ? 0 : maxTop - s.bottomGap;
+      el.scrollTop = Math.max(0, Math.min(maxTop, top));
+      el.scrollLeft = Math.max(0, Math.min(maxLeft, s.left));
+    });
+  }
+  function vsvScrollSignature(el) {
+    if (el.id) return "#" + el.id;
+    return el.tagName + "." + String(el.className || "").trim().replace(/\s+/g, ".");
+  }
+  function vsvPreserveScroll(host, update) {
+    if (!host) { update(); return; }
+    var scope = host.closest && host.closest(VSV_SCROLL_SEL);
+    if (!scope || !(scope === host || scope.contains(host))) scope = host;
+    var nodes = [];
+    if (scope.matches && scope.matches(VSV_SCROLL_SEL)) nodes.push(scope);
+    if (scope.querySelectorAll) Array.prototype.push.apply(nodes, scope.querySelectorAll(VSV_SCROLL_SEL));
+    var items = nodes.map(function (el, index) {
+      var bottomGap = Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop);
+      return { index: index, signature: vsvScrollSignature(el), left: el.scrollLeft,
+        bottomGap: bottomGap, atBottom: bottomGap <= 2 && el.scrollHeight > el.clientHeight,
+        atTop: el.scrollTop <= 1 };
+    });
+    update();
+    vsvScrollRestoreState(items, scope);
+    if (window.requestAnimationFrame) window.requestAnimationFrame(function () {
+      vsvScrollRestoreState(items, scope);
+      window.requestAnimationFrame(function () { vsvScrollRestoreState(items, scope); });
+    });
+  }
+
   function _headers(extra) {
     var h = { "Accept": "application/json" };
     var t = getTok();
@@ -657,6 +699,9 @@
   // висота вікна журналу = рівно перші 10 рядків (рядки бувають у 2 стрічки)
   function utLogFit() {
     document.querySelectorAll(".ut-log-box:not([hidden]) .ut-log-scroll").forEach(function (w) {
+      /* Прихована вкладка має нульові координати: не фіксуємо помилкові 1px,
+         а після повернення на вкладку utLogFitSoon() перерахує видимі рядки. */
+      if (!w.getClientRects().length) { w.style.maxHeight = ""; return; }
       var tr = w.querySelectorAll("tbody tr");
       if (tr.length <= UTLOG_ROWS) { w.style.maxHeight = ""; return; }
       var top = w.getBoundingClientRect().top, last = tr[UTLOG_ROWS - 1].getBoundingClientRect();
@@ -680,7 +725,7 @@
     var ob = $("#ut-open-paper");
     if (ob) { ob.style.display = hasOwn ? "" : "none"; ob.style.visibility = own ? "visible" : "hidden"; }
     var lg = $("#pp-log-slot");
-    if (lg) lg.innerHTML = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : "";
+    if (lg) vsvPreserveScroll(lg, function () { lg.innerHTML = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : ""; });
     utLogFitSoon();
   }
   function utSetHTML(d) {
@@ -790,9 +835,10 @@
       p.style.display = on ? "" : "none"; p.setAttribute("aria-hidden", on ? "false" : "true");
     });
     if (cur === "paper") ppFitTradeTables();
+    utLogFitSoon();
   }
   function utPaint() {
-    var r = $("#ut-p-real"); if (r && !utEditing(r)) r.innerHTML = utRealHTML(UT.d);
+    var r = $("#ut-p-real"); if (r && !utEditing(r)) vsvPreserveScroll(r, function () { r.innerHTML = utRealHTML(UT.d); });
     var s = $("#ut-p-set"); if (s && !(s.contains(document.activeElement) && document.activeElement.tagName === "INPUT")) s.innerHTML = utSetHTML(UT.d);
     utPaperExtrasPaint();
     var dl = $("#ut-syms"); if (dl) dl.innerHTML = (IW.wl || []).map(function (x) { return '<option value="' + esc(x.replace(/USDT$/, "")) + '">'; }).join("");
@@ -1240,6 +1286,7 @@
     if (IW_SORT === "name") sorted.sort(function (a, b) { return a.localeCompare(b); });
     if (IW_SORT === "price") sorted.sort(function (a, b) { return (Number(livePx(b)) || 0) - (Number(livePx(a)) || 0); });
     if (IW_SORT === "change") sorted.sort(function (a, b) { var av = Number((IW.rows[a] || {}).chg24), bv = Number((IW.rows[b] || {}).chg24); return (isFinite(bv) ? bv : -Infinity) - (isFinite(av) ? av : -Infinity); });
+    vsvPreserveScroll(host, function () {
     host.innerHTML = sorted.map(function (sym) {
       var r = IW.rows[sym] || {};
       var ext = r.src === "ext" ? '<small title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰</small>' : "";
@@ -1254,6 +1301,7 @@
         (r.err ? '<div class="iw-err" title="' + esc(r.err) + '">⚠ ' + esc(r.err) + "</div>" : "") + "</div>";
     }).join("");
     keepCoinIcons(host, oldIcons);
+    });
   }
 
   /* Live-оновлення лише другого рядка: назва, іконка, дзвоник і весь
@@ -3914,13 +3962,17 @@
   }
   function ppFitTradeTable(id) {
     var w = $("#" + id); if (!w) return;
-    w.style.height = "auto"; w.style.maxHeight = "none";
-    if (!w.getClientRects().length) return;
-    var head = w.querySelector("thead"), rows = Array.from(w.querySelectorAll("tbody tr")).slice(0, 10);
-    var h = head ? head.getBoundingClientRect().height : 0;
-    rows.forEach(function (r) { h += r.getBoundingClientRect().height; });
-    var horizontalBar = Math.max(0, w.offsetHeight - w.clientHeight);
-    w.style.maxHeight = Math.max(42, Math.ceil(h + horizontalBar + 2)) + "px";
+    /* Перерахунок висоти не має обнулювати перегляд: спочатку height/max-height
+       тимчасово змінюються, тож знімок прокрутки потрібен до цього reset. */
+    vsvPreserveScroll(w, function () {
+      w.style.height = "auto"; w.style.maxHeight = "none";
+      if (!w.getClientRects().length) return;
+      var head = w.querySelector("thead"), rows = Array.from(w.querySelectorAll("tbody tr")).slice(0, 10);
+      var h = head ? head.getBoundingClientRect().height : 0;
+      rows.forEach(function (r) { h += r.getBoundingClientRect().height; });
+      var horizontalBar = Math.max(0, w.offsetHeight - w.clientHeight);
+      w.style.maxHeight = Math.max(42, Math.ceil(h + horizontalBar + 2)) + "px";
+    });
   }
   function ppFitTradeTables() { ppFitTradeTable("pp-open-body"); ppFitTradeTable("pp-closed-body"); }
   window.addEventListener("resize", ppFitTradeTables);
@@ -3931,7 +3983,8 @@
     if (thb) thb.style.display = act ? "" : "none";
     if (act && utEditing($("#pp-open"))) return;   // не стираємо поле, яке зараз редагують
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="' + (act ? 13 : 11) + '" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); return; }
+    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="' + (act ? 13 : 11) + '" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
+    vsvPreserveScroll(tb, function () {
     tb.innerHTML = rows.map(function (p) {
       return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + ppTrendMark(p) + "</td>" +
@@ -3946,6 +3999,7 @@
           '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="paper" title="Закрити угоду" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button></td>' : "") + "</tr>";
     }).join("");
     ppFitTradeTable("pp-open-body");
+    });
   }
   var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", ai_lock_exit: "Фіксація прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
@@ -3985,7 +4039,8 @@
     var own = !IW.isAdmin && PP.src === "own", thd = $("#pp-closed-act"), clr = $("#pp-closed-clear");
     if (thd) thd.style.display = own ? "" : "none";
     if (clr) clr.style.display = own && rows.length ? "" : "none";
-    if (!rows.length) { tb.innerHTML = '<tr><td colspan="' + (own ? 9 : 8) + '" class="muted">Закритих угод немає</td></tr>'; ppFitTradeTable("pp-closed-body"); return; }
+    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="' + (own ? 9 : 8) + '" class="muted">Закритих угод немає</td></tr>'; ppFitTradeTable("pp-closed-body"); }); return; }
+    vsvPreserveScroll(tb, function () {
     tb.innerHTML = rows.map(function (c) {
       var pc = Number(c.pnl_pct || 0), t = new Date((c.closed_at || 0) * 1000), p2 = function (n) { return String(n).padStart(2, "0"); };
       return '<tr' + (c.partial ? ' class="pp-row-part"' : "") + ' data-chart-symbol="' + esc(c.symbol || "") + '" data-closed-trade="1" data-trade-side="' + esc(c.side || "") + '"><td><span class="dt-d">' + p2(t.getDate()) + "." + p2(t.getMonth() + 1) + "</span> <span class=\"dt-t\">" + p2(t.getHours()) + ":" + p2(t.getMinutes()) + "</span></td>" +
@@ -3997,6 +4052,7 @@
         (own ? '<td class="r">' + (c.partial ? "" : '<button type="button" class="tglink-btn tr-del ut-act" data-utdelc="' + esc(c.symbol || "") + '" data-utc="' + esc(String(c.closed_at || "")) + '" title="Видалити запис" aria-label="Видалити запис">' + uiIcon("i-x") + '</button>') + "</td>" : "") + "</tr>";
     }).join("");
     ppFitTradeTable("pp-closed-body");
+    });
   }
   function ppClosedApply() { var on = false; try { on = localStorage.getItem(PP_CL) === "1"; } catch (e) {} $("#pp-closed-body").style.display = on ? "" : "none"; $("#pp-closed-head").setAttribute("aria-expanded", on ? "true" : "false"); ppFitTradeTable("pp-closed-body"); }
   function loadPaper() {
@@ -4185,7 +4241,8 @@
   function recAnPaint(sym) {
     var m = document.getElementById("rec-an-modal");
     if (!m || m.hidden || m.dataset.sym !== sym) return;
-    m.querySelector(".rec-an-body").innerHTML = recAnHTML(sym);
+    var body = m.querySelector(".rec-an-body");
+    vsvPreserveScroll(body, function () { body.innerHTML = recAnHTML(sym); });
   }
   function recAnClose() {
     var m = document.getElementById("rec-an-modal");
@@ -4252,7 +4309,7 @@
       '<div class="rec-an-fc-n">' + esc(pr.note || "") + "</div></div>");
     h.push("<p><b>" + esc("Що очікувати далі") + "</b><br>" + esc(a.expect || "") + "</p>");
     if ((a.scenarios || []).length) {
-      h.push('<details class="rec-an-kb"><summary>' + esc("📚 Сценарії з бази VSV·AI, що збіглися") + " <small>" + a.scenarios.length + "</small></summary>");
+      h.push('<details class="rec-an-kb"><summary><span>' + esc("📚 Сценарії з бази VSV·AI, що збіглися") + ' <small>' + a.scenarios.length + '</small></span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></summary>');
       a.scenarios.forEach(function (sc) {
         h.push('<div class="rec-an-sc"><b>' + esc(sc.title) + '</b> <small class="w">' + Math.round((Number(sc.w) || 0) * 100) + "%</small><br>" + esc(sc.text) +
           '<br><small>✓ ' + esc(sc.confirm) + (sc.cancel && sc.cancel !== "—" ? " · ✗ " + esc(sc.cancel) : "") + "</small></div>");
@@ -4264,7 +4321,7 @@
     h.push("</tbody></table></section>");
     h.push('<section class="rec-an-concl"><h4>' + esc("Висновок") + "</h4><p><b>" + esc(cn.head || "") + "</b></p><p>" + esc("Зараз я б:") + "</p>" + recAnUl(cn.bullets) + (cn.acc ? '<p class="rec-an-acc">' + esc(cn.acc) + "</p>" : "") + "</section>");
     if ((d.history || []).length) {
-      h.push('<details class="rec-an-hist"><summary>' + esc("🔁 Що змінилось між аналізами") + " <small>" + d.history.length + "</small></summary>");
+      h.push('<details class="rec-an-hist"><summary><span>' + esc("🔁 Що змінилось між аналізами") + ' <small>' + d.history.length + '</small></span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></summary>');
       d.history.forEach(function (x) { h.push('<div><small>' + locHM(x.t) + "</small> " + recAnUl(x.ch) + "</div>"); });
       h.push("</details>");
     }
@@ -4286,8 +4343,10 @@
     if (tb) {
       var oldIcons = {};
       tb.querySelectorAll(".coin-ic[data-coin]").forEach(function (el) { oldIcons[el.getAttribute("data-coin")] = el; });
-      tb.innerHTML = vis.length ? vis.map(function (r) { return recRow(r); }).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
-      keepCoinIcons(tb, oldIcons);
+      vsvPreserveScroll(tb, function () {
+        tb.innerHTML = vis.length ? vis.map(function (r) { return recRow(r); }).join("") : '<tr><td colspan="9" class="muted rec-empty">' + recT(empty) + "</td></tr>";
+        keepCoinIcons(tb, oldIcons);
+      });
     }
     var c = (REC.meta || {}).counts || {}, rn = $("#rec-note");
     var da = (REC.meta || {}).dir_acc || {};
@@ -4494,15 +4553,15 @@
       b.setAttribute("aria-controls", k === "vsv" ? "rec-card" : k === "qm" ? "qm-card" : "rdy-card");
       b.setAttribute("tabindex", on ? "0" : "-1");
     });
-    var fold = $("#sig-fold-main"), foldLabel = $("#sig-fold-label"), foldedNow = !!SIG_FOLD[selected];
+    var fold = $("#sig-fold-main"), body = $("#sig-show-body"), foldedNow = !!SIG_FOLD[selected];
     if (fold) {
-      var cardId = selected === "vsv" ? "rec-card" : selected === "qm" ? "qm-card" : "rdy-card";
       fold.setAttribute("aria-expanded", foldedNow ? "false" : "true");
-      fold.setAttribute("aria-controls", cardId);
-      fold.setAttribute("title", (foldedNow ? "Розгорнути" : "Згорнути") + " таблицю активного джерела");
+      fold.setAttribute("aria-controls", "sig-show-body");
+      fold.setAttribute("title", (foldedNow ? "Розгорнути" : "Згорнути") + " блок сигналів");
       fold.classList.toggle("is-collapsed", foldedNow);
     }
-    if (foldLabel) foldLabel.textContent = foldedNow ? "Розгорнути" : "Згорнути";
+    if (body) body.hidden = foldedNow;
+    if (bar) bar.classList.toggle("is-collapsed", foldedNow);
     var rc = $("#rec-card"), qc = $("#qm-card"), dc = $("#rdy-card");
     if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv || !!SIG_FOLD.vsv);
     if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm || !!SIG_FOLD.qm);
@@ -4512,26 +4571,29 @@
     card.style.removeProperty("height"); card.style.removeProperty("overflow"); card.style.removeProperty("opacity");
   }
   function sigFoldTo(k, collapse) {
-    var card = sigSectionCard(k);
-    if (!card) { SIG_FOLD[k] = collapse; sigFoldSave(); sigShowApply(); return; }
+    var body = $("#sig-show-body");
+    if (!body) { SIG_FOLD[k] = collapse; sigFoldSave(); sigShowApply(); return; }
+    if (body._sigAnimation) { body._sigAnimation.cancel(); body._sigAnimation = null; sigFoldCleanup(body); }
     var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduce || typeof card.animate !== "function") {
+    if (reduce || typeof body.animate !== "function") {
       SIG_FOLD[k] = collapse; sigFoldSave(); sigShowApply(); return;
     }
     if (collapse) {
-      if (card.classList.contains("sig-off")) { SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); return; }
-      var h0 = card.getBoundingClientRect().height;
-      card.style.overflow = "hidden";
-      var a0 = card.animate([{ height: h0 + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: "cubic-bezier(.4,0,.2,1)" });
-      a0.onfinish = function () { SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); sigFoldCleanup(card); };
-      a0.oncancel = function () { sigFoldCleanup(card); };
+      if (body.hidden) { SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); return; }
+      var h0 = body.getBoundingClientRect().height;
+      body.style.overflow = "hidden";
+      var a0 = body.animate([{ height: h0 + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 220, easing: "cubic-bezier(.4,0,.2,1)" });
+      body._sigAnimation = a0;
+      a0.onfinish = function () { body._sigAnimation = null; SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); sigFoldCleanup(body); };
+      a0.oncancel = function () { body._sigAnimation = null; sigFoldCleanup(body); };
     } else {
       SIG_FOLD[k] = false; sigFoldSave(); sigShowApply();
-      var h1 = card.scrollHeight;
-      card.style.overflow = "hidden";
-      var a1 = card.animate([{ height: "0px", opacity: 0 }, { height: h1 + "px", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.4,0,.2,1)" });
-      a1.onfinish = function () { sigFoldCleanup(card); };
-      a1.oncancel = function () { sigFoldCleanup(card); };
+      var h1 = body.scrollHeight;
+      body.style.overflow = "hidden";
+      var a1 = body.animate([{ height: "0px", opacity: 0 }, { height: h1 + "px", opacity: 1 }], { duration: 240, easing: "cubic-bezier(.4,0,.2,1)" });
+      body._sigAnimation = a1;
+      a1.onfinish = function () { body._sigAnimation = null; sigFoldCleanup(body); };
+      a1.oncancel = function () { body._sigAnimation = null; sigFoldCleanup(body); };
     }
   }
   document.addEventListener("click", function (e) {
@@ -4547,6 +4609,13 @@
     if (k === "qm") loadQm();
     if (k === "rdy") loadRdy();
     saveMine({ sig_show: SIG_SHOW });
+  });
+  document.addEventListener("keydown", function (e) {
+    var h = e.target.closest ? e.target.closest("#sig-fold-main") : null;
+    if (!h || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    var current = sigPick(SIG_SHOW);
+    sigFoldTo(current, !SIG_FOLD[current]);
   });
   document.addEventListener("keydown", function (e) {
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
@@ -4680,8 +4749,10 @@
     var vis = rows.filter(function (r) { return QM.f === "all" || r.side === QM.f; });
     var tb = $("#qm-body"); if (!tb) return;
     var m = QM.meta || {};
-    tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
-      '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, по яких бот ухвалює рішення про вхід") + "</td></tr>";
+    vsvPreserveScroll(tb, function () {
+      tb.innerHTML = vis.length ? vis.map(qmRow).join("") :
+        '<tr><td colspan="8" class="muted">' + esc(m.enabled === false ? "Сканер Quasimodo вимкнено в боті" : "Зараз немає монет біля входу — показуємо лише сетапи, по яких бот ухвалює рішення про вхід") + "</td></tr>";
+    });
     var note = $("#qm-note");
     if (note) note.textContent = m.tf ? "структура " + String(m.tf).toUpperCase() + " · ретест " + String(m.ltf || "").toUpperCase() : "";
   }
@@ -4873,8 +4944,10 @@
     var tb = $("#rdy-body"); if (!tb) return;
     var bd = (m.bias || {}).dir, empty = m.enabled === false ? "Блок готовності вимкнено в боті" :
       (bd !== "LONG" && bd !== "SHORT") ? "Банер ринку без напрямку — сетапів за банером немає" : "Зараз немає сетапів, що готуються до руху";
-    tb.innerHTML = vis.length ? vis.map(rdyRow).join("") :
-      '<tr><td colspan="7" class="muted">' + esc(empty) + "</td></tr>";
+    vsvPreserveScroll(tb, function () {
+      tb.innerHTML = vis.length ? vis.map(rdyRow).join("") :
+        '<tr><td colspan="7" class="muted">' + esc(empty) + "</td></tr>";
+    });
     var bi = $("#rdy-bias");
     if (bi) {
       var b = m.bias || {}, dir = b.dir;

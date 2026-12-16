@@ -68,14 +68,73 @@
       '<div class="order-ticket-symbol"><div><small>Інструмент</small><b data-order-symbol>—</b></div><span class="order-side" data-order-side>—</span></div>' +
       '<div class="order-ticket-metrics">' +
         '<div class="order-metric"><span>Entry</span><div class="order-value"><output data-order-entry>—</output></div></div>' +
-        '<div class="order-metric target"><span>Target</span><div class="order-value"><output data-order-target>—</output><small data-order-target-pct></small></div></div>' +
-        '<div class="order-metric stop"><span>Stop</span><div class="order-value"><output data-order-stop>—</output><small data-order-stop-pct></small></div></div>' +
+        '<div class="order-metric target"><label for="order-target-input">Target</label><div class="order-value"><input id="order-target-input" data-order-target type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Target" title="Введіть ціну Target і натисніть Enter"><small data-order-target-pct></small></div></div>' +
+        '<div class="order-metric stop"><label for="order-stop-input">Stop</label><div class="order-value"><input id="order-stop-input" data-order-stop type="text" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Stop" title="Введіть ціну Stop і натисніть Enter"><small data-order-stop-pct></small></div></div>' +
         '<div class="order-metric rr"><span>R:R</span><div class="order-value"><output data-order-rr>—</output></div></div>' +
       '</div>' +
-      '<div class="order-ticket-note">Рівні змінюються перетягуванням на графіку. Вхід — за поточною ціною, SL / TP — з об’єкта.</div>' +
+      '<div class="order-level-error" data-order-level-error role="status" aria-live="polite" hidden></div>' +
+      '<label class="order-label-toggle" title="Показувати або сховати підписи Entry, Target і Stop на об’єкті"><input type="checkbox" data-order-labels><span class="order-check" aria-hidden="true">' + orderIcon("i-check") + '</span><span>Показувати підпис</span></label>' +
+      '<div class="order-ticket-note">Target і Stop змінюються вручну або перетягуванням. Вхід — за поточною ціною, SL / TP — з об’єкта.</div>' +
       '<div class="order-ticket-actions" data-order-actions></div>';
+    function clearLevelError(input) {
+      if (input) { input.classList.remove("invalid"); input.removeAttribute("aria-invalid"); }
+      var err = orderTicket.querySelector("[data-order-level-error]");
+      if (err) { err.hidden = true; err.textContent = ""; }
+    }
+    function showLevelError(input, message) {
+      if (input) { input.classList.add("invalid"); input.setAttribute("aria-invalid", "true"); }
+      var err = orderTicket.querySelector("[data-order-level-error]");
+      if (err) { err.textContent = message; err.hidden = false; }
+    }
+    function commitOrderLevel(input) {
+      var kind = input && input.getAttribute("data-order-target") !== null ? "target" : input && input.getAttribute("data-order-stop") !== null ? "stop" : "";
+      var pos = activePosition(), IW = window.VSV_HOOK && window.VSV_HOOK.IW;
+      if (!kind || !pos || !IW) return;
+      var value = Number(String(input.value || "").trim().replace(/\s/g, "").replace(",", "."));
+      var name = kind === "target" ? "Target" : "Stop";
+      if (!(value > 0) || !isFinite(value)) { showLevelError(input, name + ": введіть додатне число."); return; }
+      var valid = pos.type === "short"
+        ? (kind === "target" ? value < pos.entry : value > pos.entry)
+        : (kind === "target" ? value > pos.entry : value < pos.entry);
+      if (!valid) {
+        var side = pos.type === "short" ? "SHORT" : "LONG";
+        var relation = (pos.type === "short") === (kind === "target") ? "нижче" : "вище";
+        showLevelError(input, "Для " + side + " " + name + " має бути " + relation + " Entry (" + fmtBar(pos.entry, IW) + ").");
+        return;
+      }
+      pos[kind] = value;
+      clearLevelError(input);
+      input.value = fmtBar(value, IW);
+      renderPositions(IW);
+      savePositions();
+    }
     orderTicket.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
     orderTicket.addEventListener("dblclick", function (e) { e.stopPropagation(); });
+    orderTicket.addEventListener("change", function (e) {
+      var input = e.target && e.target.closest ? e.target.closest("[data-order-target],[data-order-stop]") : null;
+      if (input) { commitOrderLevel(input); return; }
+      var labels = e.target && e.target.closest ? e.target.closest("[data-order-labels]") : null;
+      if (!labels) return;
+      var pos = activePosition(), IW = window.VSV_HOOK && window.VSV_HOOK.IW;
+      if (!pos || !IW) return;
+      pos.style = Object.assign({}, pos.style || {}, { showLabels: labels.checked });
+      savePositions();
+      renderPositions(IW);
+    });
+    orderTicket.addEventListener("keydown", function (e) {
+      var input = e.target && e.target.closest ? e.target.closest("[data-order-target],[data-order-stop]") : null;
+      if (!input) return;
+      if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); commitOrderLevel(input); }
+      else if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        var pos = activePosition(), IW = window.VSV_HOOK && window.VSV_HOOK.IW;
+        var kind = input.hasAttribute("data-order-target") ? "target" : "stop";
+        clearLevelError(input);
+        if (pos && IW) input.value = fmtBar(pos[kind], IW);
+        input.blur();
+        orderTicketPaint(IW);
+      }
+    });
     orderTicket.addEventListener("click", function (e) {
       var close = e.target && e.target.closest ? e.target.closest("[data-order-close]") : null;
       if (close) { e.preventDefault(); e.stopPropagation(); closeOrderTicket(); return; }
@@ -95,7 +154,12 @@
   function closeOrderTicket() {
     activePosId = null;
     posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.remove("is-active"); });
-    if (orderTicket) orderTicket.hidden = true;
+    if (orderTicket) {
+      orderTicket.hidden = true;
+      orderTicket._posId = null;
+      orderTicket.querySelectorAll("[data-order-target],[data-order-stop]").forEach(function (el) { el.classList.remove("invalid"); el.removeAttribute("aria-invalid"); });
+      var err = orderTicket.querySelector("[data-order-level-error]"); if (err) { err.hidden = true; err.textContent = ""; }
+    }
   }
   function selectPosition(pos) {
     if (!pos) { closeOrderTicket(); return; }
@@ -111,20 +175,31 @@
       orderTicket.hidden = true; return;
     }
     orderTicket.hidden = false;
+    if (orderTicket._posId !== pos.id) {
+      orderTicket._posId = pos.id;
+      orderTicket.querySelectorAll("[data-order-target],[data-order-stop]").forEach(function (el) { el.classList.remove("invalid"); el.removeAttribute("aria-invalid"); });
+      var levelError = orderTicket.querySelector("[data-order-level-error]"); if (levelError) { levelError.hidden = true; levelError.textContent = ""; }
+    }
     orderTicket.classList.toggle("is-short", pos.type === "short");
     orderTicket.classList.toggle("is-long", pos.type !== "short");
     var set = function (name, value) { var el = orderTicket.querySelector("[data-order-" + name + "]"); if (el) el.textContent = value; };
+    var setInput = function (name, value) {
+      var el = orderTicket.querySelector("[data-order-" + name + "]");
+      if (el && document.activeElement !== el && el.getAttribute("aria-invalid") !== "true") el.value = value;
+    };
     var targetPct = Math.abs((pos.target - pos.entry) / pos.entry) * 100;
     var stopPct = Math.abs((pos.stop - pos.entry) / pos.entry) * 100;
     var rr = targetPct / (stopPct || 1);
     set("symbol", String(pos.symbol || cs || "—").toUpperCase());
     set("side", pos.type === "short" ? "SHORT" : "LONG");
     set("entry", fmtBar(pos.entry, IW));
-    set("target", fmtBar(pos.target, IW));
-    set("stop", fmtBar(pos.stop, IW));
+    setInput("target", fmtBar(pos.target, IW));
+    setInput("stop", fmtBar(pos.stop, IW));
     set("target-pct", targetPct.toFixed(2) + "%");
     set("stop-pct", stopPct.toFixed(2) + "%");
     set("rr", rr.toFixed(2));
+    var labels = orderTicket.querySelector("[data-order-labels]");
+    if (labels) labels.checked = !!(pos.style && pos.style.showLabels === true);
     var H = window.VSV_HOOK, T = H && H.term ? H.term() : null;
     var bks = ((T && T.books) || []).filter(function (b) { return b === "paper" || b === "real"; });
     var sig = bks.join(",") + "|" + (pos.opened || "");
@@ -425,7 +500,7 @@
       wrap.style.setProperty("--pos-fill", (isFinite(Number(ps.fillOpacity)) ? Math.max(0, Math.min(1, Number(ps.fillOpacity))) * 100 : 12) + "%");
       wrap.style.setProperty("--pos-line-w", (isFinite(Number(ps.lineWidth)) ? Math.max(1, Math.min(5, Number(ps.lineWidth))) : 1) + "px");
       wrap.style.setProperty("--pos-font", (isFinite(Number(ps.fontSize)) ? Math.max(8, Math.min(18, Number(ps.fontSize))) : 9) + "px");
-      wrap.classList.toggle("pos-labels-off", ps.showLabels === false);
+      wrap.classList.toggle("pos-labels-off", ps.showLabels !== true);
 
       // Динамічний розрахунок розмірів контейнера позиції
       var pTop = Math.min(yEntry, yTarget, yStop);
@@ -1006,6 +1081,7 @@
     ["#tv-clear-pos", "i-trash", "Видалити позиції", "", "Очистити всі Long/Short"],
     ['[data-draw="cursor"]', "i-cursor", "Курсор", "Esc", "Вибір і переміщення об’єктів"],
     ['[data-draw="trend"]', "i-trend", "Трендова лінія", "", "Тягніть між двома точками"],
+    ['[data-draw="path"]', "i-path", "Траєкторія", "", "Кліки — точки · подвійний клік або права кнопка — завершити"],
     ['[data-draw="hline"]', "i-hline", "Горизонтальна лінія", "", "Клік для розміщення"],
     ['[data-draw="rect"]', "i-rect", "Прямокутник", "", "Тягніть між двома точками"],
     ['[data-draw="arc"]', "i-arc", "Дуга", "", "Початок → кінець → вигин"],
@@ -1032,36 +1108,58 @@
     if (!d) return def || "";
     return tipEsc(tipT(d).replace(/\s*\([^()]{1,8}\)\s*$/, ""));
   }
+  function placeInfoTip(el, tip) {
+    if (!el || !tip) return;
+    var r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight, gap = 8;
+    var left, top, placement = "bottom";
+    if (el.closest(".drawing-rail")) {
+      left = r.right + 9;
+      if (left + tw > window.innerWidth - 6) { left = Math.max(6, r.left - tw - 9); placement = "left"; }
+      else placement = "right";
+      top = Math.max(6, Math.min(r.top + r.height / 2 - th / 2, window.innerHeight - th - 6));
+    } else {
+      left = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 6));
+      top = r.bottom + gap;
+      if (top + th > window.innerHeight - 6) { top = Math.max(6, r.top - th - gap); placement = "top"; }
+    }
+    tip.setAttribute("data-placement", placement);
+    tip.style.left = Math.round(left) + "px";
+    tip.style.top = Math.round(top) + "px";
+  }
   function initTips() {
-    var tip = null, tm = null;
-    function hide() { clearTimeout(tm); tm = null; if (tip) { tip.remove(); tip = null; } }
+    var tip = null, tm = null, tipOwner = null;
+    function hide() {
+      clearTimeout(tm); tm = null;
+      if (tip) { tip.remove(); tip = null; }
+      if (tipOwner && tipOwner.getAttribute("aria-describedby") === "vsv-info-tip") tipOwner.removeAttribute("aria-describedby");
+      tipOwner = null;
+    }
     TIPS.forEach(function (t) {
       var el = document.querySelector(t[0]);
       if (!el) return;
       if (t[2] && !el.getAttribute("aria-label")) el.setAttribute("aria-label", t[2]);
       el.removeAttribute("title");
-      el.addEventListener("pointerenter", function () {
+      function show() {
         hide();
         tm = setTimeout(function () {
+          tipOwner = el;
           tip = document.createElement("div");
           tip.className = "tv-tip";
+          tip.id = "vsv-info-tip";
+          tip.setAttribute("role", "tooltip");
           tip.innerHTML = (t[1] ? '<svg class="tv-tip-ic"><use href="#' + t[1] + '"/></svg>' : "") +
-            '<span class="tv-tip-name">' + t[2] + "</span>" +
+            '<span class="tv-tip-name">' + tipEsc(tipT(t[2])) + "</span>" +
             (t[3] ? '<kbd class="tv-tip-kbd">' + t[3] + "</kbd>" : "") +
             (hintOf(el, t[4]) ? '<span class="tv-tip-hint">' + hintOf(el, t[4]) + "</span>" : "");
           document.body.appendChild(tip);
-          var r = el.getBoundingClientRect(), tw = tip.offsetWidth;
-          if (el.closest(".drawing-rail")) {
-            /* Кнопки лівої рейки: підказка праворуч від кнопки, по центру її висоти */
-            tip.style.left = (r.right + 9) + "px";
-            tip.style.top = Math.max(6, Math.min(r.top + r.height / 2 - tip.offsetHeight / 2, window.innerHeight - tip.offsetHeight - 6)) + "px";
-          } else {
-            tip.style.left = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 6)) + "px";
-            tip.style.top = (r.bottom + 8) + "px";
-          }
+          el.setAttribute("aria-describedby", tip.id);
+          placeInfoTip(el, tip);
         }, 380);
-      });
+      }
+      el.addEventListener("pointerenter", function (e) { if (e.pointerType !== "touch") show(); });
+      el.addEventListener("focus", show);
       el.addEventListener("pointerleave", hide);
+      el.addEventListener("blur", hide);
       el.addEventListener("pointerdown", hide);
       el.setAttribute("data-tvtip", "1");
     });
@@ -1101,19 +1199,20 @@
       }
       cur = null;
     }
-    function hide() { clearTimeout(tm); tm = null; if (tip) { tip.remove(); tip = null; } restore(); }
-    function place(el) {
-      var r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
-      var left = Math.max(6, Math.min(r.left + r.width / 2 - tw / 2, window.innerWidth - tw - 6));
-      var top = r.bottom + 8;
-      if (top + th > window.innerHeight - 6) top = Math.max(6, r.top - th - 8);
-      tip.style.left = Math.round(left) + "px"; tip.style.top = Math.round(top) + "px";
+    function hide() {
+      clearTimeout(tm); tm = null;
+      if (cur && cur.getAttribute("aria-describedby") === "vsv-info-tip") cur.removeAttribute("aria-describedby");
+      if (tip) { tip.remove(); tip = null; }
+      restore();
     }
+    function place(el) { placeInfoTip(el, tip); }
     function show(el, text) {
       var lines = String(text).split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
       if (!lines.length) return;
       tip = document.createElement("div");
       tip.className = "tv-tip tv-tip--text" + (lines.length > 1 ? " tv-tip--multi" : "");
+      tip.id = "vsv-info-tip";
+      tip.setAttribute("role", "tooltip");
       tip.setAttribute("data-i18n-ignore", "");   /* title уже перекладено — не «склеювати» рядки */
       var nm = document.createElement("span"); nm.className = "tv-tip-name"; nm.textContent = lines[0];
       tip.appendChild(nm);
@@ -1122,6 +1221,7 @@
         tip.appendChild(h);
       }
       document.body.appendChild(tip);
+      el.setAttribute("aria-describedby", tip.id);
       place(el);
     }
     var lastX = -1, lastY = -1;
@@ -1155,6 +1255,10 @@
     }
     document.addEventListener("pointerover", onMove, true);
     document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("focusin", function (e) { check(e.target); }, true);
+    document.addEventListener("focusout", function (e) {
+      if (cur && (e.target === cur || cur.contains(e.target))) hide();
+    }, true);
     /* Елемент під підказкою перемалювали: той самий текст на новому елементі —
        підказка лишається на місці (без мерехтіння), інакше — ховаємо. */
     setInterval(function () {
@@ -1163,7 +1267,7 @@
       var t = pick(at);
       if (t && t.getAttribute("title") === text) {
         cur = t; t.setAttribute("data-vtip", text); t.removeAttribute("title");
-        if (tip) place(t);
+        if (tip) { t.setAttribute("aria-describedby", tip.id); place(t); }
         return;
       }
       var hadTip = !!tip; hide();

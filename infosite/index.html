@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=356">
+  <link rel="stylesheet" href="css/style.css?v=357">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -231,23 +231,22 @@
       </section>
     </section>
 
-    <div class="sig-show pm-sec_signals" id="sig-show" hidden role="group" aria-label="Джерело сигналів">
-      <div class="sig-show-head">
-        <span class="sig-show-t">Показувати сигнали</span>
-        <button type="button" class="sig-fold-main" id="sig-fold-main" aria-expanded="true" aria-controls="rec-card" title="Згорнути таблицю активного джерела">
-          <span id="sig-fold-label">Згорнути</span><svg aria-hidden="true"><use href="#i-chevron"/></svg>
-        </button>
-      </div>
-      <div class="sig-segment" role="radiogroup" aria-label="Активне джерело">
-        <button type="button" class="sig-chip" data-sig="rdy" role="radio" aria-checked="false" tabindex="-1" title="VSV READY — сетапи, що готуються до руху"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>READY</span></button>
-        <button type="button" class="sig-chip" data-sig="qm" role="radio" aria-checked="false" tabindex="-1" title="Патерн Quasimodo — лише монети біля входу"><svg aria-hidden="true"><use href="#i-qm"/></svg><span class="qm-name">Quasimodo</span></button>
-        <button type="button" class="sig-chip on" data-sig="vsv" role="radio" aria-checked="true" title="Радар волатильності VSV SIGNALS"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>SIGNALS BOT</span></button>
-      </div>
-    </div>
+    <div class="sig-show pm-sec_signals" id="sig-show" hidden>
+      <h3 class="pp-h acc-h sig-show-head" id="sig-fold-main" role="button" tabindex="0" aria-expanded="true" aria-controls="sig-show-body" title="Згорнути блок сигналів">
+        <svg class="h-ic" aria-hidden="true"><use href="#i-chart"/></svg>
+        <span class="section-title sig-show-t">Показувати сигнали</span>
+        <span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span>
+      </h3>
+      <div class="sig-show-body" id="sig-show-body" role="region" aria-labelledby="sig-fold-main">
+        <div class="sig-segment" role="radiogroup" aria-label="Активне джерело">
+          <button type="button" class="sig-chip" data-sig="rdy" role="radio" aria-checked="false" tabindex="-1" title="VSV READY — сетапи, що готуються до руху"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>READY</span></button>
+          <button type="button" class="sig-chip" data-sig="qm" role="radio" aria-checked="false" tabindex="-1" title="Патерн Quasimodo — лише монети біля входу"><svg aria-hidden="true"><use href="#i-qm"/></svg><span class="qm-name">Quasimodo</span></button>
+          <button type="button" class="sig-chip on" data-sig="vsv" role="radio" aria-checked="true" title="Радар волатильності VSV SIGNALS"><svg aria-hidden="true"><use href="#i-chart"/></svg><span>SIGNALS BOT</span></button>
+        </div>
     <section class="card rec-card pm-sec_signals" id="rec-card" style="display:none">
       <div class="pp-head">
         <span class="rec-badge">SIGNALS BOT</span>
-        <button type="button" class="rec-info-btn" id="rec-info-btn" aria-expanded="false" aria-controls="rec-info" title="Що показує VSV SIGNALS"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span></button>
+        <button type="button" class="rec-info-btn" id="rec-info-btn" aria-expanded="false" aria-controls="rec-info" title="Що показує VSV SIGNALS"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></button>
         <div class="pp-period" id="rec-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="charged"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h5m-2-2 2 2-2 2M21 12h-5m2-2-2 2 2 2M10 5v14M14 5v14"/></svg><span>Стиснення (0)</span></button><button type="button" data-d="impulse"><svg class="vsv-phase-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17 9 11l4 3 8-9"/><path d="M15 5h6v6"/></svg><span>Імпульс (0)</span></button><button type="button" data-d="ai">VSV·AI (0)</button></div>
         <label class="rec-grade-filter" title="Фільтр класу VSV Score"><span>VSV Score</span><select id="rec-grade" aria-label="Ранг VSV Score"><option value="A">A — найкращі</option><option value="B">B — сильні</option><option value="C">C — помірні</option><option value="all" selected>Усі класи</option></select></label>
         <span class="pp-note muted" id="rec-note"></span>
@@ -288,7 +287,7 @@
     <section class="card qm-card pm-sec_signals sig-off" id="qm-card" style="display:none">
       <div class="pp-head">
         <span class="rec-badge qm-badge"><svg aria-hidden="true"><use href="#i-qm"/></svg><span class="qm-name">QUASIMODO</span></span>
-        <button type="button" class="rec-info-btn" id="qm-info-btn" aria-expanded="false" aria-controls="qm-info" title="Як читати сетап Quasimodo"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Як читати?</span></button>
+        <button type="button" class="rec-info-btn" id="qm-info-btn" aria-expanded="false" aria-controls="qm-info" title="Як читати сетап Quasimodo"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Як читати?</span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></button>
         <div class="pp-period" id="qm-tabs"><button type="button" data-d="all">Усі (0)</button><button type="button" data-d="LONG"><span class="dir-dot long"></span>LONG (0)</button><button type="button" data-d="SHORT"><span class="dir-dot short"></span>SHORT (0)</button></div>
         <button type="button" class="qm-tg-btn" id="qm-tg-btn" aria-pressed="false" title="Сповіщення в Telegram: QM готовий до входу"><svg aria-hidden="true"><use href="#i-bell-off"/></svg><span>Telegram</span></button>
         <span class="pp-note muted" id="qm-note"></span>
@@ -313,7 +312,7 @@
     <section class="card qm-card rdy-card pm-sec_signals sig-off" id="rdy-card" style="display:none">
       <div class="pp-head">
         <span class="rec-badge rdy-badge"><svg aria-hidden="true"><use href="#i-rdy"/></svg><span>READY</span></span>
-        <button type="button" class="rec-info-btn" id="rdy-info-btn" aria-expanded="false" aria-controls="rdy-info" title="Як читати VSV READY"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span></button>
+        <button type="button" class="rec-info-btn" id="rdy-info-btn" aria-expanded="false" aria-controls="rdy-info" title="Як читати VSV READY"><svg aria-hidden="true"><use href="#i-info"/></svg><span>Що це?</span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></button>
         <span class="rdy-bias" id="rdy-bias"></span>
         <span class="pp-note muted" id="rdy-note"></span>
       </div>
@@ -332,6 +331,8 @@
       </div>
       <div class="rec-wrap qm-wrap"><table class="pp-tbl qm-tbl rdy-tbl" id="rdy-tbl"><colgroup><col style="width:16%"><col style="width:14%"><col style="width:16%"><col style="width:16%"><col style="width:10%"><col style="width:13%"><col style="width:15%"></colgroup><thead><tr><th>Монета</th><th>Ймовірний напрямок</th><th>Бал сетапу</th><th>LONG / SHORT</th><th class="r">У стані</th><th class="r">Ціна · рух 15 хв</th><th>Прогноз 1H / 4H</th></tr></thead><tbody id="rdy-body"><tr><td colspan="7" class="muted">Завантаження…</td></tr></tbody></table></div>
     </section>
+      </div>
+    </div>
     <div id="pp-anchor">
     <section class="card pp-card pm-pp" id="pp-card" style="display:none">
       <div class="pp-head">
@@ -358,12 +359,12 @@
     </div>
 
     <section class="card" id="trade-card" style="display:none">
-      <h2 class="acc-h" id="trade-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic"><use href="#i-sliders"/></svg><span id="trade-title">Мій Trade Manager</span><span class="tr-state" id="trade-state"></span><span class="acc-caret">▸</span></h2>
+      <h2 class="acc-h" id="trade-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic"><use href="#i-sliders"/></svg><span id="trade-title">Мій Trade Manager</span><span class="tr-state" id="trade-state"></span><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></h2>
       <div id="trade-body" style="display:none"><div class="muted">Завантаження…</div></div>
     </section>
 
     <section class="card" id="notify-card" style="display:none">
-      <h2 class="acc-h" id="notify-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic h-ic-ring"><use href="#i-bell"/></svg>Сповіщення в Telegram<span class="acc-caret" id="notify-caret">▸</span></h2>
+      <h2 class="acc-h" id="notify-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic h-ic-ring"><use href="#i-bell"/></svg>Сповіщення в Telegram<span class="acc-caret" id="notify-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></h2>
       <div id="notify-body" style="display:none"><div class="muted">Завантаження…</div></div>
     </section>
   </main>
@@ -382,9 +383,9 @@
   <script src="js/i18n-market.js?v=275"></script>
   <script src="js/i18n-ui.js?v=317"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=363"></script>
-  <script src="js/chart-pro.js?v=227"></script>
-  <script src="js/chart-tools.js?v=281"></script>
+  <script src="js/app.js?v=364"></script>
+  <script src="js/chart-pro.js?v=228"></script>
+  <script src="js/chart-tools.js?v=282"></script>
   <script src="js/ui.js?v=326"></script>
 </body>
 </html>
