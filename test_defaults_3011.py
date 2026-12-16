@@ -53,7 +53,7 @@ def test_fuel_filter_and_vsv_blocks_defaults():
     b = _block('detection/fuel_filter.py', 'DEFAULT_SETTINGS = {')
     _has(b, [('enabled', 'True'), ('queue1_enabled', 'False'), ('mmm_limited_mode', 'False'),
              ('mm_ctr_enabled', 'False'), ('mm_dec_enabled', 'True'), ('mm_rdy_enabled', 'True'),
-             ('mmn_bias_confirm_sec', '3600'), ('mmd_refresh_min', '10'), ('mmr_interval_min', '5'),
+             ('mmn_bias_confirm_sec', '10800'), ('mmd_refresh_min', '10'), ('mmr_interval_min', '5'),
              ('sl_source_enabled', 'False'), ('mmn_bias_tg', 'True'), ('mm_bias_tg', 'False')])
 
 

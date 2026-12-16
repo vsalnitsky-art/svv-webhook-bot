@@ -1000,11 +1000,11 @@
   }
 
   var REC_MS = 10000, QM_MS = 15000, PROFILE_MS = 15000, ACCOUNT_MS = 30000, UNIVERSE_MS = 60000;
-  var CHART_TFS = ["5m", "15m", "30m", "1h", "4h", "1d"];
-  var OB_TFS = ["15m", "30m", "1h", "4h"];
-  var VOB_TFS = ["5m", "15m", "30m", "1h", "4h"];
+  var CHART_TFS = ["5m", "15m", "1h", "4h", "1d"];   // 16.12: 30m прибрано
+  var OB_TFS = ["15m", "1h", "4h"];
+  var VOB_TFS = ["5m", "15m", "1h", "4h"];
   // 📈 HH/HL/LH/LL — свінг-структура на графіку (15.11), свій TF, деф. вимкнено
-  var HL_TFS = ["15m", "30m", "1h", "4h", "1d"];
+  var HL_TFS = ["15m", "1h", "4h", "1d"];
   var POC_DAYS = [1, 2, 3, 5, 7, 14, 30];
   var POC_TFS = ["15m", "1h", "4h"];
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
@@ -4628,11 +4628,7 @@
     if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
     // 🧮 16.12: сетап / угода ПРОТИ банера VSV-Trend — попередження прямо на карті
-    var trd = r.trend || r.trend_now;
-    if (trd === "against" && p.entry) {
-      var tt = times.signal || times.retest || (ms && ms.t);
-      if (tt) txt(tt, p.entry, "⚠ ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½", "#ffb020", up);
-    }
+    var trd = r.trend || r.trend_now;   // 16.12: попередження — над об'єктом позиції (pos.warn)
     if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: p.tp1_kind === "mid" ? "TP1 · 50% — ½ QML→точка 4 (проти тренду)" : "TP1 · 50% — точка 4", dir: dn });
     /* 13.12: TP2 у QM не використовується — ціль позиції = TP1 (далі БЗ + трейл ШІ) */
     var tp2 = p.tp1 || p.tgt;
@@ -4640,6 +4636,7 @@
     if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
       pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: tp2, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
+      if (trd === "against") pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½";
     }
     return { items: items, pos: pos };
   }

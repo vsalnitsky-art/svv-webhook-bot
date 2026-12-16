@@ -88,7 +88,8 @@
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
       '<div class="pos-resize pos-resize-l" title="Змінити ширину"></div>' +
-      '<button class="pos-del" title="Видалити">×</button>';
+      '<button class="pos-del" title="Видалити">×</button>' +
+      '<div class="pos-warn" style="display:none"></div>';
     
     posLayer.appendChild(wrap);
 
@@ -120,9 +121,17 @@
         resizeHandle: wrap.querySelector(".pos-resize:not(.pos-resize-l)"),
         resizeLeft: wrap.querySelector(".pos-resize-l"),
         delBtn: wrap.querySelector(".pos-del"),
-        openBox: wrap.querySelector(".pos-open")
+        openBox: wrap.querySelector(".pos-open"),
+        warn: wrap.querySelector(".pos-warn")
       }
     };
+    /* 16.12: попередження (напр. «проти тренду») — над об'єктом, не в центрі */
+    if (opt && opt.warn && pos.dom.warn) {
+      pos.warn = String(opt.warn);
+      pos.dom.warn.innerHTML = '<svg class="pos-warn-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 15 14.5H1z"/><path d="M8 6v4.2M8 12.2v.3" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/></svg><span></span>';
+      pos.dom.warn.querySelector("span").textContent = pos.warn;
+      pos.dom.warn.style.display = "";
+    }
 
     /* Жест завжди рахується від початкових time/price anchors, а не від
        попереднього pointermove. Тому autoscale між подіями не накопичує похибку. */
@@ -364,6 +373,10 @@
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
       posOpenPaint(pos);
+      /* 16.12: кнопки Test / Real — ПОЗА об'єктом праворуч; немає місця → ліворуч */
+      if (pos.dom.openBox) pos.dom.openBox.classList.toggle("flip", chartWidth - psWidth - (x1 + w) < 175 && x1 > 175);
+      /* попередження — над об'єктом; немає місця зверху → під ним */
+      if (pos.dom.warn) pos.dom.warn.classList.toggle("below", pTop < 34);
     });
   }
 
@@ -379,7 +392,7 @@
     box.style.display = "";
     /* 15.12: «солідна» панель на лінії входу — один сегментований блок:
        підпис «Відкрити» + книги; бік угоди — кольором об'єкта. */
-    var lbl = { paper: "Тестова", real: "Реальна" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
+    var lbl = { paper: "Test", real: "Real" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
     var side = pos.type === "short" ? "short" : "long";
     var play = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L9.6 6z"/></svg>';
     var ok = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 4.9 8.7 9.7 3.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';

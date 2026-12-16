@@ -1207,7 +1207,11 @@ DEFAULT_SETTINGS = {
     # Реальна — в ПРІОРИТЕТІ: відкривається першою, а її закриття закриває й
     # паперового «близнюка» з тією самою причиною.
     'paper_always': True,
-    
+    # ⚖ ГОЛОВНИЙ БАНЕР БЕЗ НАПРЯМКУ (вимога 16.12): УВІМК → поки спільний
+    # банер VSV Forecast у «⚖ РІВНОВАГА» / «⚖ НАКОПИЧЕННЯ», жодна
+    # автоматична угода не відкривається (✋ ручне — рішення людини).
+    'banner_flat_block': True,
+
     # === Global directional gates ===
     # Master toggles that gate ALL position opens — real and shadow alike —
     # regardless of signal source (SMC, manual UI, future webhooks).
@@ -1905,7 +1909,7 @@ class TradeManager:
                       'use_htf_flip',
                       'use_time_stop', 'use_trailing', 'use_be',
                       'use_forecast_1h_close', 'use_opposite_ob_exit', 'opp_ob_auto_enabled',
-                      'paper_always',
+                      'paper_always', 'banner_flat_block',
                       'use_forecast_1h_exit', 'use_forecast_4h_exit',
                       'use_decision_exit', 'use_mm_flat_exit',
                       'use_sbr_exit', 'sbr_exit_1h', 'sbr_exit_4h', 'sbr_exit_trail',
@@ -2093,7 +2097,37 @@ class TradeManager:
         """
         from detection import direction_gate as _dg
         return _dg.allows(self._settings, side)
-    
+
+    @staticmethod
+    def banner_flat_reason(on: bool, lean, human: bool) -> str:
+        """ЧИСТА: причина відмови «⚖ головний банер без напрямку» або ''.
+        Діє лише коли тумблер увімкнено, банер має дані і показує FLAT
+        (рівновага / накопичення), і відкриття не є ✋ ручним рішенням людини.
+        Немає даних (None) → не блокуємо (fail-open)."""
+        if not on or human or lean != 'FLAT':
+            return ''
+        return ('⚖ головний банер VSV Forecast без напрямку '
+                '(рівновага / накопичення) — угоди не відкриваємо')
+
+    def _banner_flat_block(self, opened_by, by_hand: bool) -> str:
+        """Вузол тумблера `banner_flat_block` для _open_position/_open_shadow.
+        ✋ людина = by_hand і код сигналу 'manual' (термінал, групове, ✋ з
+        черги); ШІ / QM, що теж відкривають з by_hand, — автоматика."""
+        if not self._settings.get('banner_flat_block', True):
+            return ''
+        try:
+            human = bool(by_hand) and _ob_code(opened_by or '') == 'manual'
+        except Exception:
+            human = bool(by_hand)
+        if human:
+            return ''
+        try:
+            from detection import spring_banner as _sbn
+            lean = _sbn.lean_for('all')
+        except Exception:
+            lean = None
+        return self.banner_flat_reason(True, lean, human)
+
     # ============================================================
     # Lifecycle
     # ============================================================
@@ -2650,6 +2684,9 @@ class TradeManager:
             return
         # 📈 Трейл прибутку ШІ (07.12): тінь усіх варіантів + застосований мозком.
         if _ai and self._ai_trail_tick(symbol, pos, current_price, False, _lo, _hi):
+            return
+        # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
+        if _ai and self._ai_lock_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🔱 QM (13.12): до TP-1 — лише SL / TP-1; після TP-1 — трейл ШІ.
         if _qm and self._qm_trail_tick(symbol, pos, current_price, False, _lo, _hi):
@@ -3359,6 +3396,9 @@ class TradeManager:
         if not _manual and not _ai and not _qm and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
+            return
+        # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
+        if _ai and self._ai_lock_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _qm and self._qm_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
@@ -5190,6 +5230,53 @@ class TradeManager:
                f"стоп {float(st['stop_px']):g}, зараз {float(current_price):g})")
         return self._signal_exit_close(symbol, pos, current_price, is_shadow,
                                        ('exh_exit', msg))
+
+    def _ai_lock_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
+                      lo=None, hi=None) -> bool:
+        """🔒 Фіксація прибутку угоди ШІ (15.12, налаштування ШІ `profit_lock`).
+        Пік угоди ≥ `lock_arm_pct` % → стоп = пік × `lock_keep`, не гірший за
+        беззбиток + комісії; відкат до стопу → закриття (`ai_lock_exit`). Веде БОТ,
+        на біржу нічого не ставиться. Без мережі. True → закрито."""
+        try:
+            from detection import ai_signals
+            ai_s = ai_signals.ai_settings_now()
+        except Exception:
+            return False
+        if not ai_s.get('profit_lock', True):
+            return False
+        side = str(pos.get('side') or '').upper()
+        prev = pos.get('ai_lock') if isinstance(pos.get('ai_lock'), dict) else None
+        try:
+            st, hit = ai_signals.profit_lock_step(
+                side, pos.get('entry_price'), prev, current_price, lo, hi,
+                ai_s.get('lock_arm_pct', 0.8), ai_s.get('lock_keep', 0.5))
+        except Exception:
+            return False
+        newly = bool(st.pop('armed_new', None))
+        changed = (prev or {}).get('stop_pct') != st.get('stop_pct') or newly
+        pos['ai_lock'] = st
+        if newly:
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'sltp', f"🤖 ШІ · 🔒 Фіксацію прибутку озброєно: пік угоди "
+                             f"{float(st.get('peak_pct') or 0):+.2f}% ≥ {float(ai_s.get('lock_arm_pct', 0.8)):g}% → "
+                             f"стоп {float(st.get('stop_pct') or 0):+.2f}% (частка піку "
+                             f"{float(ai_s.get('lock_keep', 0.5)):g}, не гірше беззбитку з комісіями)",
+                             side=pos.get('side'), source='AI')
+            except Exception:
+                pass
+        if changed and time.time() - float(st.get('_saved', 0) or 0) > 30:
+            st['_saved'] = time.time()
+            self._persist_book(is_shadow)
+        if not hit:
+            return False
+        px = current_price
+        if is_shadow and hit.get('stop_px'):
+            px = paper_fill(side, 'sl', hit['stop_px'], current_price)
+        msg = (f"🤖 ШІ · 🔒 Фіксація прибутку: пік {hit['peak_pct']:+.2f}% → відкат до стопу "
+               f"{hit['stop_pct']:+.2f}% (ціна {hit['stop_px']:g})")
+        self._persist_book(is_shadow)
+        return self._signal_exit_close(symbol, pos, px, is_shadow, ('ai_lock_exit', msg))
 
     def _ai_trail_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
                        lo=None, hi=None, force: bool = False) -> bool:
@@ -8066,6 +8153,11 @@ class TradeManager:
                     f'{side} entries are disabled (master {side} toggle is OFF). '
                     f'Enable {side} to open this trade.'}
 
+        _bf = self._banner_flat_block(opened_by, by_hand)
+        if _bf:
+            print(f"[TM] 🚫 {symbol} REAL: {_bf}")
+            return {'ok': False, 'reason': _bf}
+
         # NOTE: the old "Fuel Auto-Filter confirmation gate" (require_fuel_confirm)
         # is retired — the new strategy INTERCEPTS opens up front (on_signal /
         # manual_open queue the coin in FF), so by the time we reach here the
@@ -8970,6 +9062,7 @@ class TradeManager:
             'spring_fired_exit': '💥 Пружина монети вистрілила після входу',
             'exh_exit': '🎯 Відкат від вершини: вихід на відкаті після сплеску «Виснаження» (угода закрита в плюсі або на підлозі прибутку)',
             'ai_trail_exit': '📈 Трейл прибутку ШІ: ціна відкотилась від піку угоди на відстань трейлу (стоп не гірший за беззбиток)',
+            'ai_lock_exit': '🔒 Фіксація прибутку ШІ: після піку угоди ціна відкотилась до зафіксованої частки прибутку',
             'qm_time': '🔱 QM: вихід за часом — угода не дала ≥0.5R за відведену кількість свічок',
             'ai_exit': '🤖 Вихід ШІ: почались зворотні процеси (кілька незалежних свідчень)',
             'ai_pro_exit': '🧠 Професійний вихід ШІ: стоп/ціль плану, розворот 15m/1h, віддача прибутку або часовий стоп',
@@ -9460,6 +9553,11 @@ class TradeManager:
             print(f"[TM] 🚫 SHADOW {side} entries disabled — {symbol} not opened")
             return {'ok': False, 'reason':
                     f'{side} entries are disabled (master {side} toggle OFF)'}
+
+        _bf = self._banner_flat_block(opened_by, by_hand)
+        if _bf:
+            print(f"[TM] 🚫 {symbol} SHADOW: {_bf}")
+            return {'ok': False, 'reason': _bf}
 
         # === Fuel Auto-Filter confirmation gate (same as real) ===
         # Paper trades must pass the same FF-table confirmation so the test view
@@ -12666,6 +12764,7 @@ class TradeManager:
             'spring_fired_exit': '💥 Пружина вистрілила',
             'exh_exit': '🎯 Відкат від вершини',
             'ai_trail_exit': '📈 Трейл прибутку ШІ',
+            'ai_lock_exit': '🔒 Фіксація прибутку ШІ',
             'qm_time': '🔱 QM: вихід за часом',
             'ai_exit': '🤖 Вихід ШІ',
             'ai_pro_exit': '🧠 Проф. вихід ШІ',

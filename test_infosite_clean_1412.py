@@ -60,7 +60,8 @@ def test_boot_buttons_and_top_row_1412():
     # збережений на сервері вибір не «вмикає» кнопки після старту
     assert 'else if (IW.chartOwn)' in APP and 'chartKeysNow()' in APP
     # верхній ряд — поруч із Long / Short
-    assert HTML.index('id="tv-short"') < HTML.index('id="iw-layers-top"') < HTML.index('id="iw-fs"')
+    # 16.12: Long / Short переїхали на нижню панель (advanced-strip)
+    assert HTML.index('id="iw-layers-top"') < HTML.index('id="iw-fs"') < HTML.index('id="tv-short"')
     j = APP.index('var top = $("#iw-layers-top")'); top = APP[j:j + 600]
     for k in ('show_struct', 'hlCtl()', 'shlCtl()', 'qmBtn()'):
         assert k in top, k

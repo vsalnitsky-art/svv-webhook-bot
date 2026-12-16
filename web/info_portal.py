@@ -35,13 +35,13 @@ from html import escape as _html_escape
 IWL_MAX = 20                 # стеля особистого списку (вимога 08.11)
 IWL_DEFAULT = ('BTCUSDT', 'ETHUSDT')
 # 1m/5m прибрано з графіка, 1m — з VOB (вимога 08.11: надто шумно і важко).
-CHART_TFS = ('5m', '15m', '30m', '1h', '4h', '1d')   # 02.12: + 5m
-OB_TFS = ('15m', '30m', '1h', '4h')
-VOB_TFS = ('5m', '15m', '30m', '1h', '4h')
+CHART_TFS = ('5m', '15m', '1h', '4h', '1d')   # 16.12: 30m прибрано   # 02.12: + 5m
+OB_TFS = ('15m', '1h', '4h')
+VOB_TFS = ('5m', '15m', '1h', '4h')
 # 📈 HH / HL / LH / LL — свінг-структура на графіку кабінету (вимога 15.11):
 # ті самі свінг-півоти `detect_smc_structure` (swing_size сканера), що дають
 # swing-OB і High/Low; TF — свій, деф. вимкнено (новий шар).
-HL_TFS = ('15m', '30m', '1h', '4h', '1d')
+HL_TFS = ('15m', '1h', '4h', '1d')
 HL_TF_DEFAULT = '1h'
 HL_SHOW = 40                 # скільки останніх півотів малюємо
 OFF = 'off'

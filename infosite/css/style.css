@@ -1543,3 +1543,17 @@ body.pp-none .pm-pp{display:none!important}
 .iw-layers-top .ly-qm.busy{opacity:.7;cursor:progress}
 .iw-layers-top .ly-qm.busy .qm-b-ic{animation:qmSpin 1s linear infinite}
 @keyframes qmSpin{to{transform:rotate(360deg)}}
+.iw-pos-tools{display:inline-flex;gap:2px;align-items:center}
+/* 16.12: кнопки Test / Real поза об'єктом (не ховаються) + попередження над об'єктом */
+.pos-line.entry .pos-open{position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);margin:0;z-index:12}
+.pos-line.entry .pos-open.flip{left:auto;right:calc(100% + 6px)}
+.pos-narrow .pos-open{display:inline-flex!important}
+.pos-warn{position:absolute;left:0;bottom:100%;margin-bottom:6px;display:inline-flex;align-items:center;gap:6px;padding:3px 8px;
+  border:1px solid #ff1744;border-radius:4px;background:color-mix(in srgb,#ff1744 14%,var(--surface));color:#ffb3bd;
+  font:700 10px var(--mono);letter-spacing:.03em;white-space:nowrap;pointer-events:none;z-index:12;box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.pos-warn-ic{width:14px;height:14px;flex:none;fill:#ff1744;animation:posWarnBlink 1s steps(2,start) infinite}
+@keyframes posWarnBlink{to{visibility:hidden}}
+.fib-apply-status{font:600 11px var(--font);margin-right:auto;align-self:center;white-space:nowrap}
+.fib-apply-status.ok{color:var(--long)}.fib-apply-status.bad{color:var(--short)}
+.fib-dialog input[type=datetime-local]{color-scheme:dark;font:500 12px var(--mono)}
+.pos-warn.below{bottom:auto;top:100%;margin:6px 0 0}

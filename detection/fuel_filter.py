@@ -1000,6 +1000,8 @@ _MM_BOOKS = {
             'snap': '_mms_snapshot', 'eng': 'MMS'},
 }
 
+MMN_CONFIRM_DEFAULT = 10800          # ⏱ 16.12: «Перехід ≥» VSV-Trend = 3 год
+MMN_CONFIRM_MIG_KEY = 'mmn_confirm_3h_1612'
 DEFAULT_SETTINGS = {
     'enabled': True,
     'duration_minutes': 5,        # min duration to show in table (threshold filter)
@@ -1042,7 +1044,7 @@ DEFAULT_SETTINGS = {
     'mm_new_enabled': True,
     'mmn_str_min': 0,
     'mmn_str_mins': None,
-    'mmn_bias_confirm_sec': 3600,
+    'mmn_bias_confirm_sec': 10800,   # 16.12: 3 години (разова міграція mmn_confirm_3h_1612)
     # ⚡ БЛОК «VSV-CTR» (вимога 14.10) — третій банер на STC 1H+4H.
     'mm_ctr_enabled': False,
     'mmc_str_min': 0,
@@ -1917,11 +1919,20 @@ class FuelFilterDaemon:
             dead = [k for k in stored
                     if k in self.PURGED_SETTING_KEYS
                     or any(str(k).startswith(p) for p in self.PURGED_SETTING_PREFIXES)]
-            if not dead:
-                return
             out = {k: v for k, v in stored.items() if k not in dead}
+            # ⏱ 16.12: разово — «Перехід ≥» VSV-Trend = 3 години; далі вибір
+            # людини поважається (позначка в тому самому блобі).
+            mig = not stored.get(MMN_CONFIRM_MIG_KEY)
+            if mig:
+                out['mmn_bias_confirm_sec'] = MMN_CONFIRM_DEFAULT
+                out[MMN_CONFIRM_MIG_KEY] = True
+            if not dead and not mig:
+                return
             self._db.set_setting(_DB_SETTINGS, out)
-            print(f"[FuelFilter] 🗑 прибрано ключі видалених функцій: {len(dead)}")
+            if dead:
+                print(f"[FuelFilter] 🗑 прибрано ключі видалених функцій: {len(dead)}")
+            if mig:
+                print("[FuelFilter] ⏱ VSV-Trend «Перехід ≥» → 3 години (разово)")
         except Exception as e:
             print(f"[FuelFilter] settings migration warn: {e}")
 
@@ -2290,8 +2301,8 @@ class FuelFilterDaemon:
             s[_k] = mm_str_mins_norm(s.get(_k), s.get(_lk, 0))
             s[_lk] = s[_k]['all']
         try:
-            s['mmn_bias_confirm_sec'] = max(0, min(3600,
-                int(float(s.get('mmn_bias_confirm_sec', 120)))))
+            s['mmn_bias_confirm_sec'] = max(0, min(86400,
+                int(float(s.get('mmn_bias_confirm_sec', 10800)))))
         except (TypeError, ValueError):
             s['mmn_bias_confirm_sec'] = 120
         # 🗑 Ключі ВИДАЛЕНИХ функцій не віддаємо назовні, навіть якщо чистка

@@ -1662,6 +1662,12 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                  і підпис був би шумом) — заповнює syncSideGateButtons(). -->
             <span class="sm-side-gates-state" id="sm-side-gates-state"
                   style="display:none"></span>
+            <!-- ⚖ 16.12: головний банер без напрямку → угоди не відкриваємо -->
+            <label class="sm-aim" id="tm-banner-flat-box" style="cursor:pointer"
+                   title="⚖ УВІМК: поки головний банер VSV Forecast у «⚖ РІВНОВАГА» або «⚖ НАКОПИЧЕННЯ» — жодна автоматична угода не відкривається (сигнали сканера, черги, ШІ, QM; реальні й тестові). ✋ Ручне відкриття людиною — дозволене. ВИМК (за замовчуванням) — банер на відкриття не впливає.">
+                <span class="sm-aim-t">⚖ Банер без напрямку → без угод</span>
+                <span class="tm-toggle-switch"><input type="checkbox" id="tm-banner-flat-block" onchange="saveTMSettings()"><span class="slider"></span></span>
+            </label>
             <!-- 🤖 ГОЛОВНИЙ ТУМБЛЕР ШІ (22.11): дзеркало aip-enabled панелі
                  «ШІ БОТА» + чесний стан (працює / що заважає / угоди ШІ). -->
             <span class="sm-aim" id="ai-master-box" title="🤖 ГОЛОВНИЙ ТУМБЛЕР ШІ. УВІМК — ШІ сам перебирає заряджені монети обох Пружин і відкриває СВОЇ угоди за своїм сценарієм (ворота бота і головні кнопки LONG/SHORT на нього НЕ діють). ВИМК — ШІ лише спостерігає і вчиться. Детальні налаштування — у панелі «🤖 ШІ БОТА».">
@@ -3516,7 +3522,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 </label>
                 <span id="mmn-str-out" style="font-size:0.66rem;color:#fbbf24;font-family:monospace"></span>
                 <label style="display:flex;align-items:center;gap:5px;margin-left:8px;color:#8b93a7;cursor:pointer" title="⏱ АНТИСПАМ БАНЕРА: новий статус (🟢 LONG / 🔴 SHORT / ⏸ FLAT) показується лише коли протримався стільки секунд. Поки йде відлік, у банері видно кандидата (⏳). Плюс до цього діє гістерезис: зайти в напрямок можна за 10% важеля, а вийти — лише нижче 6%, тож коливання біля межі статус не смикають. 0 = перемикати миттєво (стара поведінка). ⚠️ Числа й смуга банера лишаються ЖИВИМИ — гаситься саме миготіння ПІДПИСУ.">
-                    ⏱ Перехід ≥ <input type="number" id="ff-mmn-bias-confirm" min="0" max="3600" step="30" value="120" style="width:60px;font-size:0.68rem;padding:2px 4px" onchange="saveFuelFilterSettings()"> с
+                    ⏱ Перехід ≥ <input type="number" id="ff-mmn-bias-confirm" min="0" max="86400" step="60" value="10800" style="width:60px;font-size:0.68rem;padding:2px 4px" onchange="saveFuelFilterSettings()"> с
                 </label>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:0.7rem;font-weight:700;color:#cbd5e1;cursor:pointer;user-select:none"
@@ -12770,6 +12776,7 @@ async function loadTMSettings() {
         // Test mode (paper trading)
         document.getElementById('tm-test-mode').checked = !!s.test_mode;
         { const _pa = document.getElementById('tm-paper-always'); if (_pa) _pa.checked = s.paper_always !== false; }
+        { const _bf = document.getElementById('tm-banner-flat-block'); if (_bf) _bf.checked = s.banner_flat_block !== false; }
         updateTestModeHeader(!!s.test_mode);
 
         // === Trade Archive toggle ===
@@ -13306,6 +13313,7 @@ async function saveTMSettings() {
             be_commission_buffer_pct: parseFloat(document.getElementById('tm-be-commission-buffer').value) || 0,
             test_mode: document.getElementById('tm-test-mode').checked,
             paper_always: (document.getElementById('tm-paper-always') || {checked: true}).checked,
+            banner_flat_block: (document.getElementById('tm-banner-flat-block') || {checked: true}).checked,
             telegram_alerts: document.getElementById('tm-telegram-alerts').checked,
             test_telegram_alerts: document.getElementById('tm-test-telegram-alerts').checked,
             reconcile_interval_secs: parseInt(document.getElementById('tm-reconcile-interval').value, 10) || 10,
@@ -18287,7 +18295,7 @@ function renderFuelFilter(d) {
     setIf('ff-mms-bias-confirm', String(s.mms_bias_confirm_sec != null ? s.mms_bias_confirm_sec : 120));
     setIf('ff-mmr-bias-confirm', String(s.mmr_bias_confirm_sec != null ? s.mmr_bias_confirm_sec : 120));
     setIf('mmr-interval', String(s.mmr_interval_min || 15));
-    setIf('ff-mmn-bias-confirm', String(s.mmn_bias_confirm_sec != null ? s.mmn_bias_confirm_sec : 120));
+    setIf('ff-mmn-bias-confirm', String(s.mmn_bias_confirm_sec != null ? s.mmn_bias_confirm_sec : 10800));
     setIf('ff-mm-bias-tg', s.mm_bias_tg !== false);                 // default true
     setIf('ff-mmn-bias-tg', s.mmn_bias_tg !== false);               // default true
     setIf('ff-mmf-bias-tg', s.mmf_bias_tg !== false);               // 🔮 default true
@@ -20284,7 +20292,7 @@ async function saveFuelFilterSettings() {
         mm_new_enabled: _c('ff-mm-new-enabled'),
         mmn_str_min: _mmMinStr(_MMB.new, 'all'),
         mmn_str_mins: Object.assign({}, _MMB.new.strMins),
-        mmn_bias_confirm_sec: parseInt(_v('ff-mmn-bias-confirm', '120') || '0', 10),
+        mmn_bias_confirm_sec: parseInt(_v('ff-mmn-bias-confirm', '10800') || '0', 10),
         // ⚡ Блок «VSV-CTR» — свої тумблер, пороги «Сила ≥» і вікно банера.
         mm_ctr_enabled: _c('ff-mm-ctr-enabled'),
         mmc_str_min: _mmMinStr(_MMB.ctr, 'all'),

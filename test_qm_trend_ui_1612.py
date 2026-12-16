@@ -45,7 +45,7 @@ def test_tg_text_warns_against_trend():
 
 def test_ui_trend_badges():
     assert 'function qmTrendBadge' in APP and 'ppTrendMark(p)' in APP and 'qmTrendOfRow(r)' in APP
-    assert '⚠ ПРОТИ ТРЕНДУ VSV-Trend' in APP            # мітка на дорожній карті
+    assert 'pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½"' in APP   # 16.12: над об'єктом позиції
     assert 'qmTradeTrendHTML(p)' in SM and SM.count('${qmTradeTrendHTML(p)}') == 2
     assert '_qmTrendBadge(' in SM
 

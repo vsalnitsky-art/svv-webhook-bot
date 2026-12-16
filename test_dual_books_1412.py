@@ -84,7 +84,7 @@ def test_poc_button_in_chart_head_on_by_default():
     app = R('infosite/js/app.js'); html = R('infosite/index.html')
     assert 'id="iw-poc-ctl"' in html
     assert '<span id="iw-poc-slot"></span>' in app and 'function pocCtlPlace(h)' in app
-    assert 'show_struct: true, show_poc: true };' in app      # CHART_BOOT
+    assert 'show_poc: false' in app[app.index('var CHART_BOOT'):app.index('var CHART_BOOT') + 300]   # 16.12: POC разовий
     i = app.index('pdBadge(c.pd)'); assert app.index('iw-poc-slot', i) > i
 
 
