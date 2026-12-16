@@ -304,6 +304,13 @@ def mm4_consensus(items):
             'agree_since': agree_since or 0, 'total': total}
 
 
+def mmn_timer_fix_since(since: float, now: float, days: int = 84) -> float:
+    """ЧИСТА: новий початок таймера = `days` діб + ТІ САМІ год:хв:с, що вже
+    показував таймер (now − since за модулем доби)."""
+    el = max(0.0, float(now) - float(since))
+    return float(now) - (days * 86400.0 + (el % 86400.0))
+
+
 def mm_bias_step(snap, now: float, need: int, prev_bias, prev_since, prev_cand,
                  st_key: str = 'status', str_key: str = 'strength'):
     """⚖️ ОДИН крок важеля банера → `(bias, since, cand)`. ЧИСТА функція.
@@ -380,11 +387,30 @@ def mm_bias_step(snap, now: float, need: int, prev_bias, prev_since, prev_cand,
             cand = c
             cand_dir, cand_since = raw, float(c['since'])
     since = float(prev_since or 0.0)
+    # ⏸ ПАМʼЯТЬ НАПРЯМКУ ДО ФЛЕТУ (вимога 16.12): LONG → ⚖ → LONG — це ТОЙ
+    # САМИЙ тренд, таймер не скидається, а продовжується від старого початку
+    # (час флету входить у відлік). Пряма зміна LONG ↔ SHORT або повернення в
+    # ІНШИЙ бік — новий відлік.
+    pre_flat = prev_bias.get('pre_flat') if isinstance(
+        prev_bias.get('pre_flat'), dict) else None
+    _resume = 0.0
+    if side != prev:
+        if side is None and prev in ('LONG', 'SHORT') and prev_since:
+            pre_flat = {'dir': prev, 'since': float(prev_since)}
+        elif (side in ('LONG', 'SHORT') and prev is None and pre_flat
+              and pre_flat.get('dir') == side
+              and 0 < float(pre_flat.get('since') or 0) <= now):
+            _resume = float(pre_flat['since'])
+            pre_flat = None
+        else:
+            pre_flat = None
     if side != prev or not since:
         # ⏱ Підтверджений через вікно стан ПОЧАВСЯ, коли зʼявився кандидат, а
         # не в момент підтвердження (вимога 09.11: таймери «не відповідали
         # дійсності» — новий статус губив вікно, а старий отримував його собі).
         since = _start if (side != prev and 0 < _start <= now) else now
+        if _resume:
+            since = _resume
     if _empty:
         since = 0.0          # даних ще не було — таймера немає взагалі
     bias = {
@@ -412,6 +438,11 @@ def mm_bias_step(snap, now: float, need: int, prev_bias, prev_since, prev_cand,
         'since': (0 if _empty else int(since or now)),
         'ts': int(now),
     }
+    if pre_flat:
+        bias['pre_flat'] = {'dir': pre_flat.get('dir'),
+                            'since': float(pre_flat.get('since') or 0)}
+    if _resume:
+        bias['resumed'] = True
     return bias, since, cand
 
 
@@ -2787,6 +2818,40 @@ class FuelFilterDaemon:
     # ------------------------------------------------------------------
     # state persistence
     # ------------------------------------------------------------------
+    MMN_TIMER_FIX_KEY = 'mmn_timer_fix_1612'
+    MMN_TIMER_FIX_DAYS = 84
+
+    def _mmn_timer_fix_1612(self):
+        """⏱ Разово (вимога 16.12): таймер банера 🧮 VSV-Trend скинуло через
+        короткий ⚖ флет — ставимо 84 дні, години/хвилини/секунди лишаємо ті
+        самі, що показував таймер. Далі флет таймер уже не скидає."""
+        if getattr(self, '_mmn_fix_done', False):
+            return
+        try:
+            if self._db.get_setting(self.MMN_TIMER_FIX_KEY, None):
+                self._mmn_fix_done = True
+                return
+            now = time.time()
+            since = float(self._mm_bias_new_since or 0.0)
+            # Лише відновлений після рестарту таймер, що вже рахує тиждень+ (на
+            # проді — 25 днів); нова установка / свіжий відлік не чіпаються.
+            if (not (0 < since <= now - 7 * 86400)
+                    or not (self._mm_bias_new or {}).get('dir')):
+                return
+            self._mm_bias_new_since = mmn_timer_fix_since(since, now,
+                                                          self.MMN_TIMER_FIX_DAYS)
+            self._mm_bias_new['since'] = int(self._mm_bias_new_since)
+            self._mm_bias_new.pop('pre_flat', None)
+            if getattr(self, '_mmn_bias_tg_since', 0):
+                self._mmn_bias_tg_since = self._mm_bias_new_since
+            self._db.set_setting(self.MMN_TIMER_FIX_KEY,
+                                 {'at': now, 'since': self._mm_bias_new_since})
+            self._mmn_fix_done = True
+            print(f"[FuelFilter] ⏱ VSV-Trend timer set to "
+                  f"{self.MMN_TIMER_FIX_DAYS}d (one-time fix 16.12)")
+        except Exception as e:
+            print(f"[FuelFilter] VSV-Trend timer fix failed: {e}")
+
     def _load_state(self):
         try:
             st = self._db.get_setting(_DB_STATE, {}) or {}
@@ -2887,6 +2952,7 @@ class FuelFilterDaemon:
             if self._mm_bias_new_since > time.time() + 60:
                 self._mm_bias_new_since = 0.0
                 self._mm_bias_new = {}
+            self._mmn_timer_fix_1612()
             # ⚡ Банер «VSV-CTR» — те саме відновлення.
             _mbc = st.get('mm_bias_ctr')
             self._mm_bias_ctr = dict(_mbc) if isinstance(_mbc, dict) else {}
@@ -4612,6 +4678,10 @@ class FuelFilterDaemon:
             _was = (f"{_pico} {_prev_seen}" if _prev_seen else "⏸ рівновага")
             _held = ''
             _end = _cur_since if 0 < _cur_since <= now else now
+            if _old_since and _cur_since and _cur_since <= _old_since:
+                # Повернення з ⚖ у той самий тренд: таймер продовжено від
+                # старого початку — «рівновага» трималась до цього моменту.
+                _end = now
             if _old_since and _end > _old_since:
                 _held = f" · тримався <b>{self._fmt_dur(_end - _old_since)}</b>"
             _title = _B['title']

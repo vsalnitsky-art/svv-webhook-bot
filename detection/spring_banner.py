@@ -52,13 +52,26 @@ def track(prev: Optional[Dict], lean: Optional[str], now: float, data_ts=None) -
         return dict(prev) if prev else None
     if prev and prev.get('lean') == lean and prev.get('since'):
         return dict(prev)
+    # ⏸ Повернення з ⚖ FLAT у ТОЙ САМИЙ бік (вимога 16.12) → таймер
+    # продовжується від старого початку, час флету входить у відлік.
+    pre = prev.get('pre') if prev and isinstance(prev.get('pre'), dict) else None
+    if (prev and prev.get('lean') == 'FLAT' and lean in SIDES and pre
+            and pre.get('lean') == lean
+            and 0 < float(pre.get('since') or 0) <= now):
+        return {'lean': lean, 'since': float(pre['since'])}
     try:
         ts = float(data_ts) if data_ts and 0 < float(data_ts) <= now else now
     except (TypeError, ValueError):
         ts = now
     if prev and prev.get('since') and float(prev['since']) > ts:
         ts = now
-    return {'lean': lean, 'since': float(ts)}
+    out = {'lean': lean, 'since': float(ts)}
+    if lean == 'FLAT':
+        if prev and prev.get('lean') in SIDES and prev.get('since'):
+            out['pre'] = {'lean': prev['lean'], 'since': float(prev['since'])}
+        elif pre:
+            out['pre'] = dict(pre)
+    return out
 
 
 def combined(leans: List[Optional[str]], warm: bool = False) -> Optional[str]:

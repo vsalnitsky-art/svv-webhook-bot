@@ -925,6 +925,14 @@ def poc_norm(days=None, tf=None):
     return d, (t if t in POC_TFS else POC_TF_DEFAULT)
 
 
+def poc_unwant(sym):
+    """POC вимкнено на графіку (16.12) → фоновий потік більше не рахує POC цієї
+    монети (до наступного вмикання)."""
+    with _lock:
+        for k in [k for k in _poc_want if k and k[0] == sym]:
+            _poc_want.pop(k, None)
+
+
 def poc_want(sym, days=None, tf=None):
     key = (sym,) + poc_norm(days, tf)
     with _lock:
@@ -1393,8 +1401,14 @@ def anom_marks_of(sym, ohlc=None):
 
 
 def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, poc_tf=None,
-                 hl_tf=None, vol=False, sbr_tf=None, shl_tfv=None, anom=False):
+                 hl_tf=None, vol=False, sbr_tf=None, shl_tfv=None, anom=False,
+                 poc=None):
     sc = sc or _scanner()
+    # ⚪ POC (16.12): вимкнено (`poc=False`) → не просимо і не рахуємо взагалі.
+    # None — старий клієнт без параметра (як раніше, рахуємо).
+    poc_on = poc is None or bool(poc)
+    if not poc_on:
+        poc_unwant(norm_symbol(sym))
     sym = norm_symbol(sym)
     if not sc:
         return {'ok': False, 'reason': 'сканер бота недоступний'}
@@ -1421,7 +1435,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     if anom:
         anom_chart_want(sym)
     ck = (sym, tf, ob_tf, vob_tf, poc_days, poc_tf, hl_tf, _vp['on'], _vp['pk'], vol, sbr_eff,
-          _shl_tf, anom)
+          _shl_tf, anom, poc_on)
     now = time.time()
     with _lock:
         hit = _coin_cache.get(ck)
@@ -1437,7 +1451,8 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         for t in SBR_TFS:
             if _engine_sbr_last(sym, t) is None:
                 want(('sbrlast', sym, t))
-        poc_want(sym, poc_days, poc_tf)
+        if poc_on:
+            poc_want(sym, poc_days, poc_tf)
         return hit[1]
     bars, err = part(sc, 'bars', sym, tf)
     ohlc = ohlc_of((bars or {}).get('kl'))
@@ -1490,10 +1505,13 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         _sd, _e = part(sc, 'sbrlast', sym, t)
         # None = ще рахується · {'none': True} = сигналів немає · інакше сигнал
         sbr_last[t] = None if _sd is None else (_sd.get('sig') or {'none': True})
-    poc_want(sym, poc_days, poc_tf)
-    _st, poc = _poc(sc, sym, allow_compute=False,
-                    price=(ohlc[-1]['close'] if ohlc else None),
-                    days=poc_days, tf=poc_tf)
+    if poc_on:
+        poc_want(sym, poc_days, poc_tf)
+        _st, poc = _poc(sc, sym, allow_compute=False,
+                        price=(ohlc[-1]['close'] if ohlc else None),
+                        days=poc_days, tf=poc_tf)
+    else:
+        _st, poc = 'off', None
     payload = {
         'ok': bool(ohlc), 'symbol': sym, 'src': 'bot' if in_bot else 'ext', 'reason': reason,
         'tf': tf, 'ob_tf': ob_tf, 'vob_tf': vob_tf, 'hl_tf': hl_tf, 'hl': hl, 'hl_wait': hl_wait,
@@ -4148,6 +4166,8 @@ def register_info_portal(app):
                          vob_tf=a.get('vob_tf'), poc_days=a.get('poc_days'),
                          poc_tf=a.get('poc_tf'), hl_tf=a.get('hl_tf'), sbr_tf=a.get('sbr_tf'),
                          shl_tfv=a.get('shl_tf'),
+                         poc=(None if a.get('poc') is None
+                              else str(a.get('poc')) in ('1', 'true')),
                          anom=str(a.get('anom') or '') in ('1', 'true') and bool(pm.get('ly_anom')),
                          vol=str(a.get('vol') or '') in ('1', 'true') and bool(pm.get('ly_vol')))
         # 🛡 заборонені шари не віддаємо (кеш спільний — ріжемо копію); набір прав

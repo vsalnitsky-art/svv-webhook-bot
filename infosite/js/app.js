@@ -1066,6 +1066,8 @@
   }
 
   function pocBadge(poc, state) {
+    // 16.12: POC вимкнено → у шапці лише кнопка, жодних (навіть приглушених) значень
+    if (!IW.show_poc) return "";
     if (!poc) {
       var t = state === "none" ? "POC немає даних" : "POC ⏳";
       return '<span class="bdg mute" title="Volume Profile: POC розраховується">' + t + "</span>";
@@ -1075,7 +1077,7 @@
     var hint = rel === "above" ? "ціна над POC — перевага SHORT (mean reversion)" : (rel === "below" ? "ціна під POC — перевага LONG (mean reversion)" : "ціна на POC — баланс");
     var tip = "POC (Point of Control) — рівень максимального обсягу за " + poc.days + " дн · " + hint;
     // 14.12: підпис «POC» дає кнопка-перемикач поруч (у шапці) — тут лише значення
-    return '<span class="bdg hb ' + cls + (IW.show_poc ? "" : " poc-off") + '" title="' + esc(tip) + '">' +
+    return '<span class="bdg hb ' + cls + '" title="' + esc(tip) + '">' +
       '<span class="hb-px">' + fmtPrice(poc.poc).replace("$", "") + "</span>" +
       (d == null ? "" : '<span class="hb-v">' + (d >= 0 ? "+" : "") + Number(d).toFixed(2) + "%</span>") +
       '<span class="hb-tf">' + esc(poc.days) + "д·" + esc(poc.tf) + "</span></span>";
@@ -1625,7 +1627,7 @@
       var k = lyr.getAttribute("data-layer");
       if (k === "show_qm") { qmBtnClick(); return; }      // 16.12: власна логіка кнопки QM
       IW[k] = !IW[k]; renderTfBar();
-      if (k === "show_anom") { IW.sig = ""; loadCoin(false, true); }   // сигнали ⚠ просимо в сервера лише з увімкненим шаром
+      if (k === "show_anom" || k === "show_poc") { IW.sig = ""; loadCoin(false, true); }   // ⚠ сигнали і POC (16.12) сервер рахує лише з увімкненим шаром
       else if (IW.coin) drawCoin(IW.coin, false);
       // 01.12: SBR / ⚠ Сигнали — РАЗОВІ (на час перегляду монети), вибір не зберігаємо
       if (EPHEMERAL_LAYERS.indexOf(k) < 0) { var b = {}; b[k] = IW[k]; saveMine(b); }
@@ -3525,7 +3527,7 @@
       IW.liveBar = null;
     }
     var want = iwKey(), hk = sym + "|" + IW.tf;
-    var q = "/api/info/coin?symbol=" + encodeURIComponent(sym) + "&tf=" + IW.tf + "&ob_tf=" + IW.ob_tf + "&vob_tf=" + IW.vob_tf + "&poc_days=" + IW.poc_days + "&poc_tf=" + IW.poc_tf + "&hl_tf=" + IW.hl_tf + "&sbr_tf=" + IW.sbr_tf + "&shl_tf=" + IW.shl_tf + (IW.show_anom ? "&anom=1" : "") + (VOL.on ? "&vol=1" : "") + (IW.sig && !force ? "&sig=" + encodeURIComponent(IW.sig) : "");
+    var q = "/api/info/coin?symbol=" + encodeURIComponent(sym) + "&tf=" + IW.tf + "&ob_tf=" + IW.ob_tf + "&vob_tf=" + IW.vob_tf + "&poc=" + (IW.show_poc ? 1 : 0) + "&poc_days=" + IW.poc_days + "&poc_tf=" + IW.poc_tf + "&hl_tf=" + IW.hl_tf + "&sbr_tf=" + IW.sbr_tf + "&shl_tf=" + IW.shl_tf + (IW.show_anom ? "&anom=1" : "") + (VOL.on ? "&vol=1" : "") + (IW.sig && !force ? "&sig=" + encodeURIComponent(IW.sig) : "");
     /* база для склеювання: поточні свічки тієї самої монети й TF, інакше — IndexedDB */
     var cur = IW.coin && IW.coin.symbol === sym && IW.coin.tf === IW.tf && IW.coin.ohlc && IW.coin.ohlc.length ? IW.coin.ohlc : null;
     var baseP = cur ? Promise.resolve(cur) : HIST.get(hk).then(function (h) {
