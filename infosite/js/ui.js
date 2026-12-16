@@ -10,10 +10,33 @@
     setTimeout(function () { input.focus(); }, 220);
   });
 
+  function mainNavTarget(href) {
+    if (!/^#(iw-layout|sig-show|pp-card)$/.test(href || "")) return null;
+    var target = document.getElementById(href.slice(1));
+    /* Коли P&L вбудований у Trade Manager, навігація веде до видимої шапки
+       саме цього контейнера. Стан і вибір рахунку змінює наявний app.js. */
+    if (href === "#pp-card" && target && target.classList.contains("pp-docked")) {
+      target = document.getElementById("trade-card");
+    }
+    return target;
+  }
+
   document.querySelectorAll(".main-nav a").forEach(function (a) {
-    a.addEventListener("click", function () {
+    a.addEventListener("click", function (e) {
       document.querySelectorAll(".main-nav a").forEach(function (x) { x.classList.remove("active"); });
       a.classList.add("active");
+      var href = a.getAttribute("href") || "";
+      if (!mainNavTarget(href)) return;
+      e.preventDefault();
+      /* app.js спочатку застосовує наявну P&L / Trade Manager поведінку;
+         наступний кадр уже позиціонує саме видимий верхній край блока. */
+      setTimeout(function () {
+        var target = mainNavTarget(href);
+        if (!target) return;
+        var top = target.getBoundingClientRect().top + (window.pageYOffset || document.documentElement.scrollTop || 0) - 12;
+        var reduced = !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        window.scrollTo({ top: Math.max(0, top), behavior: reduced ? "auto" : "smooth" });
+      }, 0);
     });
   });
 
