@@ -497,7 +497,7 @@
       pos.dom.wrap.style.display = "block";
       var ps = pos.style || {}, wrap = pos.dom.wrap, pc = /^#[0-9a-fA-F]{6}$/.test(ps.profitColor || "") ? ps.profitColor : "", lc = /^#[0-9a-fA-F]{6}$/.test(ps.lossColor || "") ? ps.lossColor : "", ec = /^#[0-9a-fA-F]{6}$/.test(ps.entryColor || "") ? ps.entryColor : "";
       [["--pos-profit", pc], ["--pos-loss", lc], ["--pos-entry", ec]].forEach(function(v) { if (v[1]) wrap.style.setProperty(v[0], v[1]); else wrap.style.removeProperty(v[0]); });
-      wrap.style.setProperty("--pos-fill", (isFinite(Number(ps.fillOpacity)) ? Math.max(0, Math.min(1, Number(ps.fillOpacity))) * 100 : 12) + "%");
+      wrap.style.setProperty("--pos-fill", (isFinite(Number(ps.fillOpacity)) ? Math.max(0, Math.min(1, Number(ps.fillOpacity))) * 100 : 10) + "%");
       wrap.style.setProperty("--pos-line-w", (isFinite(Number(ps.lineWidth)) ? Math.max(1, Math.min(5, Number(ps.lineWidth))) : 1) + "px");
       wrap.style.setProperty("--pos-font", (isFinite(Number(ps.fontSize)) ? Math.max(8, Math.min(18, Number(ps.fontSize))) : 9) + "px");
       wrap.classList.toggle("pos-labels-off", ps.showLabels !== true);
@@ -1069,7 +1069,7 @@
   var TIPS = [
     ["#tv-type", "i-candles", "Тип свічок", "H", "Звичайні / Heikin Ashi"],
     ["#tv-indicators", "i-sliders", "Індикатори", "", "EMA 20/50/200 · Обсяг"],
-    ["#tv-log", "", "Логарифмічна шкала", "L", "Цінова шкала log"],
+    ["#tv-log", "i-chart", "Логарифмічна шкала", "L", "Цінова шкала log"],
     ["#tv-measure", "i-ruler", "Лінійка", "M", "Shift + клік на графіку"],
     ["#tv-shot", "i-camera", "Знімок графіка", "S", "Завантажити PNG"],
     ["#tv-zoom-out", "i-zoom-out", "Зменшити", "−", "Масштаб графіка"],
@@ -1093,8 +1093,8 @@
     ["#tv-delete-draw", "i-trash", "Видалити об’єкт", "Delete", "Виділений об’єкт"],
     ["#tv-clear-draw", "i-trash", "Очистити малювання", "", "Видалити всі об’єкти"],
     ["#iw-liq-btn", "i-chart", "Профіль ліквідності", "", "Шари скупчення ліквідацій"],
-    ["#iw-ob-on", "", "Order Block", "", "Показати / сховати OB"],
-    ["#iw-vob-on", "", "Volumized OB", "", "Показати / сховати VOB"],
+    ["#iw-ob-on", "i-chart", "Order Block", "", "Показати / сховати OB"],
+    ["#iw-vob-on", "i-chart", "Volumized OB", "", "Показати / сховати VOB"],
     ["#theme-btn", "i-sun", "Тема оформлення", "", "Темна / світла"],
     ["#site-search", "i-search", "Пошук монети", "", "Знайти у всесвіті бота"],
     ["#pp-amt", "i-eye", "Суми P&L", "", "Показати / сховати"]
@@ -1106,7 +1106,50 @@
   function hintOf(el, def) {
     var d = el.getAttribute("data-tvtip-title");
     if (!d) return def || "";
-    return tipEsc(tipT(d).replace(/\s*\([^()]{1,8}\)\s*$/, ""));
+    return tipT(d).replace(/\s*\([^()]{1,8}\)\s*$/, "");
+  }
+  function infoTipIcon(el, preferred) {
+    if (preferred) return preferred;
+    var use = el && el.querySelector ? el.querySelector("svg use") : null;
+    var href = use && (use.getAttribute("href") || use.getAttribute("xlink:href")) || "";
+    var id = href.charAt(0) === "#" ? href.slice(1) : "";
+    if (/^i-[a-z0-9-]+$/.test(id)) return id;
+    if (el && el.matches && el.matches("[data-layer],[data-tgl],.iw-tgl,.iw-liq-btn")) return "i-chart";
+    return "i-info";
+  }
+  function infoTipData(el, text) {
+    var lines = String(text || "").split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var first = lines.shift() || "", key = "";
+    first = first.replace(/\s*\((Ctrl\+Shift\+[^)]+|Ctrl\+[^)]+|Shift\+[^)]+|Alt\+[^)]+|Home|End|Delete|Esc|Enter|[A-Z]|[+−-])\)\s*$/, function (_, k) { key = k; return ""; });
+    var name = first, hint = lines.join("\n"), split = first.match(/^(.{2,70}?)(?:\s+—\s+|:\s+)(.+)$/);
+    if (split) { name = split[1]; hint = (split[2] + (hint ? "\n" + hint : "")); }
+    return { icon: infoTipIcon(el, ""), name: name, key: key, hint: hint };
+  }
+  function buildInfoTip(el, data) {
+    var tip = document.createElement("div");
+    tip.className = "tv-tip";
+    tip.id = "vsv-info-tip";
+    tip.setAttribute("role", "tooltip");
+    tip.setAttribute("data-i18n-ignore", "");
+    var icon = infoTipIcon(el, data.icon || "");
+    tip.innerHTML = '<svg class="tv-tip-ic" aria-hidden="true"><use href="#' + icon + '"/></svg>';
+    var nm = document.createElement("span");
+    nm.className = "tv-tip-name";
+    nm.textContent = tipT(data.name || "");
+    tip.appendChild(nm);
+    if (data.key) {
+      var kbd = document.createElement("kbd");
+      kbd.className = "tv-tip-kbd";
+      kbd.textContent = data.key;
+      tip.appendChild(kbd);
+    }
+    if (data.hint) {
+      var hint = document.createElement("span");
+      hint.className = "tv-tip-hint";
+      hint.textContent = tipT(data.hint);
+      tip.appendChild(hint);
+    }
+    return tip;
   }
   function placeInfoTip(el, tip) {
     if (!el || !tip) return;
@@ -1143,14 +1186,7 @@
         hide();
         tm = setTimeout(function () {
           tipOwner = el;
-          tip = document.createElement("div");
-          tip.className = "tv-tip";
-          tip.id = "vsv-info-tip";
-          tip.setAttribute("role", "tooltip");
-          tip.innerHTML = (t[1] ? '<svg class="tv-tip-ic"><use href="#' + t[1] + '"/></svg>' : "") +
-            '<span class="tv-tip-name">' + tipEsc(tipT(t[2])) + "</span>" +
-            (t[3] ? '<kbd class="tv-tip-kbd">' + t[3] + "</kbd>" : "") +
-            (hintOf(el, t[4]) ? '<span class="tv-tip-hint">' + hintOf(el, t[4]) + "</span>" : "");
+          tip = buildInfoTip(el, { icon: t[1], name: t[2], key: t[3], hint: hintOf(el, t[4]) });
           document.body.appendChild(tip);
           el.setAttribute("aria-describedby", tip.id);
           placeInfoTip(el, tip);
@@ -1207,19 +1243,10 @@
     }
     function place(el) { placeInfoTip(el, tip); }
     function show(el, text) {
-      var lines = String(text).split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
-      if (!lines.length) return;
-      tip = document.createElement("div");
-      tip.className = "tv-tip tv-tip--text" + (lines.length > 1 ? " tv-tip--multi" : "");
-      tip.id = "vsv-info-tip";
-      tip.setAttribute("role", "tooltip");
-      tip.setAttribute("data-i18n-ignore", "");   /* title уже перекладено — не «склеювати» рядки */
-      var nm = document.createElement("span"); nm.className = "tv-tip-name"; nm.textContent = lines[0];
-      tip.appendChild(nm);
-      if (lines.length > 1) {
-        var h = document.createElement("span"); h.className = "tv-tip-hint"; h.textContent = lines.slice(1).join("\n");
-        tip.appendChild(h);
-      }
+      var data = infoTipData(el, text);
+      if (!data.name) return;
+      /* Той самий constructor, surface і layout, що й у «Скинути масштаб». */
+      tip = buildInfoTip(el, data);
       document.body.appendChild(tip);
       el.setAttribute("aria-describedby", tip.id);
       place(el);

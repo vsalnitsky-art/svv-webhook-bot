@@ -1803,6 +1803,72 @@ body.pp-none .pm-pp{display:none!important}
   .order-value input{height:36px;width:88px}
   .order-label-toggle{min-height:44px}
 }
+/* 17.12 · One tooltip template, TradingView position palette and single-line headers. */
+:root{--tv-profit:#089981;--tv-loss:#f23645;--tv-entry:#787b86}
+.pos-box.profit{background:color-mix(in srgb,var(--pos-profit,var(--tv-profit)) var(--pos-fill,10%),transparent);border-top-color:color-mix(in srgb,var(--pos-profit,var(--tv-profit)) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--pos-profit,var(--tv-profit)) 35%,transparent)}
+.pos-box.loss{background:color-mix(in srgb,var(--pos-loss,var(--tv-loss)) var(--pos-fill,10%),transparent);border-top-color:color-mix(in srgb,var(--pos-loss,var(--tv-loss)) 35%,transparent);border-bottom-color:color-mix(in srgb,var(--pos-loss,var(--tv-loss)) 35%,transparent)}
+.pos-line.profit:after{background:var(--pos-profit,var(--tv-profit))}
+.pos-line.loss:after{background:var(--pos-loss,var(--tv-loss))}
+.pos-line.entry:after{border-top-color:var(--pos-entry,var(--tv-entry))}
+.pos-line.profit .pos-label{border-color:var(--pos-profit,var(--tv-profit));color:var(--pos-profit,var(--tv-profit))}
+.pos-line.loss .pos-label{border-color:var(--pos-loss,var(--tv-loss));color:var(--pos-loss,var(--tv-loss))}
+.pos-line.entry .pos-label{color:var(--pos-entry,var(--tv-entry))}
+
+/* Every tooltip has the same icon / title / shortcut / explanation grid. */
+.tv-tip{display:grid;grid-template-columns:15px minmax(0,max-content) auto;align-items:center;gap:4px 8px;width:max-content;max-width:min(360px,calc(100vw - 16px));padding:8px 11px;white-space:normal;line-height:1.45}
+.tv-tip-ic{grid-column:1;grid-row:1;width:15px;height:15px}
+.tv-tip-name{grid-column:2;grid-row:1;min-width:0;white-space:normal}
+.tv-tip-name:last-child{grid-column:2/-1}
+.tv-tip-kbd{grid-column:3;grid-row:1;justify-self:end;padding:2px 6px;white-space:nowrap}
+.tv-tip-hint{grid-column:2/-1;grid-row:2;max-width:320px;white-space:pre-line;font-size:10px;line-height:1.5}
+
+/* Related controls stay in their header; only the controls rail may scroll. */
+.pp-period{flex-wrap:nowrap}
+.pp-head{flex-wrap:nowrap;align-items:center;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.pp-head>*{flex:none}
+.pp-head .pp-heading{width:auto}
+.pp-head .pp-period{order:initial;width:auto;overflow:visible;flex-wrap:nowrap}
+.pp-head .pp-note{min-width:0;margin-left:auto}
+.pp-head .pp-eye{margin-left:0}
+.pp-section-head{flex-direction:row;align-items:center;gap:14px;overflow-x:auto;overflow-y:hidden}
+.pp-section-head>.pp-h{flex:none}
+.pp-section-head>.pp-inline{flex:none;margin:0 0 0 auto;white-space:nowrap}
+
+#trade-head{min-width:0;flex-wrap:nowrap;overflow:hidden}
+#trade-head>.h-ic,#trade-head>#trade-title,#trade-head>.tr-state{flex:none;white-space:nowrap}
+#trade-head #ut-tabs{display:inline-flex;order:0;flex:0 1 auto;align-items:center;gap:4px;width:auto;min-width:0;margin:0 0 0 8px;padding:3px;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;scrollbar-width:none;vertical-align:middle}
+#trade-head #ut-tabs:empty{display:none}
+#trade-head #ut-tabs::-webkit-scrollbar{display:none}
+#trade-head #ut-tabs button{flex:none;white-space:nowrap}
+
+.sig-show-head{justify-content:flex-start;flex-wrap:nowrap;overflow:hidden}
+.sig-show-head>.h-ic,.sig-show-head>.sig-show-t{flex:none;white-space:nowrap}
+.sig-show-head .sig-segment{display:inline-flex;flex:0 1 auto;align-items:center;gap:3px;width:auto;min-width:0;margin:0 0 0 4px;padding:3px;overflow-x:auto;overflow-y:hidden;flex-wrap:nowrap;scrollbar-width:none;vertical-align:middle}
+.sig-show-head .sig-segment::-webkit-scrollbar{display:none}
+.sig-show-head .sig-segment .sig-chip{flex:none;white-space:nowrap}
+.sig-show.is-collapsed .sig-segment{display:none}
+
+/* The last caret is pinned to the actual right edge of every accordion. */
+.acc-h{min-width:0;flex-wrap:nowrap}
+.acc-h>.acc-caret:last-child{flex:0 0 26px;margin-left:auto!important;margin-right:0}
+.acc-h>.section-title{min-width:0}
+#pp-closed-head{overflow:hidden}
+#pp-closed-head>.section-title{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pp-closed-head>.count-badge,#pp-closed-head>.ut-clear{flex:none}
+#pp-closed-head>.pp-msg{flex:0 1 auto;min-width:0;margin-left:4px}
+.ut-log-head>.section-title,.ut-log-head>.count-badge,.ut-log-head>.ut-clear{flex:none}
+
+@media(max-width:820px){
+  .pp-section-head{align-items:center}
+  .pp-section-head>.pp-inline{margin-bottom:0}
+  #trade-head #ut-tabs{margin-left:6px}
+}
+@media(max-width:520px){
+  .pp-head .pp-period{width:auto}
+  .sig-show-head .sig-segment{margin-left:2px}
+  .sig-show-head .sig-chip{min-height:32px}
+  #pp-closed-head>.pp-msg{display:none}
+}
 @media(prefers-reduced-motion:reduce){
   .sig-fold-main,.sig-fold-main svg,.order-action,.order-ticket-close,.order-value input,.order-check,.acc-h,.acc-caret,.rec-info-btn .acc-caret,#tv-indicators .chev{transition:none!important}
   .tv-tip{animation:none!important}

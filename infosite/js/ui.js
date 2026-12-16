@@ -17,10 +17,13 @@
     });
   });
 
-  ["pp-closed-head", "notify-head"].forEach(function (id) {
+  ["pp-closed-head", "trade-head", "notify-head"].forEach(function (id) {
     var el = document.getElementById(id);
     if (!el) return;
     el.addEventListener("keydown", function (e) {
+      /* Enter / Space на вкладці або кнопці очищення належить самому контролу,
+         а не акордеону, у шапці якого він розміщений. */
+      if (e.target !== el) return;
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); }
     });
   });

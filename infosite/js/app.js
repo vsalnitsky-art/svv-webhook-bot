@@ -583,6 +583,9 @@
   });
   document.addEventListener("click", function (e) {
     if (!e.target.closest || !e.target.closest("#trade-head")) return;
+    /* Вкладки живуть у шапці, але є самостійними контролами: їхній клік не
+       повинен згортати Trade Manager. */
+    if (e.target.closest("#ut-tabs")) return;
     try { localStorage.setItem(TR_KEY, trOpen() ? "0" : "1"); } catch (x) {}
     trApplyAcc();
   });
@@ -1045,8 +1048,7 @@
     var sig = utShellSig();
     if (TR._shellSig !== sig) {
       ppDock(null);                                   // спершу забрати PAPER, потім перебудувати
-      body.innerHTML = '<div class="pp-period ut-tabs" id="ut-tabs" role="tablist"></div>' +
-        '<datalist id="ut-syms"></datalist>' +
+      body.innerHTML = '<datalist id="ut-syms"></datalist>' +
         '<div id="tr-msg" class="tr-msg" style="display:none"></div><div id="ut-msg" class="tr-msg" style="display:none"></div>' +
         '<div class="ut-panel" data-utpanel="paper"><div id="ut-pp-host"></div></div>' +
         '<div class="ut-panel" data-utpanel="real" id="ut-p-real"></div>' +
@@ -4598,6 +4600,8 @@
   }
   document.addEventListener("click", function (e) {
     var fold = e.target.closest ? e.target.closest("#sig-fold-main") : null;
+    /* Сегмент джерел розміщений у шапці, проте не є тригером акордеона. */
+    if (fold && e.target.closest(".sig-segment")) fold = null;
     if (fold) { var current = sigPick(SIG_SHOW); sigFoldTo(current, !SIG_FOLD[current]); return; }
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
     var k = SIG_KINDS.indexOf(b.getAttribute("data-sig")) >= 0 ? b.getAttribute("data-sig") : "vsv";
@@ -4612,7 +4616,7 @@
   });
   document.addEventListener("keydown", function (e) {
     var h = e.target.closest ? e.target.closest("#sig-fold-main") : null;
-    if (!h || (e.key !== "Enter" && e.key !== " ")) return;
+    if (!h || e.target.closest(".sig-segment") || (e.key !== "Enter" && e.key !== " ")) return;
     e.preventDefault();
     var current = sigPick(SIG_SHOW);
     sigFoldTo(current, !SIG_FOLD[current]);
