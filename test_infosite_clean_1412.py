@@ -66,7 +66,8 @@ def test_boot_buttons_and_top_row_1412():
         assert k in top, k
     assert '#iw-layers-top [data-layer]' in APP
     assert 'data-layer="show_poc"' in HTML
-    assert 'function qmSetupOf' in APP and 'qm-dot' in APP
+    # 16.12: кнопка QM — стани сетап / угода / історія / немає (крапку замінив бейдж ▲/▼)
+    assert 'function qmSetupOf' in APP and 'qm-b-st' in APP
 
 
 def test_qm_unchecked_rows_hidden_1412():

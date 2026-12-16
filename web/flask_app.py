@@ -6683,8 +6683,21 @@ def register_api_routes(app):
                             _spr_map = _sc.spring_for([p.get('symbol') for p in _all_pos])
                 except (AttributeError, ImportError):
                     pass
+                # 🧮 16.12: угоди QM ↔ банер VSV-Trend (на вході й зараз) — попередження «проти тренду»
+                _qm_tv, _trend_live = None, None
+                try:
+                    from detection.quasimodo import trade_trend_view as _qm_tv
+                    from detection.fuel_filter import get_fuel_filter as _gff_q
+                    _ffq = _gff_q()
+                    _trend_live = (_ffq.banners_now() or {}).get('new') if _ffq and hasattr(_ffq, 'banners_now') else None
+                except Exception:
+                    _qm_tv = None
                 for pos in _all_pos:
                     sym = pos.get('symbol')
+                    if _qm_tv is not None:
+                        _qt = _qm_tv(pos, _trend_live)
+                        if _qt:
+                            pos['qm_trend'] = _qt
                     if sym in exh_map:
                         pos['exhaustion'] = exh_map[sym]
                     if _dec_map and mmd_trade_key:

@@ -845,6 +845,42 @@ def time_stop_due(plan: Dict, now: float, price: float, max_hold_sec: float, min
     return (price - plan['entry']) * sg / risk < min_r
 
 
+TREND_UA = {'with': '✅ за трендом', 'against': '⚠ ПРОТИ тренду', 'none': '⚖ тренд без напрямку'}
+
+
+def trend_vs(side, trend) -> str:
+    """16.12 (ЧИСТА): угода відносно банера 🧮 VSV-Trend → with / against / none.
+    Те саме правило, що в `trend_adjust` (⚖ / немає даних / OFF — 'none')."""
+    sd, td = str(side or '').upper(), str(trend or '').upper()
+    if td not in ('LONG', 'SHORT'):
+        return 'none'
+    return 'with' if td == sd else 'against'
+
+
+def trend_label(t, td) -> str:
+    """16.12 (ЧИСТА): людський підпис стану тренду для логу / Telegram."""
+    td = str(td or '').upper()
+    head = ('🧮 VSV-Trend ' + ('🟢 LONG' if td == 'LONG' else '🔴 SHORT' if td == 'SHORT'
+                              else '⚖ рівновага' if td == 'FLAT' else '— немає даних'))
+    if t == 'against':
+        return head + ' · ⚠ угода ПРОТИ тренду — TP-1 на ½ шляху QML → точка 4'
+    if t == 'with':
+        return head + ' · ✅ угода за трендом'
+    return head
+
+
+def trade_trend_view(pos, live) -> Optional[Dict]:
+    """16.12 (ЧИСТА): угода QM ↔ 🧮 VSV-Trend для таблиць угод (бот + інфосайт):
+    стан на ВХОДІ (`pos['qm']['trend']`) і ЗАРАЗ (живий банер). Не-QM угода → None."""
+    q = (pos or {}).get('qm')
+    if not isinstance(q, dict):
+        return None
+    side = (pos or {}).get('side')
+    return {'open': q.get('trend') or trend_vs(side, q.get('trend_dir')), 'open_dir': q.get('trend_dir'),
+            'now': trend_vs(side, live), 'now_dir': live if live in ('LONG', 'SHORT', 'FLAT') else None,
+            'tp1_kind': q.get('tp1_kind')}
+
+
 def signal_text(S: str, d: Dict, src: str) -> str:
     side = d.get('side')
     ic = '🟢' if side == 'LONG' else '🔴'
@@ -854,7 +890,8 @@ def signal_text(S: str, d: Dict, src: str) -> str:
             f"🛑 SL: <code>{fp(d.get('sl'))}</code> · 🎯 TP1: <code>{fp(d.get('tp1'))}</code>"
             + (f" · TP2: <code>{fp(trade_targets(d).get('tp2'))}</code>" if trade_targets(d).get('tp2') is not None else '')
             + (f" · R:R {d.get('rr1')}" if d.get('rr1') is not None else '') + "\n"
-            f"📊 Score {d.get('score')} ({d.get('grade')}) · {SRC_UA.get(src, src)}")
+            f"📊 Score {d.get('score')} ({d.get('grade')}) · {SRC_UA.get(src, src)}"
+            + (f"\n{trend_label(d.get('trend'), d.get('trend_dir'))}" if d.get('trend') else ''))
 
 
 # ── 📦 ВХІД ЗА VOB 5m (09.12) ───────────────────────────────────────────
@@ -1383,6 +1420,7 @@ class QmEngine:
 
     def state(self) -> Dict:
         rows = []
+        tdir = self._trend_dir()          # 16.12: живий тренд — ДО локу (банер бере лок FF)
         with self._lock:
             for S, t in self._track.items():
                 for side in ('LONG', 'SHORT'):
@@ -1410,6 +1448,12 @@ class QmEngine:
                     rows[-1]['v5'] = self._v5.get(gk)
                     rows[-1]['entered'] = self._entered.get(gk)
                     en = self._entered.get(gk)
+                    # 16.12: тренд — зараз і на момент входу (попередження «проти тренду»)
+                    rows[-1]['trend_dir_now'] = tdir
+                    rows[-1]['trend_now'] = trend_vs(side, tdir)
+                    if isinstance(en, dict) and en.get('trend'):
+                        rows[-1]['trend'] = en.get('trend')
+                        rows[-1]['trend_dir'] = en.get('trend_dir')
                     ok_en = entry_valid(en)
                     rows[-1]['entry_ok'] = (ok_en if self._settings.get('entry_mode') in VOB_MODES
                                             else d.get('stage') == 'signal')
@@ -1443,7 +1487,7 @@ class QmEngine:
             illiq = len(self._illiq)
         return {'settings': self.settings(), 'stat': dict(self._stat, illiquid=illiq), 'rows': rows,
                 'recent': done[::-1], 'stats': st, 'stage_ua': STAGE_UA, 'src_ua': SRC_UA,
-                'reason_ua': REASON_UA, 'trades': trades, 'btc': self._btc_bias,
+                'reason_ua': REASON_UA, 'trades': trades, 'btc': self._btc_bias, 'trend_dir': tdir,
                 'weights': W, 'server_now': time.time(),
                 'next_main': self._next_close(self._settings['tf']),
                 'next_ltf': self._next_close(self._settings['ltf'])}
@@ -1638,12 +1682,17 @@ class QmEngine:
         g_ok, g_why = trade_gate(d, dict(s, rr_basis='none') if vob else s,
                                  self._btc_bias if S != 'BTCUSDT' else 0)
         d = dict(d, gate='ok' if g_ok else g_why)
+        if not d.get('trend'):            # 16.12: тренд — у КОЖНОМУ сигналі (лог, TG, тінь)
+            td = self._trend_dir()
+            d.update(trend=trend_vs(side, td), trend_dir=td)
         if rec is not None:
             rec['gate'] = d['gate']
+            rec.setdefault('trend', d.get('trend'))
         text = signal_text(S, d, src) + ('' if g_ok else f"\n⛔ Угоди не буде: {g_why}")
         plain = text.replace('<b>', '').replace('</b>', '').replace('<code>', '').replace('</code>', '')
         self._log_act(S, 'signal', plain.replace('\n', ' · ') + ('' if strong else f" · нижче порогу {s['min_score']}"),
-                      side, {'qm': {k: d.get(k) for k in ('score', 'grade', 'parts', 'entry', 'sl', 'tgt', 'tp1')},
+                      side, {'qm': {k: d.get(k) for k in ('score', 'grade', 'parts', 'entry', 'sl', 'tgt', 'tp1',
+                                                           'trend', 'trend_dir', 'tp1_kind')},
                              'src': src})
         if not strong:
             self._paper_try(S, side, d, rec)

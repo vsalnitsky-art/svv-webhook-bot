@@ -1917,7 +1917,9 @@ _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    'ob4h', 'ob1h', 'manual_mode', 'manual_sl_tf', 'manual_sl_src',
                    'sl_breakeven', 'sbr_trail',
                    # ➕ усереднення (24.11)
-                   'cab_avg_n', 'cab_tranches')
+                   'cab_avg_n', 'cab_tranches',
+                   # 🧮 16.12: угода QM ↔ банер VSV-Trend
+                   'qm_trend')
 _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at',
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
                       'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price',
@@ -2003,6 +2005,18 @@ def _paper_snapshot(tm):
                     p['ob4h'] = m4[S]
                 if m1.get(S):
                     p['ob1h'] = m1[S]
+    except Exception:
+        pass
+    # 🧮 16.12: угоди QM ↔ банер VSV-Trend (та сама функція, що в таблиці бота)
+    try:
+        from detection.quasimodo import trade_trend_view
+        from detection.fuel_filter import get_fuel_filter as _gff
+        _ff = _gff()
+        live = (_ff.banners_now() or {}).get('new') if _ff and hasattr(_ff, 'banners_now') else None
+        for p in pos:
+            tv = trade_trend_view(p, live)
+            if tv:
+                p['qm_trend'] = tv
     except Exception:
         pass
     # 🚨 Сигнал угоди (той самий `dec_trade_for`, що колонка 🚨 у боті).
@@ -3507,7 +3521,9 @@ QM_SHOW = 30
 _qm_cache = {'at': 0.0, 'data': None}
 _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml', 'zone', 'head',
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
-            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok')
+            'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok',
+            # 🧮 16.12: тренд на вході й зараз (попередження «проти тренду»)
+            'trend', 'trend_dir', 'trend_now', 'trend_dir_now')
 # 13.12: рішення по входу (професійні терміни) — режим «retest» (VOB 15m + VOB 5m)
 QM_DECISION_UA = {'exec': 'Вхід виконано', 'trigger': 'Очікуємо тригер VOB 5m',
                   'notrade': 'No trade: VOB 15m не в бік', 'retest': 'Очікуємо ретест QML',
@@ -3799,7 +3815,7 @@ def qm_map_from_ctx(ctx, sym=None):
             'zone': ctx.get('zone'), 'qml': ctx.get('qml'), 'times': t,
             'history': [{'stage': k, 't': v} for k, v in sorted(t.items(), key=lambda x: x[1])],
             'plan': plan, 'score': ctx.get('score'), 'grade': ctx.get('grade'),
-            'trend': ctx.get('trend'), 'tf': ctx.get('tf'), 'src': 'trade'}
+            'trend': ctx.get('trend'), 'trend_dir': ctx.get('trend_dir'), 'tf': ctx.get('tf'), 'src': 'trade'}
 
 
 def qm_map_payload(sym, with_trades=False, now=None):
@@ -3836,7 +3852,7 @@ def qm_map_payload(sym, with_trades=False, now=None):
                     for book in (tm._positions, tm._shadow_positions):
                         p = book.get(S)
                         if p and isinstance(p.get('qm'), dict):
-                            recs.append((float(p.get('opened_at') or now), p['qm']))
+                            recs.append((float(p.get('opened_at') or now), dict(p['qm'], _open=True)))
                     for c in list(tm._closed_trades) + list(tm._shadow_closed):
                         if (str(c.get('symbol') or '').upper() == S and isinstance(c.get('qm'), dict)
                                 and now - float(c.get('closed_at') or 0) < QM_MAP_DAYS * 86400):
@@ -3845,6 +3861,7 @@ def qm_map_payload(sym, with_trades=False, now=None):
             for _t, ctx in recs[:QM_MAP_MAX]:
                 mp = qm_map_from_ctx(ctx, S)
                 if mp:
+                    mp['open'] = bool(ctx.get('_open'))     # 16.12: угода ще відкрита (кнопка QM)
                     out['maps'].append(mp)
         except Exception as e:
             out['error'] = str(e)[:160]
@@ -3988,6 +4005,11 @@ def qm_tg_text(r):
     if not sig:
         meta.append('чекаємо підтвердження')
     lines.append(' · '.join(meta))
+    # 🧮 16.12: угода ПРОТИ банера VSV-Trend — окремим рядком-попередженням
+    tr = r.get('trend') or r.get('trend_now')
+    if tr == 'against':
+        td = str(r.get('trend_dir') or r.get('trend_dir_now') or '').upper()
+        lines.append(f"⚠️ <b>Проти тренду</b> VSV-Trend ({_html_escape(td)}) · TP-1 на ½ шляху QML → точка 4")
     return '\n'.join(lines)
 
 
