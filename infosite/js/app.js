@@ -1897,9 +1897,9 @@
     ctx.fillStyle = color; ctx.fillRect(X1, y, sw, bh);
     ctx.strokeStyle = tv ? (dark ? "#000" : "#fff") : (dark ? "rgba(0,0,0,.55)" : "rgba(0,0,0,.25)"); ctx.lineWidth = Math.max(1, Math.round(hr)); ctx.strokeRect(X1, y, sw, bh);
     if (quiet || bh < 8 * vr) return;       // 16.12: «Дані зон» вимкнено — смуги лишаються, тексту немає
-    /* 15.11 як у TV: % білий, розмір від висоти смуги (у високій зоні — великий) */
-    var fp = tv ? Math.max(7, Math.min(44, bh / vr * 0.5)) : Math.max(8, Math.min(32, bh / vr * 0.62));
-    ctx.font = font(tv ? 500 : 600, fp); ctx.textBaseline = "middle"; ctx.fillStyle = dark ? "rgba(240,242,248,.94)" : "rgba(20,24,32,.9)";   // Pine: chart.fg_color
+    /* TradingView: компактний %, розмір обмежений для читабельності на будь-якому масштабі. */
+    var fp = tv ? Math.max(8, Math.min(24, bh / vr * 0.38)) : Math.max(8, Math.min(22, bh / vr * 0.42));
+    ctx.font = font(500, fp); ctx.textBaseline = "middle"; ctx.fillStyle = dark ? "rgba(240,242,248,.94)" : "rgba(20,24,32,.9)";   // Pine: chart.fg_color
     var t = pct + "%", tw = ctx.measureText(t).width;
     if (sw >= tw + 10 * hr) { ctx.textAlign = "right"; ctx.fillText(t, X1 + sw - 5 * hr, y + bh / 2); }
     else if (w - sw >= tw + 8 * hr) { ctx.textAlign = "left"; ctx.fillText(t, X1 + sw + 4 * hr, y + bh / 2); }
@@ -1917,19 +1917,19 @@
     if (b.volTxt && !b.quiet && h >= 18 * vr && w > 40 * hr) {
       var wk = b.volTxt + "|" + Math.round(w) + "|" + Math.round(h), fv;
       if (b._wk === wk) { fv = b._fv; ctx.font = font(500, fv); }
-      else { fv = b.kind === "vob" ? Math.max(10, Math.min(30, h / vr * 0.32)) : Math.max(10, Math.min(64, h / vr * 0.82)); ctx.font = font(500, fv); while (fv > 10 && ctx.measureText(b.volTxt).width > w * 0.92) { fv -= 2; ctx.font = font(500, fv); } b._wk = wk; b._fv = fv; }
+      else { fv = b.kind === "vob" ? Math.max(10, Math.min(22, h / vr * 0.26)) : Math.max(10, Math.min(36, h / vr * 0.48)); ctx.font = font(500, fv); while (fv > 10 && ctx.measureText(b.volTxt).width > w * 0.92) { fv -= 2; ctx.font = font(500, fv); } b._wk = wk; b._fv = fv; }
       var tw = ctx.measureText(b.volTxt).width, cx = (X1 + X2) / 2, cy = (yT + yB) / 2;
       var wm = { txt: b.volTxt, fv: fv, x: cx, y: cy + fv * vr * 0.04, color: b.kind === "vob" ? b.text : null, r: { x0: cx - tw / 2, x1: cx + tw / 2, y0: cy - fv * vr * 0.45, y1: cy + fv * vr * 0.45 } };
       if (wms) wms.push(wm); else wmDraw(ctx, [wm], font, dark);
     }
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
   }
-  /* Обсяг IMB — як у TV: праворуч у зоні, світлий, розмір від висоти зони. */
+  /* Обсяг IMB — праворуч у зоні, з обмеженою типографікою TradingView. */
   function _imbVol(ctx, b, X1, X2, yT, yB, hr, vr, font, dark) {
     var w = X2 - X1, h = yB - yT;
     if (!b.volTxt || h < 7 * vr || w < 30 * hr) return;
     /* 15.11 як у TV: обсяг ТЕМНИЙ, ПІД смугами (малюється першим), праворуч, розмір від висоти зони */
-    var fv = Math.max(7, Math.min(120, h / vr * 0.6));
+    var fv = Math.max(8, Math.min(64, h / vr * 0.42));
     ctx.font = font(400, fv);
     while (fv > 7 && ctx.measureText(b.volTxt).width > w * 0.62) { fv -= 1; ctx.font = font(400, fv); }
     ctx.textAlign = "right"; ctx.textBaseline = "middle";
@@ -1942,7 +1942,7 @@
       var w = wms[i], r = w.r;
       if (done.some(function (q) { return r.x0 < q.x1 && r.x1 > q.x0 && r.y0 < q.y1 && r.y1 > q.y0; })) continue;
       done.push(r); ctx.font = font(500, w.fv); ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = w.color || (dark ? "rgba(4,6,12,.5)" : "rgba(0,0,0,.16)"); ctx.fillText(w.txt, w.x, w.y);
+      ctx.fillStyle = w.color || (dark ? "rgba(4,6,12,.34)" : "rgba(0,0,0,.14)"); ctx.fillText(w.txt, w.x, w.y);
     }
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; return done;
   }
@@ -4401,6 +4401,15 @@
   }
   var SIG_SHOW = sigOne("vsv");
   try { var _sk = localStorage.getItem("vsv_sig_source"); if (SIG_KINDS.indexOf(_sk) >= 0) SIG_SHOW = sigOne(_sk); } catch (e) {}
+  /* Повторний клік по активному джерелу згортає його таблицю, як accordion.
+     Стан окремий для кожного джерела й не змінює серверні налаштування сигналів. */
+  var SIG_FOLD_KEY = "vsv_sig_accordion_v1", SIG_FOLD = { vsv: false, qm: false, rdy: false };
+  try {
+    var _sf = JSON.parse(localStorage.getItem(SIG_FOLD_KEY) || "{}");
+    SIG_KINDS.forEach(function (k) { SIG_FOLD[k] = !!(_sf && _sf[k]); });
+  } catch (e) {}
+  function sigFoldSave() { try { localStorage.setItem(SIG_FOLD_KEY, JSON.stringify(SIG_FOLD)); } catch (e) {} }
+  function sigCard(k) { return $(k === "vsv" ? "#rec-card" : k === "qm" ? "#qm-card" : "#rdy-card"); }
   /* 14.12: лічильники на перемикачі «Показувати сигнали» — лише коли сигнали є. */
   function sigCounts() {
     return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0,
@@ -4420,19 +4429,50 @@
     SIG_SHOW = sigOne(selected);
     var bar = $("#sig-show"); if (bar) bar.hidden = !(PERMS && pOk("sec_signals"));
     document.querySelectorAll("#sig-show .sig-chip[data-sig]").forEach(function (b) {
-      var on = b.getAttribute("data-sig") === selected;
+      var k = b.getAttribute("data-sig"), on = k === selected, folded = on && !!SIG_FOLD[k];
       b.classList.toggle("on", on);
+      b.classList.toggle("is-collapsed", folded);
       b.setAttribute("aria-checked", on ? "true" : "false");
+      b.setAttribute("aria-expanded", on && !folded ? "true" : "false");
+      b.setAttribute("aria-controls", k === "vsv" ? "rec-card" : k === "qm" ? "qm-card" : "rdy-card");
       b.setAttribute("tabindex", on ? "0" : "-1");
     });
     var rc = $("#rec-card"), qc = $("#qm-card"), dc = $("#rdy-card");
-    if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv);
-    if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm);
-    if (dc) dc.classList.toggle("sig-off", !SIG_SHOW.rdy);
+    if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv || !!SIG_FOLD.vsv);
+    if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm || !!SIG_FOLD.qm);
+    if (dc) dc.classList.toggle("sig-off", !SIG_SHOW.rdy || !!SIG_FOLD.rdy);
+  }
+  function sigFoldCleanup(card) {
+    card.style.removeProperty("height"); card.style.removeProperty("overflow"); card.style.removeProperty("opacity");
+  }
+  function sigFoldTo(k, collapse) {
+    var card = sigCard(k);
+    if (!card) { SIG_FOLD[k] = collapse; sigFoldSave(); sigShowApply(); return; }
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce || typeof card.animate !== "function") {
+      SIG_FOLD[k] = collapse; sigFoldSave(); sigShowApply(); return;
+    }
+    if (collapse) {
+      if (card.classList.contains("sig-off")) { SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); return; }
+      var h0 = card.getBoundingClientRect().height;
+      card.style.overflow = "hidden";
+      var a0 = card.animate([{ height: h0 + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: 260, easing: "cubic-bezier(.4,0,.2,1)" });
+      a0.onfinish = function () { SIG_FOLD[k] = true; sigFoldSave(); sigShowApply(); sigFoldCleanup(card); };
+      a0.oncancel = function () { sigFoldCleanup(card); };
+    } else {
+      SIG_FOLD[k] = false; sigFoldSave(); sigShowApply();
+      var h1 = card.scrollHeight;
+      card.style.overflow = "hidden";
+      var a1 = card.animate([{ height: "0px", opacity: 0 }, { height: h1 + "px", opacity: 1 }], { duration: 280, easing: "cubic-bezier(.4,0,.2,1)" });
+      a1.onfinish = function () { sigFoldCleanup(card); };
+      a1.oncancel = function () { sigFoldCleanup(card); };
+    }
   }
   document.addEventListener("click", function (e) {
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
     var k = SIG_KINDS.indexOf(b.getAttribute("data-sig")) >= 0 ? b.getAttribute("data-sig") : "vsv";
+    if (sigPick(SIG_SHOW) === k) { sigFoldTo(k, !SIG_FOLD[k]); return; }
+    SIG_FOLD[k] = false; sigFoldSave();
     SIG_SHOW = sigOne(k);
     try { localStorage.setItem("vsv_sig_source", k); } catch (e) {}
     sigShowApply();

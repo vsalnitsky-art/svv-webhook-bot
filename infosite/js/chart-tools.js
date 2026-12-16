@@ -743,6 +743,12 @@
     if(!isFinite(d.t1)||!isFinite(d.p1)||!isFinite(d.t2)||!isFinite(d.p2))return;
     var before=clone(T.drawings);T.drawings.push(d);historyCommit(before);save();select(d.id);render();
   }};
-  function install(){if(window.VSV_I18N){var cancelNames={uk:"Відміна",en:"Cancel",ru:"Отмена",pl:"Anuluj",de:"Abbrechen",es:"Cancelar"};Object.keys(cancelNames).forEach(function(code){var values={};values["Відміна"]=cancelNames[code];window.VSV_I18N.addDictionary(code,values)})}if(!window.VSV_PRO)return;var oldAttach=window.VSV_PRO.attach,oldData=window.VSV_PRO.onData;window.VSV_PRO.attach=function(iw){oldAttach(iw);initDrawings(iw);ensureIndicatorSeries(iw);updateIndicators(iw,iw.coin)};window.VSV_PRO.onData=function(iw,c){oldData(iw,c);updateIndicators(iw,c);render()};bindUI()}
+  function install(){if(window.VSV_I18N){var cancelNames={uk:"Відміна",en:"Cancel",ru:"Отмена",pl:"Anuluj",de:"Abbrechen",es:"Cancelar"};Object.keys(cancelNames).forEach(function(code){var values={};values["Відміна"]=cancelNames[code];window.VSV_I18N.addDictionary(code,values)})}if(!window.VSV_PRO)return;var oldAttach=window.VSV_PRO.attach,oldData=window.VSV_PRO.onData;window.VSV_PRO.attach=function(iw){oldAttach(iw);initDrawings(iw);ensureIndicatorSeries(iw);updateIndicators(iw,iw.coin)};window.VSV_PRO.onData=function(iw,c){oldData(iw,c);updateIndicators(iw,c);render()};bindUI();
+    /* Якщо графік створено раніше за DOMContentLoaded, обов'язково прив'язуємо
+       вже обгорнуті інструменти. Інакше Long / Short і малювання лишались без
+       обробників до наступного повного перестворення графіка. */
+    var iw=window.VSV_HOOK&&window.VSV_HOOK.IW;
+    if(iw&&iw.chart){window.VSV_PRO.attach(iw);if(iw.coin)window.VSV_PRO.onData(iw,iw.coin)}
+  }
   if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",install);else install();
 })();
