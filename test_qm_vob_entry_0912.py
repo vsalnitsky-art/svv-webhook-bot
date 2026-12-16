@@ -54,7 +54,7 @@ def _engine(papers):
     eng = qm.QmEngine(db=None, md=None, get_universe=lambda: {}, notify=lambda t: None,
                       paper=lambda S, side, d: papers.append((S, side, d)) or 'opened',
                       log=lambda *a: None)
-    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True, 'entry_mode': 'vob5'})
+    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True, 'entry_mode': 'vob5', 'counter_trend': True})
     return eng
 
 

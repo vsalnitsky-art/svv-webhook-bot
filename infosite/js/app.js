@@ -1010,7 +1010,7 @@
   var IW = { wl: [], sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
              tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", sbr_tf: "1h", poc_days: 7, poc_tf: "1h", show_imb: false, show_sbr: false, show_shl: true, shl_tf: "1h", show_anom: false,
-             show_poc: true, show_struct: true, cleanBoot: true, chartOwn: false,
+             show_poc: false, show_struct: true, cleanBoot: true, chartOwn: false,
              sbr: {}, anom: [], tg_linked: true, bellOpen: "" };
   var SBR_TFS = ["15m", "1h", "4h"];   // TF особистих 🔔 підписок (15.12: + 15M лише Score 100%; сервер шле sbr_tfs)
   var SBR_MARK_PX = 14;                 // розмір позначки S/B на графіку (css px)
@@ -1432,7 +1432,8 @@
 
   /* 14.12: стан кнопок графіка на старті інфосайту: чистий 1H, VOB / OB / HH-HL / IMB / POC
      вимкнені, CHoCH/BOS і High/Low — увімкнені. */
-  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: true };
+  // 16.12: POC — разовий (деф. вимкнено, вибір не зберігаємо, нова монета → вимкнено)
+  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: false };
   function chartKeysNow() {
     var o = {}; Object.keys(CHART_BOOT).forEach(function (k) { o[k] = IW[k]; }); return o;
   }
@@ -1469,7 +1470,6 @@
     if (typeof d.show_imb === "boolean") IW.show_imb = d.show_imb;
     if (typeof d.show_shl === "boolean") IW.show_shl = d.show_shl;
     if (typeof d.show_struct === "boolean") IW.show_struct = d.show_struct;
-    if (typeof d.show_poc === "boolean") IW.show_poc = d.show_poc;
     if (d.shl_tf) IW.shl_tf = d.shl_tf;
     if (d.sbr && typeof d.sbr === "object") IW.sbr = d.sbr;
     if (Array.isArray(d.anom)) IW.anom = d.anom.slice();
@@ -1889,12 +1889,12 @@
      смуги з обводкою кольору тла графіка; бокс до останньої свічки + 25). */
   var IMB_SELL = "rgba(216,118,26,.5)", IMB_BUY = "rgba(26,194,216,.5)", IMB_MIN_PX = 1.5, IMB_EXT_BARS = 25;
   var IMB_BG_SELL = "rgba(216,118,26,.3)", IMB_BG_BUY = "rgba(26,194,216,.3)";
-  function _imbBar(ctx, X1, w, y, bh, pct, color, hr, vr, font, dark, tv) {
+  function _imbBar(ctx, X1, w, y, bh, pct, color, hr, vr, font, dark, tv, quiet) {
     if (pct == null || pct <= 0 || bh < 1) return;
     var sw = Math.max(2 * hr, w * Math.min(100, Math.max(0, pct)) / 100);
     ctx.fillStyle = color; ctx.fillRect(X1, y, sw, bh);
     ctx.strokeStyle = tv ? (dark ? "#000" : "#fff") : (dark ? "rgba(0,0,0,.55)" : "rgba(0,0,0,.25)"); ctx.lineWidth = Math.max(1, Math.round(hr)); ctx.strokeRect(X1, y, sw, bh);
-    if (bh < 8 * vr) return;
+    if (quiet || bh < 8 * vr) return;       // 16.12: «Дані зон» вимкнено — смуги лишаються, тексту немає
     /* 15.11 як у TV: % білий, розмір від висоти смуги (у високій зоні — великий) */
     var fp = tv ? Math.max(7, Math.min(44, bh / vr * 0.5)) : Math.max(8, Math.min(32, bh / vr * 0.62));
     ctx.font = font(tv ? 500 : 600, fp); ctx.textBaseline = "middle"; ctx.fillStyle = dark ? "rgba(240,242,248,.94)" : "rgba(20,24,32,.9)";   // Pine: chart.fg_color
@@ -1905,14 +1905,14 @@
   function _imbBody(ctx, b, X1, X2, yT, yB, hr, vr, font, dark, wms) {
     var w = X2 - X1, h = yB - yT;
     /* 15.11 як у TV: обсяг IMB — на ЗАДНЬОМУ плані (під смугами), а не поверх */
-    if (b.kind === "imb") _imbVol(ctx, b, X1, X2, yT, yB, hr, vr, font, dark);
+    if (b.kind === "imb" && !b.quiet) _imbVol(ctx, b, X1, X2, yT, yB, hr, vr, font, dark);
     if (w > 4 * hr && (b.topPct != null || b.botPct != null)) {
       var bh = h / 2;
-      _imbBar(ctx, X1, w, yT, bh, b.topPct, b.topCol || IMB_SELL, hr, vr, font, dark, b.kind === "imb");
-      _imbBar(ctx, X1, w, yT + bh, bh, b.botPct, b.botCol || IMB_BUY, hr, vr, font, dark, b.kind === "imb");
+      _imbBar(ctx, X1, w, yT, bh, b.topPct, b.topCol || IMB_SELL, hr, vr, font, dark, b.kind === "imb", b.quiet);
+      _imbBar(ctx, X1, w, yT + bh, bh, b.botPct, b.botCol || IMB_BUY, hr, vr, font, dark, b.kind === "imb", b.quiet);
     }
     if (b.kind === "imb") { ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; return; }
-    if (b.volTxt && h >= 18 * vr && w > 40 * hr) {
+    if (b.volTxt && !b.quiet && h >= 18 * vr && w > 40 * hr) {
       var wk = b.volTxt + "|" + Math.round(w) + "|" + Math.round(h), fv;
       if (b._wk === wk) { fv = b._fv; ctx.font = font(500, fv); }
       else { fv = b.kind === "vob" ? Math.max(10, Math.min(30, h / vr * 0.32)) : Math.max(10, Math.min(64, h / vr * 0.82)); ctx.font = font(500, fv); while (fv > 10 && ctx.measureText(b.volTxt).width > w * 0.92) { fv -= 2; ctx.font = font(500, fv); } b._wk = wk; b._fv = fv; }
@@ -2359,17 +2359,18 @@
     return false;
   }
 
-  /* 16.12: «Дані зон» — відсотки й обсяги у блоках FVG / VOB. Вимкнено (деф.) → блок
-     чистий: лише заливка й межа. Вибір памʼятає браузер (`vsv_zone_data`). */
+  /* 16.12: «Дані зон» — ТЕКСТ (відсотки й обсяги) у блоках FVG / VOB. Увімкнено (деф.).
+     Вимкнено → прибирається ЛИШЕ текст: зони, смуги, межі й кольори лишаються.
+     Вибір памʼятає браузер (`vsv_zone_data`: "0" — вимкнено). */
   var ZD_KEY = "vsv_zone_data";
-  function zoneDataOn() { try { return localStorage.getItem(ZD_KEY) === "1"; } catch (e) { return false; } }
+  function zoneDataOn() { try { return localStorage.getItem(ZD_KEY) !== "0"; } catch (e) { return true; } }
   function zoneDataSet(on) { try { localStorage.setItem(ZD_KEY, on ? "1" : "0"); } catch (e) {} }
   function zdBtnPaint() {
     var b = document.getElementById("iw-zdata"); if (!b) return;
     var on = zoneDataOn();
     b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false");
-    b.title = on ? "Дані зон увімкнено: відсотки й обсяги у блоках FVG / VOB · клік — сховати"
-                 : "Дані зон вимкнено: блоки FVG / VOB без відсотків і обсягів · клік — показати";
+    b.title = on ? "Дані зон увімкнено: відсотки й обсяги у блоках FVG / VOB · клік — сховати текст"
+                 : "Дані зон вимкнено: у блоках FVG / VOB немає тексту, зони й смуги лишаються · клік — показати";
   }
   function boxesOf(c) {
     var o = c.ohlc || [], out = [], zd = zoneDataOn();
@@ -2380,9 +2381,9 @@
       var L = v.side === "LONG";
       out.push({ kind: "vob", t: v.start, top: v.top, bottom: v.bottom, dashed: v.breaker,
         fill: L ? "rgba(34,197,94,.30)" : "rgba(242,54,69,.32)", stroke: L ? "rgba(34,197,94,.55)" : "rgba(242,54,69,.6)", text: L ? "#86efac" : "#fca5a5",
-        volTxt: zd ? fmtVol(v.volume, 3) : "", topPct: zd ? v.hi_pct : null, botPct: zd ? v.lo_pct : null,
+        volTxt: fmtVol(v.volume, 3), topPct: v.hi_pct, botPct: v.lo_pct, quiet: !zd,
         topCol: L ? "rgba(34,197,94,.45)" : "rgba(242,54,69,.45)", botCol: L ? "rgba(34,197,94,.18)" : "rgba(242,54,69,.18)",
-        label: tfWord(v.tf || c.vob_tf) + " VOB" + (v.breaker ? " ✕" : ""),
+        label: ((v.tf || (c.vob_tf !== "off" ? c.vob_tf : "")) ? tfWord(v.tf || c.vob_tf) + " " : "") + "VOB" + (v.breaker ? " ✕" : ""),
         sub: zd ? [fmtVol(v.volume, 3), v.hi_pct != null ? Math.round(Math.max(v.hi_pct, v.lo_pct)) + "%" : (v.pct != null ? v.pct + "%" : "")].filter(Boolean).join(" · ") : "" });
     });
     (c.ob || []).forEach(function (raw) {
@@ -2400,7 +2401,7 @@
       while (k0 > 0 && Number(o[k0].time) > t0) k0--;
       out.push({ kind: "imb", thin: true, t: t0, top: z.top, bottom: z.bottom, ext: (o.length - 1 - k0) + IMB_EXT_BARS,
         fill: L ? IMB_BG_BUY : IMB_BG_SELL, stroke: "rgba(0,0,0,0)", text: L ? "#5eead4" : "#fdba74",
-        volTxt: zd ? fmtVol(z.vol, 3) : "", topPct: zd ? z.sell_pct : null, botPct: zd ? z.buy_pct : null,
+        volTxt: fmtVol(z.vol, 3), topPct: z.sell_pct, botPct: z.buy_pct, quiet: !zd,
         topCol: IMB_SELL, botCol: IMB_BUY, label: "FVG" });
     });
     return out;
@@ -3482,7 +3483,7 @@
 
   var coinBusy = false, coinSeq = 0, coinPromise = null;
   // 01.12: SBR, ⚠ Сигнали і «Обсяг» — разові: на старті й при ЗМІНІ МОНЕТИ вимкнені.
-  var EPHEMERAL_LAYERS = ["show_sbr", "show_anom", "show_qm"];
+  var EPHEMERAL_LAYERS = ["show_sbr", "show_anom", "show_qm", "show_poc"];
   var _layerSym = "";
   function ephemeralReset(sym) {
     if (sym === _layerSym) return false;
@@ -4477,6 +4478,7 @@
     sym = String(sym || "").toUpperCase(); side = String(side || "").toUpperCase();
     var cache = qmCacheRead(), exact = cache[sym + "|" + side];
     if (exact && exact.row) return exact;
+    if (arguments[2]) return null;
     var keys = Object.keys(cache).filter(function (k) { return k.indexOf(sym + "|") === 0 && cache[k] && cache[k].row; });
     keys.sort(function (a, b) { return (Number(cache[b].savedAt) || 0) - (Number(cache[a].savedAt) || 0); });
     return keys.length ? cache[keys[0]] : null;
@@ -4656,20 +4658,38 @@
     if (r && JSON.stringify([r.stage, r.plan]) !== QM.mapSig) { QM.mapSig = JSON.stringify([r.stage, r.plan]); qmMapDraw(r); }
   }
   /* 13.12: карта QM із сервера (активні патерни + угоди з контекстом патерну) */
-  function qmOpenServer(sym, side) {
+  /* ЧИСТА (16.12): яку карту малювати — спершу ВІДКРИТА угода цього боку, далі
+     живий патерн цього боку, далі найновіша угода боку, інакше перша. */
+  function qmPickMap(maps, side, strict) {
+    maps = (maps || []).filter(Boolean); if (!maps.length) return null;
+    var sd = function (x) { return !side || x.side === side; };
+    return maps.filter(function (x) { return sd(x) && x.src === "trade" && x.open; })[0] ||
+      maps.filter(function (x) { return sd(x) && x.src === "pattern"; })[0] ||
+      maps.filter(sd)[0] || (strict ? null : maps[0]);
+  }
+  function qmOpenServer(sym, side, strict) {
     sym = String(sym || "").toUpperCase();
     return api("/api/info/qm-map?symbol=" + encodeURIComponent(sym)).then(function (d) {
       var maps = (d && d.maps) || []; if (!maps.length) return false;
-      var r = maps.filter(function (x) { return !side || x.side === side; })[0] || maps[0];
+      var r = qmPickMap(maps, side, strict); if (!r) return false;
       var key = r.symbol + "|" + r.side;
+      qmCachePut([r], { tf: d.tf || r.tf });           // 16.12: кеш — завжди найсвіжіша карта
       QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
       setTimeout(function () { if (QM.map === key && curSym() === r.symbol) qmMapDraw(r, d.tf || r.tf); }, 60);
       return true;
     }).catch(function () { return false; });
   }
+  /* 16.12: подвійний клік у таблиці угод — СПЕРШУ свіжа карта з сервера (живий
+     патерн / контекст угоди); локальний кеш браузера — лише запасний варіант
+     (раніше він ішов першим і малював старі об'єкти замість нових). */
   function qmOpenCached(sym, side) {
-    var cached = qmCacheGet(sym, side);
-    if (!cached) { if (pOk("sec_signals")) qmOpenServer(sym, side); return false; }
+    if (!pOk("sec_signals")) return qmOpenLocal(sym, side);
+    qmOpenServer(sym, side, true).then(function (ok) { if (!ok) qmOpenLocal(sym, side); });
+    return true;
+  }
+  function qmOpenLocal(sym, side) {
+    var cached = qmCacheGet(sym, side, !!side);       // 16.12: лише карта ЦЬОГО боку угоди
+    if (!cached) return false;
     var r = cached.row, key = r.symbol + "|" + r.side;
     QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
     setTimeout(function () { if (QM.map === key && curSym() === r.symbol) qmMapDraw(r, cached.tf); }, 60);

@@ -15,6 +15,7 @@ class SigEngine(qm.QmEngine):
     def __init__(self, *a, **k):
         super().__init__(*a, **k)
         self._settings['entry_mode'] = 'signal'
+        self._settings['counter_trend'] = True      # 16.12: ці тести — не про тренд
 
 T0 = 1_700_000_000
 

@@ -58,11 +58,13 @@ def test_loader_not_recreated():
 
 
 def test_zone_data_toggle():
-    assert 'localStorage.getItem(ZD_KEY) === "1"' in APP       # за замовчуванням вимкнено
+    assert 'localStorage.getItem(ZD_KEY) !== "0"' in APP       # 16.12: за замовчуванням увімкнено
     i = APP.index('function boxesOf(c)')
     body = APP[i:i + 2600]
     assert 'zd = zoneDataOn()' in body
-    assert 'volTxt: zd ?' in body and 'topPct: zd ?' in body
+    # 16.12 (друга правка): вимкнено → прибирається ЛИШЕ текст, смуги лишаються
+    assert 'quiet: !zd' in body and 'topPct: v.hi_pct' in body
+    assert 'if (quiet || bh < 8 * vr) return;' in APP and '!b.quiet' in APP
     idx = open(os.path.join(ROOT, 'infosite/index.html'), encoding='utf-8').read()
     assert 'id="iw-zdata"' in idx and 'iw-zd-slot' in APP
 

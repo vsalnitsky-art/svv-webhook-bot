@@ -16,7 +16,7 @@ def _engine(papers, trend='SHORT'):
     eng = qm.QmEngine(db=None, md=None, get_universe=lambda: {}, notify=lambda t: None,
                       paper=lambda S, side, d: papers.append((S, side, d)) or 'opened',
                       log=lambda *a: None, trend=lambda: trend)
-    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True})
+    eng.update_settings({'trade': False, 'paper': True, 'btc_gate': True, 'counter_trend': True})
     eng._vob_params = lambda: dict(qm.VOB_PARAMS, swing_length=8)
     return eng
 

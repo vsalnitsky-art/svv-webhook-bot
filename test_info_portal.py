@@ -384,8 +384,8 @@ def test_imb_carries_volume_and_impulse_share():
            ('обсяг і розклад доходять до графіка', r))
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     # 16.12: дані зон показуються лише з тумблером «Дані зон» (zd)
-    _check('_imbBody' in js and 'volTxt' in js and 'topPct: zd ? z.sell_pct' in js
-           and 'botPct: zd ? z.buy_pct' in js, 'IMB: обсяг + дві смуги продаж/купівля')
+    _check('_imbBody' in js and 'volTxt' in js and 'topPct: z.sell_pct' in js
+           and 'botPct: z.buy_pct' in js, 'IMB: обсяг + дві смуги продаж/купівля')
     _check('IMB_SELL' in js and 'IMB_BUY' in js, 'смуги різних кольорів')
     print('✓ IMB: обсяг у монетах і розклад продаж/купівля')
 
@@ -486,7 +486,7 @@ def test_cabinet_polish_0911():
     html = open(os.path.join(_HERE, 'infosite', 'index.html'), encoding='utf-8').read()
     _check('brand-sub' not in html and '· Мій кабінет' not in html, 'напис «Мій кабінет» прибрано')
     _check('<a class="who"' in js and '>Кабінет</a>' not in js, '👤 імʼя = посилання на кабінет')
-    _check('" VOB" + (v.breaker' in js, 'підпис «15 Min VOB»')
+    _check('"VOB" + (v.breaker' in js, 'підпис «15 Min VOB»')
     _check('id="notify-head"' in html and 'style="display:none"' in html.split('id="notify-body"')[1][:30]
            and 'ntfApply' in js, '🔔 сповіщення — гармошка, згорнуто')
     card = js.split('function sigCard')[1].split('document.addEventListener')[0]
@@ -867,7 +867,7 @@ def test_vob_drawn_like_imb_without_changing_the_math():
     vb = ip.vob_boxes([z])[0]
     _check(vb['hi_pct'] == 75 and vb['lo_pct'] == 25, 'розклад доходить до графіка')
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check('topPct: zd ? v.hi_pct' in js and 'botPct: zd ? v.lo_pct' in js and 'volTxt: zd ? fmtVol(v.volume, 3)' in js,
+    _check('topPct: v.hi_pct' in js and 'botPct: v.lo_pct' in js and 'volTxt: fmtVol(v.volume, 3)' in js,
            'VOB малюється смугами + обсягом')
     _check('b.kind === "imb" || b.kind === "vob"' in js, 'той самий рендер, що IMB')
     sm = open(os.path.join(_HERE, 'templates', 'smart_money.html'), encoding='utf-8').read()

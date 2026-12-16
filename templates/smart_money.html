@@ -5231,6 +5231,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <span title="R:R від входу до точки 4 (Quantum Algo — 1.5R). Нижче — угоди немає (тінь записує все)">R:R ≥ <input type="number" id="qm-min-rr" min="0" max="10" step="0.1" onchange="qmSave()"></span>
             <label title="Не входити проти напрямку BTC на старшому TF"><input type="checkbox" id="qm-btc" onchange="qmSave()"> ₿ за BTC</label>
             <label title="Не входити проти старшого TF самої монети"><input type="checkbox" id="qm-htf" onchange="qmSave()"> старший TF</label>
+            <label title="16.12: за замовчуванням угоди QM відкриваються ЛИШЕ ЗА трендом банера 🧮 VSV-Trend (проти тренду і без напрямку — ні, і тест теж). Увімкнено — дозволити й угоди проти тренду (TP-1 на ½ шляху QML → точка 4)"><input type="checkbox" id="qm-counter" onchange="qmSave()"> 🧮 дозволити проти тренду</label>
             <span title="Фільтр ліквідності: обіг за 24 год нижче — монету не ведемо зовсім (економія і захист від «шпильок»). 0 = вимк">обіг ≥ $<input type="number" id="qm-minvol" min="0" step="1" style="width:46px" onchange="qmSave()">M</span>
             <label title="Супровід угод QM: стоп у беззбиток на MPL (точка 2) → трейл за свінгами 15m після точки 4; стоп ніколи не розширюється"><input type="checkbox" id="qm-manage" onchange="qmSave()"> 🧭 супровід</label>
             <span title="Вихід за часом: угода не дала ≥0.5R за N свічок TF (0 = вимк)">час ≤ <input type="number" id="qm-hold" min="0" max="500" step="4" onchange="qmSave()"> св.</span>
@@ -7163,13 +7164,15 @@ const _QM_ACT = {ok: ['✅', 'можна входити', '#4ade80'], late: ['�
                  nodata: ['·', 'немає ціни', '#64748b']};
 const _QM_V5 = {wait: ['⏳ чекаємо НОВИЙ VOB 5m у бік', '#94a3b8'], against: ['↩ новий VOB 5m проти — відкат', '#fbbf24'],
                ok: ['📦 VOB 5m у бік', '#4ade80'], dead: ['✕ патерн невалідний', '#f87171'],
-               late: ['⏳ запізно — чекаємо повернення до зони', '#fbbf24']};
+               late: ['⏳ запізно — чекаємо повернення до зони', '#fbbf24'],
+               trend: ['🧮 проти тренду / без напрямку — не входимо', '#fbbf24']};
 // 10.12: вхід — останній VOB 5m на графіку у бік (15m — уточнення) або НОВИЙ VOB 5m після очікування
 // 13.12: рішення по входу (ретест QML + останні VOB 15m / 5m)
 const _QM_RT = { ok: ['✅ вхід: VOB 15m + 5m у бік', '#4ade80'],
     wait5: ['⏳ очікуємо тригер: VOB 5m у бік (15m ✓)', '#fbbf24'],
     no15: ['⛔ no trade: VOB 15m не в бік', '#8b93a7'], dead: ['✕ патерн невалідний', '#f87171'],
-    late: ['⏳ запізно: ціна далеко від зони — чекаємо повернення', '#fbbf24'] };
+    late: ['⏳ запізно: ціна далеко від зони — чекаємо повернення', '#fbbf24'],
+    trend: ['🧮 не за трендом VSV-Trend — не входимо', '#fbbf24'] };
 function _qmV5HTML(r) {
     if (r.entered) {
         const e = r.entered, q = e.q15 === 'with' ? ' · ✅ 15m' : (e.q15 ? ' · ⚠ без 15m' : '');
@@ -7289,7 +7292,7 @@ async function qmLoad() {
         set('qm-enabled', s.enabled); set('qm-tf', s.tf); set('qm-ltf', s.ltf); set('qm-src-wl', s.src_wl);
         set('qm-src-sprw', s.src_sprw); set('qm-src-scan', s.src_scan); set('qm-min', s.min_score);
         set('qm-tg', s.tg); set('qm-trade', s.trade); set('qm-learn', s.learn_gate); set('qm-paper', s.paper); set('qm-paper-min', s.paper_min_score); set('qm-paper-rr', s.paper_min_rr); set('qm-entry', s.entry_mode || 'retest');
-        set('qm-min-rr', s.min_rr); set('qm-btc', s.btc_gate); set('qm-htf', s.htf_gate);
+        set('qm-min-rr', s.min_rr); set('qm-btc', s.btc_gate); set('qm-htf', s.htf_gate); set('qm-counter', s.counter_trend);
         set('qm-minvol', Math.round((s.min_vol_usd || 0) / 1e6)); set('qm-manage', s.manage); set('qm-hold', s.max_hold_bars);
         qmRender();
     } catch (e) { console.error('qm', e); }
@@ -7302,7 +7305,7 @@ async function qmSave() {
         learn_gate: v('qm-learn').checked, paper: v('qm-paper').checked,
         paper_min_score: parseInt(v('qm-paper-min').value || '50', 10),
         paper_min_rr: parseFloat(v('qm-paper-rr').value || '1'), entry_mode: v('qm-entry').value,
-        min_rr: parseFloat(v('qm-min-rr').value || '1.5'), btc_gate: v('qm-btc').checked, htf_gate: v('qm-htf').checked,
+        min_rr: parseFloat(v('qm-min-rr').value || '1.5'), btc_gate: v('qm-btc').checked, htf_gate: v('qm-htf').checked, counter_trend: v('qm-counter').checked,
         min_vol_usd: parseFloat(v('qm-minvol').value || '0') * 1e6, manage: v('qm-manage').checked,
         max_hold_bars: parseInt(v('qm-hold').value || '0', 10)};
     if (body.trade && !(_qmData && _qmData.settings && _qmData.settings.trade)

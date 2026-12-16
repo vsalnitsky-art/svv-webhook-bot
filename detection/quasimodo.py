@@ -676,6 +676,20 @@ def gate_stats(recs: List[Dict]) -> Dict:
     return out
 
 
+def trend_block(side, trend_dir, s) -> Tuple[bool, str]:
+    """16.12: угода QM лише ЗА трендом банера 🧮 VSV-Trend. → (заблоковано?, причина).
+    `counter_trend` (деф. False) вимкнено → проти тренду і без напрямку банера
+    (⚖ / немає даних) угоди немає. Увімкнено → усе як раніше. ЧИСТА."""
+    if (s or {}).get('counter_trend'):
+        return False, ''
+    t = trend_vs(side, trend_dir)
+    if t == 'with':
+        return False, ''
+    if t == 'against':
+        return True, f'проти тренду 🧮 VSV-Trend ({trend_dir}) — QM лише за трендом'
+    return True, '🧮 VSV-Trend без напрямку — QM лише за трендом'
+
+
 def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, str]:
     """Професійні ворота угоди QM (реальної і тестової — тест має повторювати
     реальну стратегію): R:R до точки 4 ≥ `min_rr` (Quantum Algo 1.5R) · BTC на
@@ -699,6 +713,10 @@ def trade_gate(d: Dict, s: Dict, btc_bias: Optional[int] = None) -> Tuple[bool, 
             return False, f"₿ BTC на старшому TF {'бичачий' if btc_bias > 0 else 'ведмежий'} — проти {side}"
     if s.get('htf_gate') and (d.get('htf') or 0) < 0:
         return False, 'старший TF монети проти угоди'
+    if 'trend_dir' in d or 'trend' in d:
+        tb, tw = trend_block(side, d.get('trend_dir'), s)
+        if tb:
+            return False, tw
     return True, ''
 
 
@@ -1230,6 +1248,9 @@ DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw
             # супровід: до TP-1 лише SL / TP-1, після TP-1 — трейл ШІ; проти банера
             # 🧮 VSV-Trend TP-1 = ½ шляху QML → точка 4.
             'entry_mode': 'retest',
+            # 16.12: угоди QM ЛИШЕ ЗА ТРЕНДОМ банера 🧮 VSV-Trend (проти тренду і без
+            # напрямку — не відкриваємо). True = дозволити й проти тренду (TP-1 на ½).
+            'counter_trend': False,
             # 08.12 професійні ворота і супровід
             'min_rr': 1.5,            # R:R від входу до точки 4 (Quantum Algo)
             'btc_gate': True,         # ₿ BTC на старшому TF не проти угоди
@@ -1283,7 +1304,7 @@ def settings_norm(raw: Optional[Dict]) -> Dict:
     if s.get('entry_mode') not in ENTRY_MODES:
         s['entry_mode'] = DEFAULTS['entry_mode']
     for k in ('enabled', 'src_wl', 'src_sprw', 'src_scan', 'tg', 'trade', 'learn_gate', 'paper',
-              'btc_gate', 'htf_gate', 'manage'):
+              'btc_gate', 'htf_gate', 'manage', 'counter_trend'):
         s[k] = bool(s[k])
     return s
 
@@ -1450,6 +1471,7 @@ class QmEngine:
                     en = self._entered.get(gk)
                     # 16.12: тренд — зараз і на момент входу (попередження «проти тренду»)
                     rows[-1]['trend_dir_now'] = tdir
+                    rows[-1]['trend_block'] = trend_block(side, tdir, self._settings)[0]   # 16.12
                     rows[-1]['trend_now'] = trend_vs(side, tdir)
                     if isinstance(en, dict) and en.get('trend'):
                         rows[-1]['trend'] = en.get('trend')
@@ -1679,12 +1701,12 @@ class QmEngine:
         side = d['side']
         strong = (d.get('score') or 0) >= s['min_score']
         vob = s.get('entry_mode') in VOB_MODES
+        if not d.get('trend'):            # 16.12: тренд — у КОЖНОМУ сигналі (лог, TG, тінь, ворота)
+            td = self._trend_dir()
+            d = dict(d, trend=trend_vs(side, td), trend_dir=td)
         g_ok, g_why = trade_gate(d, dict(s, rr_basis='none') if vob else s,
                                  self._btc_bias if S != 'BTCUSDT' else 0)
         d = dict(d, gate='ok' if g_ok else g_why)
-        if not d.get('trend'):            # 16.12: тренд — у КОЖНОМУ сигналі (лог, TG, тінь)
-            td = self._trend_dir()
-            d.update(trend=trend_vs(side, td), trend_dir=td)
         if rec is not None:
             rec['gate'] = d['gate']
             rec.setdefault('trend', d.get('trend'))
@@ -1747,6 +1769,13 @@ class QmEngine:
             g_ok, g_why = trade_gate(d, dict(s, rr_basis='none'), self._btc_bias if S != 'BTCUSDT' else 0)
             if rec is not None:
                 rec['gate_paper'] = 'ok' if g_ok else g_why
+            tb, tw = trend_block(side, d.get('trend_dir'), s)
+            if tb:                  # 16.12: проти тренду — не відкриваємо і тест
+                self._log_act(S, 'rejected', f'🧪 QM: тестову угоду не відкрито — {tw}', side)
+                if rec is not None:
+                    rec['paper'] = 'trend'
+                self._stat['paper_trend'] = self._stat.get('paper_trend', 0) + 1
+                return 'trend'
             try:
                 r = self._paper(S, side, d) if self._paper else self._paper_default(S, side, d)
             except Exception as e:
@@ -1904,6 +1933,7 @@ class QmEngine:
         if not cands:
             return 0
         p = self._vob_params()
+        tdir = self._trend_dir()          # 16.12: банер 🧮 VSV-Trend — лише читання
         syms = sorted({c[0] for c in cands})
         got: Dict = {}
 
@@ -1956,6 +1986,13 @@ class QmEngine:
             if ew == 'late':
                 with self._lock:
                     self._v5[gk] = {'state': 'late', 'why': ew_why, 't': now}
+                continue
+            tb, tw = trend_block(side, tdir, s)
+            if tb:
+                # 16.12: проти тренду / без напрямку — не входимо; патерн НЕ знімаємо
+                # (тренд може розвернутись у бік угоди, поки патерн валідний)
+                with self._lock:
+                    self._v5[gk] = {'state': 'trend', 'why': tw, 't': now}
                 continue
             if retest:
                 chk = retest_entry_decide(side, o15.get(S), obs)

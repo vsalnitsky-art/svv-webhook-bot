@@ -3523,7 +3523,7 @@ _QM_KEYS = ('symbol', 'key', 'side', 'stage', 'stage_ua', 'score', 'grade', 'qml
             'h1', 'l1', 'mss', 'sl', 'tp1', 'tgt', 'entry', 'touches', 'pd_pct', 'src', 'history',
             'mpl', 'tgt_ext', 'rr1', 'rr_ext', 'sl_plan', 'atr', 'parts', 'gate', 'entry_ok',
             # 🧮 16.12: тренд на вході й зараз (попередження «проти тренду»)
-            'trend', 'trend_dir', 'trend_now', 'trend_dir_now')
+            'trend', 'trend_dir', 'trend_now', 'trend_dir_now', 'trend_block')
 # 13.12: рішення по входу (професійні терміни) — режим «retest» (VOB 15m + VOB 5m)
 QM_DECISION_UA = {'exec': 'Вхід виконано', 'trigger': 'Очікуємо тригер VOB 5m',
                   'notrade': 'No trade: VOB 15m не в бік', 'retest': 'Очікуємо ретест QML',
@@ -3543,7 +3543,7 @@ def qm_decision(r):
             why = 'проти тренду VSV-Trend: TP-1 на ½ шляху QML → точка 4'
         elif en.get('trend') == 'with':
             why = 'за трендом VSV-Trend'
-    elif v5.get('state') in ('late', 'dead'):
+    elif v5.get('state') in ('late', 'dead', 'trend') or r.get('trend_block'):   # 16.12: не за трендом — бот не входить
         return None                     # 15.12: ціна далеко від зони / патерн знято — не радимо
     elif v5.get('state') == 'wait5':
         st, why = 'trigger', v5.get('why') or ''

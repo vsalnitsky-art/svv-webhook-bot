@@ -24,7 +24,7 @@ def _ap():
 
 def test_ephemeral_layers_not_saved_and_reset_on_coin_change():
     s = _read('infosite/js/app.js')
-    assert 'var EPHEMERAL_LAYERS = ["show_sbr", "show_anom"]' in s
+    assert 'var EPHEMERAL_LAYERS = ["show_sbr", "show_anom", "show_qm", "show_poc"]' in s
     assert 'if (EPHEMERAL_LAYERS.indexOf(k) < 0)' in s
     assert 'ephemeralReset(sym)' in s
     t = _read('infosite/js/chart-tools.js')
