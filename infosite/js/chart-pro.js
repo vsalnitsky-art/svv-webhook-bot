@@ -37,7 +37,111 @@
   var posList = [];
   var pendingPos = null;
   var posLayer = null;
+  var orderTicket = null;
+  var activePosId = null;
   var POS_STORE = "vsv_chart_positions";
+
+  function activePosition() {
+    if (!activePosId) return null;
+    for (var i = 0; i < posList.length; i++) if (posList[i].id === activePosId) return posList[i];
+    return null;
+  }
+  function orderIcon(id, cls) {
+    return '<svg class="' + (cls || "order-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>';
+  }
+  function initOrderTicket() {
+    var box = document.getElementById("iw-box"); if (!box) return;
+    if (orderTicket && orderTicket.isConnected && orderTicket.parentNode === box) return;
+    orderTicket = box.querySelector(".chart-order-ticket");
+    if (!orderTicket) {
+      orderTicket = document.createElement("aside");
+      orderTicket.className = "chart-order-ticket";
+      orderTicket.hidden = true;
+      orderTicket.setAttribute("aria-label", "Панель торгового ордера");
+      box.appendChild(orderTicket);
+    }
+    if (orderTicket._bound) return;
+    orderTicket._bound = true;
+    orderTicket.innerHTML =
+      '<div class="order-ticket-head"><span class="order-ticket-title">' + orderIcon("i-order") + '<span>Ордер</span></span>' +
+        '<button type="button" class="order-ticket-close" data-order-close title="Закрити панель" aria-label="Закрити панель">' + orderIcon("i-x") + '</button></div>' +
+      '<div class="order-ticket-symbol"><div><small>Інструмент</small><b data-order-symbol>—</b></div><span class="order-side" data-order-side>—</span></div>' +
+      '<div class="order-ticket-metrics">' +
+        '<div class="order-metric"><span>Entry</span><div class="order-value"><output data-order-entry>—</output></div></div>' +
+        '<div class="order-metric target"><span>Target</span><div class="order-value"><output data-order-target>—</output><small data-order-target-pct></small></div></div>' +
+        '<div class="order-metric stop"><span>Stop</span><div class="order-value"><output data-order-stop>—</output><small data-order-stop-pct></small></div></div>' +
+        '<div class="order-metric rr"><span>R:R</span><div class="order-value"><output data-order-rr>—</output></div></div>' +
+      '</div>' +
+      '<div class="order-ticket-note">Рівні змінюються перетягуванням на графіку. Вхід — за поточною ціною, SL / TP — з об’єкта.</div>' +
+      '<div class="order-ticket-actions" data-order-actions></div>';
+    orderTicket.addEventListener("pointerdown", function (e) { e.stopPropagation(); });
+    orderTicket.addEventListener("dblclick", function (e) { e.stopPropagation(); });
+    orderTicket.addEventListener("click", function (e) {
+      var close = e.target && e.target.closest ? e.target.closest("[data-order-close]") : null;
+      if (close) { e.preventDefault(); e.stopPropagation(); closeOrderTicket(); return; }
+      var b = e.target && e.target.closest ? e.target.closest("[data-posopen]") : null;
+      if (!b || b.disabled) return;
+      e.preventDefault(); e.stopPropagation();
+      var pos = activePosition(), H = window.VSV_HOOK;
+      if (pos && H && H.termOpen) H.termOpen(pos, b.getAttribute("data-posopen"));
+    });
+    if (!PRO.orderKeyBound) {
+      PRO.orderKeyBound = true;
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && orderTicket && !orderTicket.hidden && !document.querySelector(".vsv-ask")) closeOrderTicket();
+      });
+    }
+  }
+  function closeOrderTicket() {
+    activePosId = null;
+    posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.remove("is-active"); });
+    if (orderTicket) orderTicket.hidden = true;
+  }
+  function selectPosition(pos) {
+    if (!pos) { closeOrderTicket(); return; }
+    activePosId = pos.id;
+    posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.toggle("is-active", p.id === pos.id); });
+    initOrderTicket();
+    orderTicketPaint(window.VSV_HOOK && window.VSV_HOOK.IW);
+  }
+  function orderTicketPaint(IW) {
+    initOrderTicket(); if (!orderTicket) return;
+    var pos = activePosition(), cs = IW && (IW.view || IW.sel);
+    if (!pos || !IW || (pos.symbol && cs && pos.symbol !== cs) || !posTfVisible(pos, IW.tf)) {
+      orderTicket.hidden = true; return;
+    }
+    orderTicket.hidden = false;
+    orderTicket.classList.toggle("is-short", pos.type === "short");
+    orderTicket.classList.toggle("is-long", pos.type !== "short");
+    var set = function (name, value) { var el = orderTicket.querySelector("[data-order-" + name + "]"); if (el) el.textContent = value; };
+    var targetPct = Math.abs((pos.target - pos.entry) / pos.entry) * 100;
+    var stopPct = Math.abs((pos.stop - pos.entry) / pos.entry) * 100;
+    var rr = targetPct / (stopPct || 1);
+    set("symbol", String(pos.symbol || cs || "—").toUpperCase());
+    set("side", pos.type === "short" ? "SHORT" : "LONG");
+    set("entry", fmtBar(pos.entry, IW));
+    set("target", fmtBar(pos.target, IW));
+    set("stop", fmtBar(pos.stop, IW));
+    set("target-pct", targetPct.toFixed(2) + "%");
+    set("stop-pct", stopPct.toFixed(2) + "%");
+    set("rr", rr.toFixed(2));
+    var H = window.VSV_HOOK, T = H && H.term ? H.term() : null;
+    var bks = ((T && T.books) || []).filter(function (b) { return b === "paper" || b === "real"; });
+    var sig = bks.join(",") + "|" + (pos.opened || "");
+    var actions = orderTicket.querySelector("[data-order-actions]");
+    if (actions && actions._sig !== sig) {
+      actions._sig = sig;
+      if (!bks.length) actions.innerHTML = '<div class="order-ticket-unavailable">Торгові рахунки недоступні для цього профілю.</div>';
+      else actions.innerHTML = bks.map(function (b) {
+        var done = pos.opened && pos.opened.indexOf(b) >= 0;
+        var label = b === "paper" ? "Test" : "Real";
+        var tip = done ? label + " угоду вже відкрито" : (b === "paper" ? "Відкрити тестову угоду" : "Відкрити реальну угоду");
+        return '<button type="button" class="order-action ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip + '"' + (done ? " disabled" : "") + '>' +
+          orderIcon(done ? "i-check" : b === "paper" ? "i-flask" : "i-wallet") + '<span>' + (done ? "Відкрито" : label) + '</span></button>';
+      }).join("");
+    }
+  }
+
   function savePositions() {
     try {
       var rows = posList.filter(function (p) { return !p.tag; }).map(function (p) {
@@ -83,7 +187,7 @@
     wrap.innerHTML = 
       '<div class="pos-box profit"></div>' +
       '<div class="pos-box loss"></div>' +
-      '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div><div class="pos-open"></div></div>' +
+      '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div></div>' +
       '<div class="pos-line profit"><div class="pos-label">Ціль</div></div>' +
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
@@ -121,7 +225,6 @@
         resizeHandle: wrap.querySelector(".pos-resize:not(.pos-resize-l)"),
         resizeLeft: wrap.querySelector(".pos-resize-l"),
         delBtn: wrap.querySelector(".pos-del"),
-        openBox: wrap.querySelector(".pos-open"),
         warn: wrap.querySelector(".pos-warn")
       }
     };
@@ -185,16 +288,12 @@
       e.stopPropagation();
       removePos(pos);
     });
-    /* 📈 15.12: угода з об'єкта Long / Short (як у TradingView) — у тестову або
-       реальну книгу; доступність книг дає адміністратор (VSV_HOOK.term()). */
-    pos.dom.openBox.addEventListener("pointerdown", function(e) { e.stopPropagation(); });
-    pos.dom.openBox.addEventListener("click", function(e) {
-      var b = e.target && e.target.closest ? e.target.closest("[data-posopen]") : null;
-      if (!b) return;
-      e.stopPropagation(); e.preventDefault();
-      var H = window.VSV_HOOK;
-      if (H && H.termOpen) H.termOpen(pos, b.getAttribute("data-posopen"));
-    });
+    /* Вибір позиції відкриває окремий order ticket. Capture потрібен тому,
+       що drag-лінії зупиняють подію раніше за bubbling до контейнера. */
+    wrap.addEventListener("pointerdown", function(e) {
+      if (e.target && e.target.closest && e.target.closest(".pos-del")) return;
+      selectPosition(pos);
+    }, true);
 
     wrap.addEventListener("dblclick", function(e) {
       if (pos.tag || !window.VSV_TOOLS || !window.VSV_TOOLS.openPositionSettings) return;
@@ -207,6 +306,7 @@
 
     posList.push(pos);
     renderPositions(IW);
+    if (!opt || !opt.restored) selectPosition(pos);
     if (!opt || (!opt.tag && !opt.restored)) savePositions();
     return pos;
   }
@@ -248,6 +348,7 @@
   function removePos(pos) {
     pos.dom.wrap.remove();
     posList = posList.filter(function(p) { return p.id !== pos.id; });
+    if (activePosId === pos.id) closeOrderTicket();
     savePositions();
   }
 
@@ -300,8 +401,6 @@
   function renderPositions(IW) {
     if (!IW || !IW.chart || !IW.series) return;
     var ts = IW.chart.timeScale();
-    var chartWidth = document.getElementById("iw-box").clientWidth;
-    var psWidth = 60; 
 
     posList.forEach(function(pos) {
       var cs = IW.view || IW.sel;
@@ -372,37 +471,13 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
-      posOpenPaint(pos);
-      /* 16.12: кнопки Test / Real — ПОЗА об'єктом праворуч; немає місця → ліворуч */
-      if (pos.dom.openBox) pos.dom.openBox.classList.toggle("flip", chartWidth - psWidth - (x1 + w) < 175 && x1 > 175);
       /* попередження — над об'єктом; немає місця зверху → під ним */
       if (pos.dom.warn) pos.dom.warn.classList.toggle("below", pTop < 34);
     });
+    orderTicketPaint(IW);
   }
 
-  /* 📈 Кнопки «Відкрити тест / реальну» на об'єкті: лише дозволені книги. */
-  function posOpenPaint(pos) {
-    var box = pos.dom.openBox; if (!box) return;
-    var H = window.VSV_HOOK, T = H && H.term ? H.term() : null;
-    var bks = (T && T.books) || [];
-    var sig = bks.join(",") + "|" + (pos.opened || "");
-    if (box._sig === sig) return;
-    box._sig = sig;
-    if (!bks.length) { box.innerHTML = ""; box.style.display = "none"; return; }
-    box.style.display = "";
-    /* 15.12: «солідна» панель на лінії входу — один сегментований блок:
-       підпис «Відкрити» + книги; бік угоди — кольором об'єкта. */
-    var lbl = { paper: "Test", real: "Real" }, tip = { paper: "Відкрити тестову угоду з цього об'єкта", real: "Відкрити РЕАЛЬНУ угоду з цього об'єкта" };
-    var side = pos.type === "short" ? "short" : "long";
-    var play = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 2.2v7.6L9.6 6z"/></svg>';
-    var ok = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.4 6.3 4.9 8.7 9.7 3.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    box.className = "pos-open " + side;
-    box.innerHTML = '<span class="pos-open-k">' + (side === "short" ? "SHORT" : "LONG") + "</span>" + bks.map(function (b) {
-      var done = pos.opened && pos.opened.indexOf(b) >= 0;
-      return '<button type="button" class="pos-open-btn ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip[b] + '">' + (done ? ok : play) + "<span>" + lbl[b] + "</span></button>";
-    }).join("");
-  }
-  function posOpenRefresh() { posList.forEach(function (p) { if (p.dom && p.dom.openBox) { p.dom.openBox._sig = null; posOpenPaint(p); } }); }
+  function posOpenRefresh() { orderTicketPaint(window.VSV_HOOK && window.VSV_HOOK.IW); }
 
   function attach(IW) {
     if (!IW || !IW.chart || !IW.series) return;
@@ -418,6 +493,7 @@
     PRO.measure.finished = false; PRO.measure.dragging = false; PRO.measureSym = null;
 
     initPosLayer();
+    initOrderTicket();
     if (!PRO.restored) { PRO.restored = true; restorePositions(); }
     var ov = document.createElement("div");
     ov.className = "tv-pro tv-measure-overlay";
@@ -537,11 +613,15 @@
     document.getElementById("tv-clear-pos").onclick = function() {
       posList.forEach(removePos);
       posList = [];
+      closeOrderTicket();
     };
   }
 
   function onData(IW, c) {
     if (!IW || !c) return;
+    var nextSym = IW.view || IW.sel || "";
+    if (PRO.orderSym && nextSym && PRO.orderSym !== nextSym) closeOrderTicket();
+    if (nextSym) PRO.orderSym = nextSym;
     /* Лінійка прив'язана до монети: незавершений кресленик чужої монети зникає. */
     if (PRO.measure.start && PRO.measureSym && PRO.measureSym !== IW.sel) clearMeasure();
     renderLegendLast(IW);
