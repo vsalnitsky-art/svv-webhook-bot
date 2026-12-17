@@ -206,12 +206,15 @@
     var actions = orderTicket.querySelector("[data-order-actions]");
     if (actions && actions._sig !== sig) {
       actions._sig = sig;
-      if (!bks.length) actions.innerHTML = '<div class="order-ticket-unavailable">Торгові рахунки недоступні для цього профілю.</div>';
-      else actions.innerHTML = bks.map(function (b) {
+      actions.innerHTML = ["paper", "real"].map(function (b) {
+        var available = bks.indexOf(b) >= 0;
         var done = pos.opened && pos.opened.indexOf(b) >= 0;
         var label = b === "paper" ? "Test" : "Real";
-        var tip = done ? label + " угоду вже відкрито" : (b === "paper" ? "Відкрити тестову угоду" : "Відкрити реальну угоду");
-        return '<button type="button" class="order-action ' + b + (done ? " done" : "") + '" data-posopen="' + b + '" title="' + tip + '"' + (done ? " disabled" : "") + '>' +
+        var tip = done ? label + " угоду вже відкрито" : (!available ?
+          (b === "paper" ? "Тестовий рахунок недоступний для цього профілю" : "Реальний рахунок недоступний. Активуйте його, щоб відкривати угоди") :
+          (b === "paper" ? "Відкрити тестову угоду" : "Відкрити реальну угоду"));
+        var disabled = !available || done;
+        return '<button type="button" class="order-action ' + b + (done ? " done" : "") + (!available ? " unavailable" : "") + '" data-posopen="' + b + '" title="' + tip + '"' + (disabled ? " disabled" : "") + '>' +
           orderIcon(done ? "i-check" : b === "paper" ? "i-flask" : "i-wallet") + '<span>' + (done ? "Відкрито" : label) + '</span></button>';
       }).join("");
     }

@@ -56,40 +56,180 @@
     });
   });
 
-  /* Вертикальний scrollbar починається нижче фактичної шапки таблиці.
-     Значення стосується лише вигляду: scrollTop, оновлення й дані не змінюються. */
-  function paintTableScrollbar(wrap) {
-    var head = wrap.querySelector("table > thead");
-    if (!head) return;
-    if (wrap.__vsvScrollbarHead !== head) {
-      if (wrap.__vsvScrollbarObserver) wrap.__vsvScrollbarObserver.disconnect();
-      wrap.__vsvScrollbarHead = head;
-      if (window.ResizeObserver) {
-        wrap.__vsvScrollbarObserver = new ResizeObserver(function () { paintTableScrollbar(wrap); });
-        wrap.__vsvScrollbarObserver.observe(head);
-      }
+  /* Стабільна вертикальна прокрутка таблиць: індикатор існує лише навпроти
+     тіла рядків, а оригінальні scrollTop / scrollLeft не змінюються. */
+  var tableScrollUIEnabled = !!(window.CSS && CSS.supports && CSS.supports("selector(::-webkit-scrollbar)"));
+  var tableScrollItems = [];
+  var tableScrollFrame = 0;
+
+  function paintTableScrollItem(item) {
+    var wrap = item.wrap, head = wrap.querySelector("table > thead");
+    if (!wrap.isConnected || !head || !wrap.getClientRects().length) { item.rail.hidden = true; return; }
+    var rect = wrap.getBoundingClientRect();
+    var headHeight = Math.ceil(head.getBoundingClientRect().height);
+    var horizontalBar = Math.max(0, wrap.offsetHeight - wrap.clientHeight - wrap.clientTop - 1);
+    var top = rect.top + wrap.clientTop + headHeight;
+    var height = wrap.clientHeight - headHeight - horizontalBar;
+    var bottom = top + height;
+    var max = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
+    if (max <= 1 || headHeight <= 0 || height < 24 || bottom <= 0 || top >= window.innerHeight || rect.width < 30) {
+      item.rail.hidden = true;
+      return;
     }
-    var height = Math.ceil(head.getBoundingClientRect().height);
-    if (height > 0) wrap.style.setProperty("--vsv-scrollbar-top", (height + 1) + "px");
+    var bodyClient = Math.max(1, height);
+    var bodyScroll = Math.max(bodyClient + 1, wrap.scrollHeight - headHeight);
+    var thumbHeight = Math.max(22, Math.min(height, height * bodyClient / bodyScroll));
+    var ratio = Math.max(0, Math.min(1, wrap.scrollTop / max));
+    item.bodyHeight = height;
+    item.thumbHeight = thumbHeight;
+    item.maxScroll = max;
+    item.rail.hidden = false;
+    item.rail.style.top = top + "px";
+    item.rail.style.left = (rect.right - 8) + "px";
+    item.rail.style.height = height + "px";
+    item.thumb.style.height = thumbHeight + "px";
+    item.thumb.style.transform = "translateY(" + (ratio * (height - thumbHeight)) + "px)";
+    item.rail.setAttribute("aria-valuemax", String(Math.round(max)));
+    item.rail.setAttribute("aria-valuenow", String(Math.round(wrap.scrollTop)));
   }
 
-  function syncTableScrollbars() {
-    document.querySelectorAll(".pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll").forEach(paintTableScrollbar);
-  }
-
-  var tableScrollbarFrame = 0;
-  function queueTableScrollbars() {
-    if (tableScrollbarFrame) return;
-    tableScrollbarFrame = requestAnimationFrame(function () {
-      tableScrollbarFrame = 0;
-      syncTableScrollbars();
+  function queueTableScrollUI() {
+    if (tableScrollFrame) return;
+    tableScrollFrame = requestAnimationFrame(function () {
+      tableScrollFrame = 0;
+      tableScrollItems.forEach(paintTableScrollItem);
     });
   }
 
-  syncTableScrollbars();
-  window.addEventListener("resize", queueTableScrollbars, { passive: true });
-  if (window.MutationObserver) {
-    new MutationObserver(queueTableScrollbars).observe(document.body, { childList: true, subtree: true });
+  function scrollTableToPointer(item, clientY) {
+    var railRect = item.rail.getBoundingClientRect();
+    var range = item.bodyHeight - item.thumbHeight;
+    var y = clientY - railRect.top - item.dragOffset;
+    item.wrap.scrollTop = range > 0 ? Math.max(0, Math.min(item.maxScroll, y / range * item.maxScroll)) : 0;
+    paintTableScrollItem(item);
+  }
+
+  function tableScrollKey(wrap) {
+    if (wrap.id) return "#" + wrap.id;
+    var owner = wrap.parentElement;
+    while (owner && owner !== document.body && (!owner.id || /^ut-log-events-/.test(owner.id))) owner = owner.parentElement;
+    var cls = ["pp-wrap", "rec-wrap", "qm-wrap", "tr-wrap", "ut-log-scroll"].filter(function (name) {
+      return wrap.classList.contains(name);
+    })[0] || "table";
+    var scope = owner && owner.id ? "#" + owner.id : "body";
+    var rows = owner ? Array.prototype.slice.call(owner.querySelectorAll("." + cls)) : [];
+    return scope + "|" + cls + "|" + Math.max(0, rows.indexOf(wrap));
+  }
+
+  function bindTableScrollWrap(item) {
+    var wrap = item.wrap, head = wrap.querySelector("table > thead");
+    if (item.boundWrap !== wrap) {
+      wrap.addEventListener("pointerenter", function () { paintTableScrollItem(item); }, { passive: true });
+      item.boundWrap = wrap;
+    }
+    if (window.ResizeObserver && (item.observedWrap !== wrap || item.observedHead !== head)) {
+      if (item.observer) item.observer.disconnect();
+      item.observer = new ResizeObserver(queueTableScrollUI);
+      item.observer.observe(wrap);
+      if (head) item.observer.observe(head);
+      item.observedWrap = wrap;
+      item.observedHead = head;
+    }
+  }
+
+  function makeTableScrollItem(wrap, key) {
+    var rail = document.createElement("div");
+    var thumb = document.createElement("div");
+    rail.className = "vsv-table-rail";
+    thumb.className = "vsv-table-thumb";
+    rail.appendChild(thumb);
+    rail.hidden = true;
+    rail.tabIndex = 0;
+    rail.setAttribute("role", "scrollbar");
+    rail.setAttribute("aria-orientation", "vertical");
+    rail.setAttribute("aria-label", "Прокрутка таблиці");
+    rail.setAttribute("aria-valuemin", "0");
+    if (wrap.id) rail.setAttribute("aria-controls", wrap.id);
+    document.body.appendChild(rail);
+    wrap.setAttribute("data-vsv-table-scroll-ui", "");
+    var item = { key: key, wrap: wrap, rail: rail, thumb: thumb, bodyHeight: 1, thumbHeight: 1, maxScroll: 0, dragOffset: 0, dragging: false };
+
+    rail.addEventListener("pointerdown", function (e) {
+      if (e.button !== 0) return;
+      var thumbRect = thumb.getBoundingClientRect();
+      item.dragOffset = e.target === thumb ? e.clientY - thumbRect.top : item.thumbHeight / 2;
+      item.dragging = true;
+      try { rail.setPointerCapture(e.pointerId); } catch (x) {}
+      scrollTableToPointer(item, e.clientY);
+      e.preventDefault();
+    });
+    rail.addEventListener("pointermove", function (e) {
+      if (!item.dragging) return;
+      scrollTableToPointer(item, e.clientY);
+      e.preventDefault();
+    });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (name) {
+      rail.addEventListener(name, function () { item.dragging = false; });
+    });
+    rail.addEventListener("keydown", function (e) {
+      var current = item.wrap;
+      var max = Math.max(0, current.scrollHeight - current.clientHeight), next = current.scrollTop;
+      if (e.key === "ArrowDown") next += 40;
+      else if (e.key === "ArrowUp") next -= 40;
+      else if (e.key === "PageDown") next += current.clientHeight * 0.85;
+      else if (e.key === "PageUp") next -= current.clientHeight * 0.85;
+      else if (e.key === "Home") next = 0;
+      else if (e.key === "End") next = max;
+      else return;
+      e.preventDefault();
+      current.scrollTop = Math.max(0, Math.min(max, next));
+      paintTableScrollItem(item);
+    });
+    bindTableScrollWrap(item);
+    wrap.__vsvTableScrollItem = item;
+    tableScrollItems.push(item);
+    paintTableScrollItem(item);
+  }
+
+  function syncTableScrollUI() {
+    if (!tableScrollUIEnabled) return;
+    var found = Object.create(null), duplicates = Object.create(null);
+    document.querySelectorAll(".pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll").forEach(function (wrap) {
+      if (!wrap.querySelector("table > thead")) return;
+      var base = tableScrollKey(wrap), key = base;
+      duplicates[base] = (duplicates[base] || 0) + 1;
+      if (duplicates[base] > 1) key += "|" + duplicates[base];
+      found[key] = wrap;
+      var item = null;
+      for (var i = 0; i < tableScrollItems.length; i++) {
+        if (tableScrollItems[i].key === key) { item = tableScrollItems[i]; break; }
+      }
+      if (item) {
+        if (item.wrap !== wrap) {
+          item.wrap = wrap;
+          wrap.setAttribute("data-vsv-table-scroll-ui", "");
+          wrap.__vsvTableScrollItem = item;
+          item.dragging = false;
+        }
+        bindTableScrollWrap(item);
+      } else makeTableScrollItem(wrap, key);
+    });
+    tableScrollItems = tableScrollItems.filter(function (item) {
+      if (found[item.key]) return true;
+      item.rail.remove();
+      if (item.observer) item.observer.disconnect();
+      return false;
+    });
+    queueTableScrollUI();
+  }
+
+  if (tableScrollUIEnabled) {
+    syncTableScrollUI();
+    window.addEventListener("resize", syncTableScrollUI, { passive: true });
+    window.addEventListener("scroll", queueTableScrollUI, true);
+    if (window.MutationObserver) {
+      new MutationObserver(syncTableScrollUI).observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   // 14.12: варіант лого обирається ЛИШЕ на сервері бота (/api/site/logo);

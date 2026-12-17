@@ -52,6 +52,9 @@
       var el = current[s.index];
       if (!el || vsvScrollSignature(el) !== s.signature) return;
       var maxTop = Math.max(0, el.scrollHeight - el.clientHeight), maxLeft = Math.max(0, el.scrollWidth - el.clientWidth);
+      /* Проміжний repaint без overflow не є наміром користувача повернутись на
+         початок: такий знімок не відновлюємо, коли прокрутка вже з'явилась. */
+      if (s.scrollable === false && maxTop > 0) return;
       var top = s.atBottom ? maxTop : s.atTop ? 0 : maxTop - s.bottomGap;
       el.scrollTop = Math.max(0, Math.min(maxTop, top));
       el.scrollLeft = Math.max(0, Math.min(maxLeft, s.left));
@@ -72,7 +75,7 @@
       var bottomGap = Math.max(0, el.scrollHeight - el.clientHeight - el.scrollTop);
       return { index: index, signature: vsvScrollSignature(el), left: el.scrollLeft,
         bottomGap: bottomGap, atBottom: bottomGap <= 2 && el.scrollHeight > el.clientHeight,
-        atTop: el.scrollTop <= 1 };
+        atTop: el.scrollTop <= 1, scrollable: el.scrollHeight > el.clientHeight };
     });
     update();
     vsvScrollRestoreState(items, scope);
@@ -728,7 +731,33 @@
     var ob = $("#ut-open-paper");
     if (ob) { ob.style.display = hasOwn ? "" : "none"; ob.style.visibility = own ? "visible" : "hidden"; }
     var lg = $("#pp-log-slot");
-    if (lg) vsvPreserveScroll(lg, function () { lg.innerHTML = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : ""; });
+    if (lg) {
+      var html = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : "";
+      var wrap = lg.querySelector(".ut-log-scroll");
+      /* Не перестворюємо scroll-контейнер під час фонових оновлень. Це усуває
+         короткі проміжки з detached DOM, скидання native scroll і блимання rail. */
+      var unchanged = lg._vsvLogHTML === html && ((html && wrap) || (!html && !lg.firstChild));
+      if (!unchanged) {
+        lg._vsvLogHTML = html;
+        if (!html) lg.innerHTML = "";
+        else if (wrap && lg.querySelector(".ut-log-head") && lg.querySelector(".ut-log-box")) {
+          var tpl = document.createElement("template"); tpl.innerHTML = html;
+          var nextHead = tpl.content.querySelector(".ut-log-head");
+          var nextBox = tpl.content.querySelector(".ut-log-box");
+          var nextBody = tpl.content.querySelector(".ut-log-scroll tbody");
+          var head = lg.querySelector(".ut-log-head"), box = lg.querySelector(".ut-log-box");
+          head.innerHTML = nextHead.innerHTML;
+          head.setAttribute("aria-expanded", nextHead.getAttribute("aria-expanded"));
+          head.setAttribute("aria-controls", nextHead.getAttribute("aria-controls"));
+          box.id = nextBox.id;
+          if (nextBox.hidden) box.setAttribute("hidden", ""); else box.removeAttribute("hidden");
+          vsvPreserveScroll(wrap, function () {
+            wrap.querySelector("tbody").innerHTML = nextBody.innerHTML;
+            utLogFit();
+          });
+        } else lg.innerHTML = html;
+      }
+    }
     utLogFitSoon();
   }
   function utSetHTML(d) {
@@ -1490,7 +1519,10 @@
     else if (st.k === "hist") { badge = '<span class="qm-b-st h">історія</span>'; tip = "QM — є збережена карта патерну / угоди Quasimodo"; }
     else if (st.k === "probe") { badge = '<span class="qm-b-st h">…</span>'; tip = "QM — перевіряємо патерни по монеті"; }
     else tip = "QM — по цій монеті немає ні сетапу, ні угод Quasimodo";
-    if (st.against) { badge += '<span class="qm-b-warn" aria-hidden="true">⚠</span>'; tip += "\n⚠ Проти тренду VSV-Trend — TP-1 на ½ шляху QML → точка 4"; }
+    if (st.against) {
+      badge += '<span class="qm-b-warn" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 1.4 15 14H1L8 1.4Z"/><path d="M7 5h2v4.5H7V5Zm0 5.4h2v2H7v-2Z" fill="var(--surface)"/></svg><small>AGAINST TREND</small></span>';
+      tip += "\n⚠ Проти тренду VSV-Trend — TP-1 на ½ шляху QML → точка 4";
+    }
     tip += st.k === "none" || st.k === "probe" ? "" : (st.shown ? "\nКлік — прибрати дорожню карту з графіка" : "\nКлік — дорожня карта патерну на графіку");
     var cls = "ly-qm qm-k-" + st.k + (st.shown ? " on" : "") + (st.k === "none" ? " none" : "") + (st.against ? " qm-ag" : "");
     return '<button type="button" data-layer="show_qm" class="' + cls + '" aria-pressed="' + (st.shown ? "true" : "false") + '" title="' + esc(tip) + '">' +
@@ -4810,8 +4842,7 @@
     if (hd) txt(hd.t, hd.p, "SWEEP · голова · " + locHM(hd.t), "#2962ff", up);
     if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
-    // 🧮 16.12: сетап / угода ПРОТИ банера VSV-Trend — попередження прямо на карті
-    var trd = r.trend || r.trend_now;   // 16.12: попередження — над об'єктом позиції (pos.warn)
+    // Стан «проти тренду» показує кнопка QM; карта лишається без додаткового попередження.
     if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: p.tp1_kind === "mid" ? "TP1 · 50% — ½ QML→точка 4 (проти тренду)" : "TP1 · 50% — точка 4", dir: dn });
     /* 13.12: TP2 у QM не використовується — ціль позиції = TP1 (далі БЗ + трейл ШІ) */
     var tp2 = p.tp1 || p.tgt;
@@ -4819,7 +4850,6 @@
     if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
       pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: tp2, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
-      if (trd === "against") pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½";
     }
     return { items: items, pos: pos };
   }

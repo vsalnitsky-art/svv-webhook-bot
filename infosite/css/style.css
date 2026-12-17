@@ -1520,7 +1520,10 @@ body.pp-none .pm-pp{display:none!important}
 .iw-layers-top .ly-qm .qm-b-st.l{color:#00e676;background:rgba(0,230,118,.12);box-shadow:inset 0 0 0 1px rgba(0,230,118,.45)}
 .iw-layers-top .ly-qm .qm-b-st.s{color:#ff4d5e;background:rgba(255,23,68,.12);box-shadow:inset 0 0 0 1px rgba(255,23,68,.45)}
 .iw-layers-top .ly-qm .qm-b-st.h{color:var(--txt-dim);background:color-mix(in srgb,var(--txt-dim) 12%,transparent)}
-.iw-layers-top .ly-qm .qm-b-warn{color:#ffb020;font-size:11px;line-height:1}
+.iw-layers-top .ly-qm .qm-b-warn{display:inline-flex;align-items:center;gap:3px;color:#ff1744;line-height:1;white-space:nowrap}
+.iw-layers-top .ly-qm .qm-b-warn svg{width:12px;height:12px;flex:none;fill:currentColor;stroke:none;animation:qmAgainstBlink 1s steps(2,start) infinite}
+.iw-layers-top .ly-qm .qm-b-warn small{color:#ff6678;font:700 7px/1 var(--font);letter-spacing:.035em}
+@keyframes qmAgainstBlink{50%{opacity:.18}}
 .iw-layers-top .ly-qm.none{opacity:.5;cursor:help}
 .iw-layers-top .ly-qm.qm-k-setup:not(.on){border-color:color-mix(in srgb,#e040fb 45%,var(--line))}
 .iw-layers-top .ly-qm.on{color:#e9d5ff;border-color:#a855f7;background:color-mix(in srgb,#a855f7 16%,transparent)}
@@ -1872,16 +1875,16 @@ body.pp-none .pm-pp{display:none!important}
   .sig-show-head .sig-chip{min-height:32px}
   #pp-closed-head>.pp-msg{display:none}
 }
-/* Keep the visible vertical thumb below the table's own sticky header. */
-.pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll{--vsv-scrollbar-top:0px}
-@supports selector(::-webkit-scrollbar){
-  .pp-wrap,.rec-wrap,.qm-wrap,.tr-wrap,.ut-log-scroll{scrollbar-width:auto;scrollbar-color:auto}
-}
-.pp-wrap::-webkit-scrollbar-thumb:vertical,
-.rec-wrap::-webkit-scrollbar-thumb:vertical,
-.qm-wrap::-webkit-scrollbar-thumb:vertical,
-.tr-wrap::-webkit-scrollbar-thumb:vertical,
-.ut-log-scroll::-webkit-scrollbar-thumb:vertical{border-top:var(--vsv-scrollbar-top) solid transparent;background-clip:padding-box}
+/* Stable table scrolling: the separate vertical rail is painted only beside
+   body rows. Native horizontal scrolling remains available inside the wrap. */
+[data-vsv-table-scroll-ui]{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+[data-vsv-table-scroll-ui]::-webkit-scrollbar:vertical{width:0;height:0}
+[data-vsv-table-scroll-ui]::-webkit-scrollbar-thumb:vertical{width:0;border:0;background:transparent}
+.vsv-table-rail{position:fixed;z-index:45;width:8px;margin:0;padding:0;border:0;border-radius:5px;background:color-mix(in srgb,var(--elev-2) 72%,transparent);box-shadow:0 0 0 1px color-mix(in srgb,var(--line) 45%,transparent);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+.vsv-table-rail[hidden]{display:none}
+.vsv-table-thumb{position:absolute;top:0;left:1px;width:6px;min-height:22px;border-radius:4px;background:var(--muted);pointer-events:auto}
+.vsv-table-rail:hover .vsv-table-thumb,.vsv-table-rail:focus-visible .vsv-table-thumb{background:var(--txt-dim)}
+.vsv-table-rail:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 @media(prefers-reduced-motion:reduce){
   .sig-fold-main,.sig-fold-main svg,.order-action,.order-ticket-close,.order-value input,.order-check,.acc-h,.acc-caret,.rec-info-btn .acc-caret,#tv-indicators .chev{transition:none!important}
