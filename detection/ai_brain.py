@@ -120,6 +120,10 @@ CLOSE_CONFIRMED = PROTECTIVE + ('close', 'reversal', 'giveback', 'target', 'time
 # інтересу великого обсягу: свідчення в групу «ціна»; САМ закриває (м'яко,
 # лише «аномалії + підтвердження») коли угода в плюсі ≥ OPP_VOB_MIN_R.
 OPP_VOB_MIN_R = 0.3
+# 📦 20.12: протилежний VOB 5m більше НЕ свідчення для виходу (аналіз 86 моментів:
+# блок мав рацію 9 разів, помилився 24, вихід у момент появи — гірше на 0.25%).
+# Момент лише пишеться в журнал / тінь (`ai_opp_vob`, 📦 тінь) для статистики.
+OPP_VOB_AS_EVIDENCE = False
 OPP_VOB_TF_SEC = 300
 PRO_REASON = {'professional_reversal': 'reversal', 'professional_profit_giveback': 'giveback',
               'professional_time_stop': 'time', 'professional_invalidation': 'invalid',
@@ -444,7 +448,8 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
     # виходу): віддача від піку чекала розвороту тренду, а аномалій не було.
     lost = (peak_r is not None and r_now is not None and peak_r >= GIVEBACK_PEAK_R
             and r_now <= LOST_R)
-    price_g = bool(g.get('price')) or reversal or trend_turn or bool(structure) or bool(opp_vob)
+    ov_ev = bool(opp_vob) and OPP_VOB_AS_EVIDENCE
+    price_g = bool(g.get('price')) or reversal or trend_turn or bool(structure) or ov_ev
     profit_g = bool(g.get('profit')) or tgt_hit or giveback
     anom_g = bool(g.get('anom'))
     groups = {'anom': anom_g, 'price': price_g, 'profit': profit_g}
@@ -459,8 +464,8 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
     if opp_vob:
         notes.append(f"📦 протилежний VOB 5m ({opp_vob.get('side')}) {opp_vob.get('bottom')}–{opp_vob.get('top')}"
                      + (f" · обсяг {opp_vob.get('vol_pct')}%" if opp_vob.get('vol_pct') else '')
-                     + ' — зʼявився після входу')
-    opp_close = bool(opp_vob) and r_now is not None and r_now >= OPP_VOB_MIN_R
+                     + (' — зʼявився після входу' if ov_ev else ' — лише інформація, вихід не рахує'))
+    opp_close = ov_ev and r_now is not None and r_now >= OPP_VOB_MIN_R
 
     av = anom.get('verdict') if anom.get('ready') else None
     if invalid:
@@ -523,8 +528,9 @@ def exit_merge(side: str, anom: Optional[Dict], pro_d: Optional[Dict], mode: str
          'say': 'close' if giveback else ''},
         {'k': 'structure', 'label': '🧱 X6 злам структури 15m', 'v': 1.0 if structure else 0.0,
          'say': 'close' if structure else ''},
-        {'k': 'opp_vob', 'label': f'📦 протилежний VOB 5m (у плюсі ≥ {OPP_VOB_MIN_R}R — вихід)',
-         'v': 1.0 if opp_close else (0.5 if opp_vob else 0.0), 'say': 'close' if opp_vob else ''},
+        {'k': 'opp_vob', 'label': (f'📦 протилежний VOB 5m (у плюсі ≥ {OPP_VOB_MIN_R}R — вихід)' if OPP_VOB_AS_EVIDENCE
+                                   else '📦 протилежний VOB 5m (лише інформація)'),
+         'v': 1.0 if opp_close else (0.5 if ov_ev else 0.0), 'say': 'close' if ov_ev else ''},
     ]
     return {'side': sd, 'verdict': verdict, 'verdict_ua': EXIT_VERDICT_UA[verdict], 'close': close,
             'mode': mode, 'groups': groups, 'checklist': checklist, 'notes': notes,

@@ -12393,3 +12393,44 @@ TP1 = точка 4 → на момент входу `banners_now()['new']` НЕ 
   qm_levels_0812, readiness_strategy, reconcile_when_disabled, spring_gates,
   trade_pilot, trades_mm_ob4h, vsv_setup_tg_0212.
 Тест: `test_trade_panel_1612.py` (8).
+
+## 🔒 ФІКСАЦІЯ ПРИБУТКУ — КОНТРОЛЬ · 📦 ПРОТИЛЕЖНИЙ VOB 5m ЛИШЕ ІНФО · 🔱 QM НА РЕТЕСТІ · 🧭 БАНЕРИ + DECISION (20.12)
+Аналіз вкладень 20.12 (459 угод, тіні ШІ, QM, банери, лог 18–20.12). Налаштування
+сервера на скріні: «🔒 фіксація прибутку» УВІМК (0.8% / 0.5), а в лозі за 2 доби — жодного
+озброєння, хоча 11 угод ШІ мали пік ≥0.8% і віддали > ½ (LIT +2.62 → +0.02, KAIA +1.27 →
+−1.64): 11 угод факт +0.99% проти ≈ +7.9% з фіксацією. Сама функція на тих самих числах
+працює (симуляція) → найімовірніше на сервері старий `detection/trade_manager.py`.
+- **🔒 Контроль:** `_ai_lock_tick` веде `_lock_health` (ticks / armed / closed / last_t /
+  err / off), `TradeManager.lock_health()` + `LOCK_VERSION`; `/api/ai/state` (і `?light=1`)
+  → `lock` (`{'missing': True}`, коли на сервері TM без фіксації). Панель ШІ —
+  `#aip-lock-stats` (`_aipLockHTML`: ● працює / не перевіряється / чекає угод, лічильники,
+  угоди під контролем, червоне «старий файл» при `missing`). Таблиця угод — чип
+  `aiLockChipHTML` у колонці 🚨 (🔒 +стоп% озброєна / 🔒 0.8% чекає піку), і без вердикту ШІ.
+  Стан на позиції `ai_lock` несе ще `arm_pct`, `keep`, `t`.
+- **🔒 Пік не губиться:** ЧИСТА `TradeManager.lock_seed_peak(prev, pos['peak_pnl_pct'])` —
+  пік, уже записаний на позиції (рестарт / пропущені тіки), озброює фіксацію.
+- **📦 Протилежний VOB 5m** більше НЕ свідчення для виходу (`ai_brain.OPP_VOB_AS_EVIDENCE =
+  False`): 86 моментів — мав рацію 9, помилився 24, вихід у момент появи гірше на 0.25%.
+  Момент і далі в журналі (`ai_opp_vob`, 📦 тінь); рядок логу «лише інформація…».
+  Повернути — одна константа (тест-замок).
+- **🔱 QM — VOB лише НА МОМЕНТ РЕТЕСТУ** (вимога: «угода валідна саме при наявності
+  останніх VOB 15m і VOB 5m у потрібну сторону на момент ретесту зони»). ЧИСТА
+  `quasimodo.retest_at_zone(d, lo, hi)`: діапазон останніх `RETEST_BARS`=3 свічок 5m (з
+  живою; `_rng5`, пише `_vob_obs_tf`) перетинає зону QML ± `RETEST_NEAR_ATR`=0.25·ATR.
+  Режим retest: ціна поза зоною → `v5.state='away'` (вхід не розглядаємо, патерн живий);
+  у зоні → `retest_entry_decide` як було. Немає даних зони → не блокує (сумісність).
+  Сайт: `qm_decision` away → `check` (не показуємо). UI бота `_QM_RT.away`.
+- **🧭 Банери на відкритті + Decision Center + прогноз:** `banner_stats.BANNERS` += `dcc`
+  (Decision Center, `dec_dir`), `f1h` / `f4h` (прогноз 1H / 4H — те, що «Require Forecast
+  1H / 4H match», `fc_dir`) — 14 позицій. `TradeManager._banners_now(symbol, decision)` —
+  ЄДИНИЙ знімок (8 VSV + Forecast ×3 + dcc + f1h/f4h); dcc із `entry_score`, пізній вердикт
+  доповнює `_banners_dcc_backfill` (перші 5 хв). Старі угоди без dcc — з `entry_score`.
+  `stats` → `by_n` (за ЧИСЛОМ банерів «за») і `close` (Decision Center на ЗАКРИТТІ —
+  `exit_decision`); експорт +`dcc_close`. UI «🧭 Банери на відкритті угод» — дві нові таблиці.
+- **🧭 Ворота `min_banners_with`** (TM, деф. **0 = вимкнено**, 0…14): ЧИСТІ
+  `banner_stats.with_count` / `gate_reason`; `_banner_count_block` у `_open_position` і
+  `_open_shadow` одразу за ⚖ рівновагою (автоматичні відкриття; ✋ людина — ні). UI
+  `tm-min-banners` у рядку Trade Direction.
+- Аналіз Decision на ВІДКРИТТІ (з `opened_by`, 308 угод ШІ): за угодою +0.44%, нейтраль
+  +0.11%, проти +0.26%; 60–75% → +0.80%, 75–85% → +0.26% — слабкий предиктор.
+Тест: `test_lock_banners_qm_2012.py` (11); `test_ai_exit_0712` (opp_vob) переписано.

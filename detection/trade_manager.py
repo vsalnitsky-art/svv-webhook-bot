@@ -1242,6 +1242,10 @@ DEFAULT_SETTINGS = {
     # банер VSV Forecast у «⚖ РІВНОВАГА» / «⚖ НАКОПИЧЕННЯ», жодна
     # автоматична угода не відкривається (✋ ручне — рішення людини).
     'banner_flat_block': True,
+    # 🧭 20.12: ворота «щонайменше N банерів за угодою» (8 банерів VSV + VSV Forecast
+    # ×3 + Decision Center + прогноз 1H / 4H на момент відкриття). 0 = вимкнено —
+    # поки лише статистика («🧭 Банери на відкритті угод», розклад за кількістю).
+    'min_banners_with': 0,
 
     # === Global directional gates ===
     # Master toggles that gate ALL position opens — real and shadow alike —
@@ -1891,6 +1895,10 @@ class TradeManager:
                 self._settings['max_open_positions'] = max(1, min(50, int(self._settings.get('max_open_positions', 10))))
             except:
                 self._settings['max_open_positions'] = 10
+            try:
+                self._settings['min_banners_with'] = max(0, min(14, int(float(self._settings.get('min_banners_with', 0) or 0))))
+            except (TypeError, ValueError):
+                self._settings['min_banners_with'] = 0
 
             for k in ['fixed_usd_amount', 'fixed_pct_balance', 'risk_pct_balance',
                       'sl_pct', 'tp_pct', 'time_stop_hours',
@@ -2679,6 +2687,7 @@ class TradeManager:
             _d = self.compute_decision(symbol, current_price)
             if _d:
                 pos['entry_score'] = _d
+                self._banners_dcc_backfill(pos, _d)
 
         # === Manual SL/TP (per-position overrides set via UI) ===
         # These are user-entered absolute price levels (separate from the
@@ -3406,6 +3415,7 @@ class TradeManager:
             _d = self.compute_decision(symbol, current_price)
             if _d:
                 pos['entry_score'] = _d
+                self._banners_dcc_backfill(pos, _d)
 
         # 📌 Manual — той самий гейт, що в реальній книзі (паперова ДЗЕРКАЛИТЬ).
         _manual = self._manual_locked(pos)
@@ -4861,6 +4871,11 @@ class TradeManager:
         будь-якого джерела — його ключ просто None."""
         if isinstance(pos.get('banners_open'), dict):
             return
+        pos['banners_open'] = TradeManager._banners_now(self, symbol, pos.get('entry_score'))
+
+    def _banners_now(self, symbol: str, decision=None) -> Dict:
+        """🧭 Знімок банерів ЗАРАЗ (лише читання): 8 банерів VSV + VSV Forecast +
+        20.12: вердикт Decision Center (`dcc`) і прогноз 1H / 4H (`f1h` / `f4h`)."""
         snap: Dict = {}
         try:
             from detection.fuel_filter import get_fuel_filter
@@ -4881,8 +4896,57 @@ class TradeManager:
                     snap[key] = None
         except Exception:
             pass
+        try:
+            from detection import banner_stats as _bst
+            snap['dcc'] = _bst.dec_dir(decision)
+            fc = TradeManager._get_forecast_both(self, symbol) or {}
+            snap['f1h'] = _bst.fc_dir(fc.get('f1_side')) if fc else None
+            snap['f4h'] = _bst.fc_dir(fc.get('f4_side')) if fc else None
+        except Exception:
+            pass
         snap['t'] = time.time()
-        pos['banners_open'] = snap
+        return snap
+
+    def _banners_dcc_backfill(self, pos: Dict, decision) -> None:
+        """Вердикт Decision Center зʼявився пізніше відкриття (дані ще рахувались) —
+        доповнюємо знімок, лише в перші 5 хв угоди."""
+        bo = pos.get('banners_open')
+        if not isinstance(bo, dict) or bo.get('dcc') is not None or not decision:
+            return
+        try:
+            if time.time() - float(pos.get('opened_at') or 0) > 300:
+                return
+            from detection import banner_stats as _bst
+            bo['dcc'] = _bst.dec_dir(decision)
+        except Exception:
+            pass
+
+    def _banner_count_block(self, symbol: str, side: str, opened_by, by_hand: bool) -> str:
+        """🧭 20.12: ворота «щонайменше N банерів за угодою» (`min_banners_with`,
+        0 = вимкнено). ✋ людина — не блокуємо (те саме правило, що рівновага)."""
+        try:
+            n = int(self._settings.get('min_banners_with', 0) or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n <= 0:
+            return ''
+        try:
+            human = bool(by_hand) and _ob_code(opened_by or '') == 'manual'
+        except Exception:
+            human = bool(by_hand)
+        if human:
+            return ''
+        try:
+            from detection import banner_stats as _bst
+            dec = None
+            try:
+                px = self._get_current_price(symbol)
+                dec = self.compute_decision(symbol, px) if px else None
+            except Exception:
+                dec = None
+            return _bst.gate_reason(n, side, self._banners_now(symbol, dec))
+        except Exception:
+            return ''
 
     def banner_trades(self, book: str = 'all', days: float = 0) -> List[Dict]:
         """Закриті угоди (real / paper / усі) зі знімком банерів, за N діб."""
@@ -5262,6 +5326,50 @@ class TradeManager:
         return self._signal_exit_close(symbol, pos, current_price, is_shadow,
                                        ('exh_exit', msg))
 
+    # 🔒 20.12: контроль фіксації прибутку — що вона справді працює на сервері.
+    LOCK_VERSION = '2012'
+
+    def _lock_health_rec(self) -> Dict:
+        h = getattr(self, '_lock_health', None)
+        if not isinstance(h, dict):
+            h = {'ticks': 0, 'armed': 0, 'closed': 0, 'since': time.time()}
+            self._lock_health = h
+        return h
+
+    def lock_health(self) -> Dict:
+        """🔒 Стан фіксації прибутку для панелі ШІ: скільки разів перевірялась,
+        коли востаннє, скільки разів озброїлась / закрила, і угоди ШІ, що зараз
+        під нею (лише памʼять)."""
+        h = dict(self._lock_health_rec())
+        h['version'] = self.LOCK_VERSION
+        rows = []
+        with self._lock:
+            books = ((False, dict(self._positions)), (True, dict(self._shadow_positions)))
+        for is_sh, store in books:
+            for sym, pos in store.items():
+                if not isinstance(pos, dict) or not self._ai_owned(pos):
+                    continue
+                lk = pos.get('ai_lock') if isinstance(pos.get('ai_lock'), dict) else {}
+                rows.append({'symbol': sym, 'book': 'paper' if is_sh else 'real',
+                             'armed': bool(lk.get('armed')), 'peak_pct': lk.get('peak_pct'),
+                             'stop_pct': lk.get('stop_pct'), 't': lk.get('t')})
+        h['open'] = rows
+        h['open_n'] = len(rows)
+        h['armed_now'] = sum(1 for r in rows if r['armed'])
+        return h
+
+    @staticmethod
+    def lock_seed_peak(prev, peak_pct):
+        """ЧИСТА: стан фіксації з піком не меншим за записаний на позиції."""
+        st = dict(prev or {})
+        try:
+            pk = float(peak_pct)
+        except (TypeError, ValueError):
+            return st
+        if pk > float(st.get('peak_pct') or 0):
+            st['peak_pct'] = round(pk, 4)
+        return st
+
     def _ai_lock_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
                       lo=None, hi=None) -> bool:
         """🔒 Фіксація прибутку угоди ШІ (15.12, налаштування ШІ `profit_lock`).
@@ -5273,20 +5381,35 @@ class TradeManager:
             ai_s = ai_signals.ai_settings_now()
         except Exception:
             return False
+        h = self._lock_health_rec()
         if not ai_s.get('profit_lock', True):
+            h['off'] = True
             return False
+        h['off'] = False
         side = str(pos.get('side') or '').upper()
         prev = pos.get('ai_lock') if isinstance(pos.get('ai_lock'), dict) else None
+        # 20.12: пік угоди не губиться — якщо монітор пропустив тік (рестарт,
+        # пауза), береться пік, що вже записаний на позиції.
+        prev = self.lock_seed_peak(prev, pos.get('peak_pnl_pct'))
         try:
             st, hit = ai_signals.profit_lock_step(
                 side, pos.get('entry_price'), prev, current_price, lo, hi,
                 ai_s.get('lock_arm_pct', 0.8), ai_s.get('lock_keep', 0.5))
-        except Exception:
+        except Exception as e:
+            h['err'] = f'{type(e).__name__}: {e}'[:160]
             return False
+        h['ticks'] = int(h.get('ticks') or 0) + 1
+        h['last_t'] = time.time()
+        st['arm_pct'] = float(ai_s.get('lock_arm_pct', 0.8))
+        st['keep'] = float(ai_s.get('lock_keep', 0.5))
+        st['t'] = time.time()
         newly = bool(st.pop('armed_new', None))
         changed = (prev or {}).get('stop_pct') != st.get('stop_pct') or newly
         pos['ai_lock'] = st
         if newly:
+            h['armed'] = int(h.get('armed') or 0) + 1
+            h['last_armed'] = {'symbol': symbol, 't': time.time(),
+                               'peak_pct': st.get('peak_pct'), 'stop_pct': st.get('stop_pct')}
             try:
                 from detection.activity_log import log_activity
                 log_activity(symbol, 'sltp', f"🤖 ШІ · 🔒 Фіксацію прибутку озброєно: пік угоди "
@@ -5304,6 +5427,7 @@ class TradeManager:
         px = current_price
         if is_shadow and hit.get('stop_px'):
             px = paper_fill(side, 'sl', hit['stop_px'], current_price)
+        h['closed'] = int(h.get('closed') or 0) + 1
         msg = (f"🤖 ШІ · 🔒 Фіксація прибутку: пік {hit['peak_pct']:+.2f}% → відкат до стопу "
                f"{hit['stop_pct']:+.2f}% (ціна {hit['stop_px']:g})")
         self._persist_book(is_shadow)
@@ -5670,7 +5794,7 @@ class TradeManager:
                          + (f" · обсяг {ov.get('vol_pct')}%" if ov.get('vol_pct') else '')
                          + (f" · угода {pnl:+.2f}%" if pnl is not None else '')
                          + (f" ({m.get('r')}R)" if m.get('r') is not None else '')
-                         + (' → ВИХІД' if rec['closed'] else ' → свідчення «ціна», тримаємо'),
+                         + (' → ВИХІД' if rec['closed'] else ' → лише інформація для статистики (вихід не рахує), тримаємо'),
                          side=sd, source='AI', extra={'opp_vob': rec})
         except Exception:
             pass
@@ -8188,6 +8312,10 @@ class TradeManager:
         if _bf:
             print(f"[TM] 🚫 {symbol} REAL: {_bf}")
             return {'ok': False, 'reason': _bf}
+        _bn = self._banner_count_block(symbol, side, opened_by, by_hand)
+        if _bn:
+            print(f"[TM] 🚫 {symbol} REAL: {_bn}")
+            return {'ok': False, 'reason': _bn}
 
         # NOTE: the old "Fuel Auto-Filter confirmation gate" (require_fuel_confirm)
         # is retired — the new strategy INTERCEPTS opens up front (on_signal /
@@ -9589,6 +9717,10 @@ class TradeManager:
         if _bf:
             print(f"[TM] 🚫 {symbol} SHADOW: {_bf}")
             return {'ok': False, 'reason': _bf}
+        _bn = self._banner_count_block(symbol, side, opened_by, by_hand)
+        if _bn:
+            print(f"[TM] 🚫 {symbol} SHADOW: {_bn}")
+            return {'ok': False, 'reason': _bn}
 
         # === Fuel Auto-Filter confirmation gate (same as real) ===
         # Paper trades must pass the same FF-table confirmation so the test view

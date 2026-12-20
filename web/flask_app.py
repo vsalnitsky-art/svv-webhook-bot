@@ -6460,10 +6460,24 @@ def register_api_routes(app):
         розклад складових, калібровка, відкриті епізоди."""
         from detection.ai_signals import get_ai_engine, init_ai_engine
         eng = get_ai_engine() or init_ai_engine(db=get_db())
+        def _lock():
+            # 🔒 20.12: контроль, що фіксація прибутку справді працює на сервері
+            try:
+                from detection.trade_manager import get_trade_manager
+                tm = get_trade_manager()
+                if tm is None:
+                    return {'tm': False}
+                if not hasattr(tm, 'lock_health'):
+                    return {'missing': True}
+                return tm.lock_health()
+            except Exception as e:
+                return {'err': str(e)[:160]}
         if request.args.get('light'):
             # 🤖 головний тумблер ШІ: лише стан із памʼяті, без БД і таблиці монет
-            return jsonify({'ok': True, 'ai': eng.ai_settings(), 'readiness': eng.readiness()})
+            return jsonify({'ok': True, 'ai': eng.ai_settings(), 'readiness': eng.readiness(),
+                            'lock': _lock()})
         st = eng.state()
+        st['lock'] = _lock()
         try:
             st['episodes_total'] = len(get_db().get_ai_episodes(since=_days_since(30), limit=50000))
         except Exception:

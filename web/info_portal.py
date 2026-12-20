@@ -3567,6 +3567,10 @@ def qm_decision(r):
         st, why = 'trigger', v5.get('why') or ''
     elif v5.get('state') == 'no15':
         st, why = 'notrade', v5.get('why') or ''
+    elif v5.get('state') == 'away':
+        # 20.12: VOB 15m / 5m рахуються лише в момент ретесту — ціна зараз поза зоною
+        # (на сайті не показуємо, як і «перевіряємо VOB» — вердикту VOB ще немає)
+        st, why = 'check', 'ціна поза зоною QML — VOB 15m / 5m перевіряються лише на ретесті зони'
     elif r.get('stage') == 'mss':
         st, why = 'retest', 'MSS підтверджено — ціна ще не повернулась у зону QML'
     elif r.get('stage') in ('retest', 'signal'):

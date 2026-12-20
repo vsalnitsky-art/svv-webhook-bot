@@ -1668,6 +1668,12 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <span class="sm-aim-t">⚖ Банер без напрямку → без угод</span>
                 <span class="tm-toggle-switch"><input type="checkbox" id="tm-banner-flat-block" onchange="saveTMSettings()"><span class="slider"></span></span>
             </label>
+            <!-- 🧭 20.12: ворота «щонайменше N банерів за угодою» (0 = вимкнено) -->
+            <label class="sm-aim" id="tm-min-banners-box"
+                   title="🧭 Щонайменше N банерів за угодою на момент відкриття: 8 банерів VSV + VSV Forecast (спільний / скан / WATCHLIST) + Decision Center + прогноз 1H і 4H — разом 14. Менше → автоматична угода не відкривається (сигнали, черги, ШІ, QM; реальні й тестові). ✋ Ручне відкриття — дозволене. 0 = вимкнено (за замовчуванням) — лише статистика в «🧭 Банери на відкритті угод».">
+                <span class="sm-aim-t">🧭 Банерів за угодою ≥</span>
+                <input type="number" id="tm-min-banners" min="0" max="14" step="1" style="width:46px" onchange="saveTMSettings()">
+            </label>
             <!-- 🤖 ГОЛОВНИЙ ТУМБЛЕР ШІ (22.11): дзеркало aip-enabled панелі
                  «ШІ БОТА» + чесний стан (працює / що заважає / угоди ШІ). -->
             <span class="sm-aim" id="ai-master-box" title="🤖 ГОЛОВНИЙ ТУМБЛЕР ШІ. УВІМК — ШІ сам перебирає заряджені монети обох Пружин і відкриває СВОЇ угоди за своїм сценарієм (ворота бота і головні кнопки LONG/SHORT на нього НЕ діють). ВИМК — ШІ лише спостерігає і вчиться. Детальні налаштування — у панелі «🤖 ШІ БОТА».">
@@ -5153,6 +5159,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <div id="aip-dis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-sls-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-trail-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
+        <div id="aip-lock-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div style="margin-top:4px;font-size:11px">⬇ Тіньові журнали:
             <a class="vanom-btn" href="#" onclick="aiShadowExport('dis');return false" title="📊 Тінь розряду: кожна точка, де розряд став підтвердженим на КОЖНОМУ способі (1H, 15m, 5m, VOB, VOB 15m), і що ціна робила 24 год після">📊 розряд CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('sls');return false" title="🛑 Тінь стопів: які стопи зачепили б кожну угоду ШІ і що дало б · угоди, закриті стопом, — що ціна зробила 4 год після · утримання в мінусі">🛑 стопи CSV</a>
@@ -7178,7 +7185,8 @@ const _QM_RT = { ok: ['✅ вхід: VOB 15m + 5m у бік', '#4ade80'],
     wait5: ['⏳ очікуємо тригер: VOB 5m у бік (15m ✓)', '#fbbf24'],
     no15: ['⛔ no trade: VOB 15m не в бік', '#8b93a7'], dead: ['✕ патерн невалідний', '#f87171'],
     late: ['⏳ запізно: ціна далеко від зони — чекаємо повернення', '#fbbf24'],
-    trend: ['🧮 не за трендом VSV-Trend — не входимо', '#fbbf24'] };
+    trend: ['🧮 не за трендом VSV-Trend — не входимо', '#fbbf24'],
+    away: ['⏳ чекаємо ретест: ціна поза зоною QML', '#94a3b8'] };
 function _qmV5HTML(r) {
     if (r.entered) {
         const e = r.entered, q = e.q15 === 'with' ? ' · ✅ 15m' : (e.q15 ? ' · ⚠ без 15m' : '');
@@ -7613,6 +7621,8 @@ function aipApply(d) {
     if (ssx) ssx.innerHTML = _aipSlsHTML((d.selflearn || {}).sls);
     const trx = g('aip-trail-stats');
     if (trx) trx.innerHTML = _aipTrailHTML((d.selflearn || {}).trail);
+    const lkx = g('aip-lock-stats');
+    if (lkx) lkx.innerHTML = _aipLockHTML(d.lock, d.ai);
     const slx = g('aip-sl-stats');
     if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn);
     const mmx = g('aip-mem');
@@ -7993,6 +8003,25 @@ function _aipSlsHTML(x) {
         + ` · <span title="${_aipEsc('Мʼякий вихід, відкладений, бо угода була в мінусі: фінальний результат угоди мінус PnL у момент утримання. Плюс = утримання дало краще.')}">утримано в мінусі ${h.n || 0}: краще ${h.better || 0} · <span style="color:${c(h.gain)}">${f(h.gain)}</span></span>`;
 }
 // 📈 Тінь трейлу прибутку (07.12): коли і в який момент вмикати
+// 🔒 20.12: контроль фіксації прибутку — чи вона справді працює на сервері.
+function _aipLockHTML(h, ai) {
+    if (!h) return '';
+    if (h.missing) return '<span style="color:#f87171">🔒 Фіксація прибутку: на сервері старий файл detection/trade_manager.py — фіксація НЕ працює. Оновіть файл і перезапустіть бота.</span>';
+    if (h.tm === false) return '<span style="color:#fbbf24">🔒 Фіксація прибутку: Trade Manager ще не піднявся</span>';
+    if (h.err && !h.ticks) return '<span style="color:#f87171">🔒 Фіксація прибутку: помилка — ' + h.err + '</span>';
+    if (ai && ai.profit_lock === false) return '<span style="color:#8b93a7">🔒 Фіксація прибутку вимкнена</span>';
+    const ago = h.last_t ? Math.max(0, Math.round(_nowS() - h.last_t)) : null;
+    const live = ago != null && ago < 60;
+    const st = live ? '<span style="color:#4ade80">● працює</span>'
+        : (h.open_n ? '<span style="color:#f87171">● не перевіряється' + (ago != null ? ' ' + ago + 'с' : '') + '</span>'
+                    : '<span style="color:#8b93a7">● чекає угод ШІ</span>');
+    const rows = (h.open || []).map(r => r.symbol.replace('USDT', '') + (r.armed
+        ? ' <span style="color:#4ade80">🔒 стоп ' + (r.stop_pct >= 0 ? '+' : '') + Number(r.stop_pct).toFixed(2) + '%</span>'
+        : ' <span style="color:#8b93a7">пік ' + (r.peak_pct != null ? (r.peak_pct >= 0 ? '+' : '') + Number(r.peak_pct).toFixed(2) + '%' : '—') + '</span>'));
+    return '🔒 Фіксація прибутку: ' + st + ' · перевірок ' + (h.ticks || 0) + ' · озброєна ' + (h.armed || 0)
+        + ' раз · закрила ' + (h.closed || 0) + ' · зараз під контролем ' + (h.open_n || 0) + ' (озброєно ' + (h.armed_now || 0) + ')'
+        + (rows.length ? '<br>' + rows.join(' · ') : '');
+}
 function _aipTrailHTML(x) {
     if (!x || !x.n) return '<b>📈 Тінь трейлу прибутку</b>: закритих угод ШІ з тінню трейлу ще немає — запис почнеться з наступної угоди.';
     const al = x.all || {};
@@ -8110,6 +8139,20 @@ function bnstRender(st) {
     h += '<div style="margin:8px 0 4px;color:#cbd5e1">Скільки банерів було за угодою:</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><tbody>';
     for (const k of Object.keys(AG)) if (ag[k]) h += `<tr><td>${AG[k]}</td>${_bnstCell(ag[k])}</tr>`;
     h += '</tbody></table></div>';
+    // 20.12: за ЧИСЛОМ банерів «за» — підказка для воріт «🧭 Банерів за угодою ≥ N»
+    const bn = st.by_n || {};
+    if (Object.keys(bn).length) {
+        h += '<div style="margin:8px 0 4px;color:#cbd5e1">За кількістю банерів «за» на відкритті (усього 14 — для воріт «🧭 Банерів за угодою ≥ N»):</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><tbody>';
+        for (const k of Object.keys(bn).sort((a, b) => Number(b) - Number(a))) h += `<tr><td>${k} за угодою</td>${_bnstCell(bn[k])}</tr>`;
+        h += '</tbody></table></div>';
+    }
+    const cl = st.close || {};
+    if (Object.keys(cl).length) {
+        const CU = {with: '✅ за угодою', against: '⛔ проти угоди', flat: '⚖ нейтральний', unknown: '— немає даних'};
+        h += '<div style="margin:8px 0 4px;color:#cbd5e1">🤪 Decision Center на ЗАКРИТТІ угоди:</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><tbody>';
+        for (const k of ['with', 'against', 'flat', 'unknown']) if (cl[k]) h += `<tr><td>${CU[k]}</td>${_bnstCell(cl[k])}</tr>`;
+        h += '</tbody></table></div>';
+    }
     const lst = (arr, title) => {
         if (!arr || !arr.length) return `<div style="margin:8px 0 2px;color:#cbd5e1">${title}</div><div style="color:#6b7280">Поки замало угод (потрібно ≥ ${st.min_n} в групі).</div>`;
         let o = `<div style="margin:8px 0 2px;color:#cbd5e1">${title}</div><div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><thead><tr><th>Група банерів (усі за угодою)</th><th style="text-align:right">сер. рух · у плюсі · угод</th></tr></thead><tbody>`;
@@ -12777,6 +12820,7 @@ async function loadTMSettings() {
         document.getElementById('tm-test-mode').checked = !!s.test_mode;
         { const _pa = document.getElementById('tm-paper-always'); if (_pa) _pa.checked = s.paper_always !== false; }
         { const _bf = document.getElementById('tm-banner-flat-block'); if (_bf) _bf.checked = s.banner_flat_block !== false; }
+        { const _mb = document.getElementById('tm-min-banners'); if (_mb && document.activeElement !== _mb) _mb.value = s.min_banners_with != null ? s.min_banners_with : 0; }
         updateTestModeHeader(!!s.test_mode);
 
         // === Trade Archive toggle ===
@@ -13314,6 +13358,7 @@ async function saveTMSettings() {
             test_mode: document.getElementById('tm-test-mode').checked,
             paper_always: (document.getElementById('tm-paper-always') || {checked: true}).checked,
             banner_flat_block: (document.getElementById('tm-banner-flat-block') || {checked: true}).checked,
+            min_banners_with: Math.max(0, Math.min(14, parseInt((document.getElementById('tm-min-banners') || {}).value || '0', 10) || 0)),
             telegram_alerts: document.getElementById('tm-telegram-alerts').checked,
             test_telegram_alerts: document.getElementById('tm-test-telegram-alerts').checked,
             reconcile_interval_secs: parseInt(document.getElementById('tm-reconcile-interval').value, 10) || 10,
@@ -20729,14 +20774,30 @@ function aiExitChipHTML(p) {
     return `<span title="${tip}" style="display:inline-flex;align-items:center;gap:1px;margin-left:5px;padding:0 4px;border-radius:4px;border:1px solid ${c}55;color:${c};font-size:0.66rem;font-family:monospace;vertical-align:middle">${AI_BRAND_IMG}${_AIX_ICON[x.verdict] || ''}`
         + dot(g.anom, 'аномалії') + dot(g.price, 'ціна') + dot(g.profit, 'прибуток')
         + (r ? `<span style="margin-left:3px">${r}</span>` : '')
-        + (p.ai_conf != null ? `<span style="margin-left:3px;color:${p.ai_conf >= 60 ? '#4ade80' : (p.ai_conf >= 45 ? '#fbbf24' : '#f87171')}">🎯${p.ai_conf}</span>` : '') + `</span>`;
+        + (p.ai_conf != null ? `<span style="margin-left:3px;color:${p.ai_conf >= 60 ? '#4ade80' : (p.ai_conf >= 45 ? '#fbbf24' : '#f87171')}">🎯${p.ai_conf}</span>` : '') + `</span>`
+        + (typeof aiLockChipHTML === 'function' ? aiLockChipHTML(p) : '');
+}
+// 🔒 20.12: стан фіксації прибутку угоди ШІ — озброєна (стоп) / чекає піку.
+function aiLockChipHTML(p) {
+    const k = p && p.ai_lock;
+    if (!k || typeof k !== 'object') return '';
+    const pk = k.peak_pct != null ? Number(k.peak_pct) : null, arm = k.arm_pct != null ? Number(k.arm_pct) : null;
+    const sg = v => (v >= 0 ? '+' : '') + v.toFixed(2) + '%';
+    if (k.armed && k.stop_pct != null) {
+        const tip = ('🔒 Фіксація прибутку ОЗБРОЄНА: пік угоди ' + (pk != null ? sg(pk) : '—') + ' → стоп '
+            + sg(Number(k.stop_pct)) + (k.keep ? ' (частка піку ' + k.keep + ')' : '') + '. Відкат до стопу закриє угоду. Веде бот.').replace(/"/g, '&quot;');
+        return `<span title="${tip}" style="margin-left:4px;padding:0 4px;border-radius:4px;border:1px solid #4ade8066;color:#4ade80;font-size:0.66rem;font-family:monospace;vertical-align:middle">🔒${sg(Number(k.stop_pct))}</span>`;
+    }
+    const tip = ('🔒 Фіксація прибутку чекає: пік угоди ' + (pk != null ? sg(pk) : '—')
+        + (arm != null ? ', озброїться на ' + arm + '%' : '') + '.').replace(/"/g, '&quot;');
+    return `<span title="${tip}" style="margin-left:4px;padding:0 4px;border-radius:4px;border:1px solid #33415588;color:#64748b;font-size:0.66rem;font-family:monospace;vertical-align:middle">🔒${arm != null ? arm + '%' : ''}</span>`;
 }
 // 🚨 Колонка = ЛИШЕ ШІ (вимога 17.11): 🤖 вихід (єдиний мозок: аномалії + план
 // угоди, R). Показ 🔔 VSV-SBR («✓ OK» / «⚠ ПРОТИ» / «🔔 без сигналу» / трейл) звідси
 // прибрано. Бекенд `pos['mmd']` лишився — його читає 🤖 автоконтроль «🧱 OB».
 function mmdAlertCellHTML(p) {
-    const chip = aiExitChipHTML(p);
-    if (chip) return `<td style="white-space:nowrap">${chip.replace(/margin-left:5px;/, '')}</td>`;
+    const chip = aiExitChipHTML(p) || (typeof aiLockChipHTML === 'function' ? aiLockChipHTML(p) : '');
+    if (chip) return `<td style="white-space:nowrap">${chip.replace(/margin-left:[45]px;/, '')}</td>`;
     return `<td style="white-space:nowrap"><span style="color:#6b7280" title="ШІ по угоді ще нічого не повідомив: «🤖 Вихід з угоди ШІ» вимкнено або перша перевірка ще не відбулась (раз на ~20с)">—</span></td>`;
 }
 // 🏷 Позначка «останній OB 4H» у полі Side (вимога 12.10). `pos.ob4h` —

@@ -62,6 +62,8 @@ SL_MIN_ATR = 1.0            # підлога стопу: не ближче 1×AT
 EXT_K = 0.618               # ціль 3: розширення 0.618 ноги «голова → точка 4»
 RR_MIN_PLAN = 1.0           # R:R від QML до точки 4 < 1 → кандидата знімаємо
 HEAD_CONTEXT_BARS = 48      # 15.12: голова = найвища точка контексту (48 свічок до H1), інакше це не вершина
+RETEST_NEAR_ATR = 0.25      # 20.12: «на ретесті» = свічки 5m торкаються зони QML ± 0.25·ATR
+RETEST_BARS = 3             # 20.12: скільки останніх свічок 5m (з живою) — «момент ретесту»
 ENTRY_LATE_SHARE = 0.5      # 15.12: ціна пройшла > ½ шляху QML → точка 4 — вхід «запізно», чекаємо повернення
 RUNAWAY_LEG = 1.0           # до ретесту ціна пройшла за точку 4 ще 1× ногу імпульсу → рух відбувся
 CONFIRM_MAX_BARS = 12       # ретест є, підтвердження немає N свічок TF → знімаємо
@@ -1211,6 +1213,25 @@ def entry_levels(d: Dict, price) -> Optional[Dict]:
                 risk_pct=round(risk / price * 100, 2))
 
 
+def retest_at_zone(d: Dict, lo, hi) -> Optional[bool]:
+    """20.12 — ЧИСТА: чи ціна ЗАРАЗ на ретесті зони QML (вимога: «угода валідна
+    саме при наявності останніх VOB 15m і VOB 5m у потрібну сторону НА МОМЕНТ
+    РЕТЕСТУ зони»). `lo`/`hi` — діапазон останніх RETEST_BARS свічок 5m (з
+    живою). Зона розширюється на RETEST_NEAR_ATR·ATR. Немає даних → None."""
+    z = d.get('zone')
+    try:
+        zlo, zhi = sorted(float(v) for v in z)
+        lo, hi = float(lo), float(hi)
+    except (TypeError, ValueError):
+        return None
+    try:
+        a = float(d.get('atr') or 0)
+    except (TypeError, ValueError):
+        a = 0.0
+    near = max(0.0, a) * RETEST_NEAR_ATR
+    return bool(lo <= zhi + near and hi >= zlo - near)
+
+
 def entry_window(d: Dict, price) -> Tuple[str, str]:
     """15.12: чи ціна ще в «вікні входу» патерну (ЧИСТА). `done` — ціна вже пройшла
     точку 4 (TP1): рух відпрацьовано без нас, патерн знімаємо; `late` — пройдено більше
@@ -1359,6 +1380,7 @@ class QmEngine:
         self._sup_ltf = 0
         self._entered: Dict = {}      # 'SYM|key' → час входу за VOB (один вхід на патерн)
         self._v5: Dict = {}           # 'SYM|key' → останній стан перевірки VOB 5m (показ)
+        self._rng5: Dict = {}         # 20.12: SYM → (low, high) останніх свічок 5m (момент ретесту)
         self._vwait: Dict = {}        # 10.12: 'SYM|key' → з якого моменту чекаємо НОВИЙ VOB 5m
         self._v5_done = 0
         self._dirty = False
@@ -1893,6 +1915,12 @@ class QmEngine:
 
     def _vob_obs_tf(self, S: str, p: Dict, tf: str):
         bars = norm_bars(self._fetch(S, tf, VOB_FETCH))     # з ЖИВОЮ — як бокс на графіку
+        if tf == VOB_TF and bars:
+            tail = bars[-RETEST_BARS:]
+            try:      # 20.12: діапазон останніх свічок 5m — «момент ретесту» зони QML
+                self._rng5[S] = (min(b['l'] for b in tail), max(b['h'] for b in tail))
+            except Exception:
+                pass
         if len(bars) < int(p['swing_length']) + 5:
             return None, None
         try:
@@ -1995,6 +2023,14 @@ class QmEngine:
                     self._v5[gk] = {'state': 'trend', 'why': tw, 't': now}
                 continue
             if retest:
+                rng = self._rng5.get(S) or (None, None)
+                if retest_at_zone(d, rng[0], rng[1]) is False:
+                    # 20.12: VOB 15m / 5m рахуються лише В МОМЕНТ РЕТЕСТУ зони QML —
+                    # ціна поза зоною → вхід не розглядаємо, чекаємо дотику зони
+                    with self._lock:
+                        self._v5[gk] = {'state': 'away', 'mode': 'retest', 't': now,
+                                        'why': 'ціна поза зоною QML — VOB 15m / 5m перевіряються лише на ретесті зони'}
+                    continue
                 chk = retest_entry_decide(side, o15.get(S), obs)
                 chk['mode'] = 'retest'
                 with self._lock:

@@ -172,18 +172,26 @@ def test_opposite_vob_only_latest_counter_unbroken_after_entry():
 
 
 def test_opposite_vob_closes_in_profit_and_is_evidence_otherwise():
+    """20.12: протилежний VOB 5m більше НЕ свідчення для виходу (86 моментів: мав
+    рацію 9 разів, помилився 24) — лише інформація в журналі / тіні."""
+    assert B.OPP_VOB_AS_EVIDENCE is False
     ov = B.opposite_vob('LONG', _obs('Bear'), T0)
     m = B.exit_merge('LONG', {}, {'r_multiple': 0.6, 'peak_r': 0.8}, 'confirmed', None, 100.0, opp_vob=ov)
-    assert m['verdict'] == 'opp_vob' and m['close'] and m['groups']['price'], m
-    # режим «лише коли всі показники» — сам не закриває
-    m = B.exit_merge('LONG', {}, {'r_multiple': 0.6, 'peak_r': 0.8}, 'all', None, 100.0, opp_vob=ov)
-    assert not m['close']
-    # у мінусі — лише свідчення «ціна»; з аномаліями → звичайне «аномалії + підтвердження»
+    assert m['verdict'] != 'opp_vob' and not m['close'] and not m['groups']['price'], m
+    assert any('лише інформація' in n for n in m['notes'])
     m = B.exit_merge('LONG', {}, {'r_multiple': -0.2}, 'confirmed', None, 100.0, opp_vob=ov)
-    assert m['verdict'] == 'wait' and not m['close'] and m['groups']['price'], m
+    assert m['verdict'] == 'none' and not m['groups']['price'], m
+    # аномалії самі по собі (без ціни / прибутку) — лише «👁», а не вихід
     m = B.exit_merge('LONG', {'groups': {'anom': True}}, {'r_multiple': -0.2}, 'confirmed', None, 100.0,
                      opp_vob=ov)
-    assert m['verdict'] == 'close' and m['close'], m
+    assert m['verdict'] == 'watch' and not m['close'], m
+    # повернути як свідчення — одна константа
+    B.OPP_VOB_AS_EVIDENCE = True
+    try:
+        m = B.exit_merge('LONG', {}, {'r_multiple': 0.6, 'peak_r': 0.8}, 'confirmed', None, 100.0, opp_vob=ov)
+        assert m['verdict'] == 'opp_vob' and m['close']
+    finally:
+        B.OPP_VOB_AS_EVIDENCE = False
     assert 'opp_vob' in SL.ADJUSTABLE and 'opp_vob' in M.EXIT_ADJUSTABLE
 
 

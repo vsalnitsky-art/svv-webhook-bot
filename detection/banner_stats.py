@@ -31,7 +31,13 @@ BANNERS = (
     ('smc', '⚖', 'VSV Forecast (спільний)'),
     ('smc_scan', '🔭', 'Forecast · скан біржі'),
     ('smc_wl', '🌀', 'Forecast · WATCHLIST'),
+    # 20.12: Decision Center і прогноз 1H / 4H на момент відкриття (те, що
+    # «Require Forecast 1H / 4H match» і банер Decision показують у ту мить).
+    ('dcc', '🤪', 'Decision Center'),
+    ('f1h', '🔮', 'Forecast 1H'),
+    ('f4h', '🔮', 'Forecast 4H'),
 )
+EXTRA = ('dcc', 'f1h', 'f4h')
 BANNER_NAMES = {k: f'{i} {n}' for k, i, n in BANNERS}
 ALIGN_UA = {'with': '✅ за угодою', 'against': '⛔ проти', 'flat': '⚖ рівновага',
             'off': '🔌 вимкнено', 'unknown': '— немає даних'}
@@ -46,6 +52,50 @@ def norm_dir(v) -> Optional[str]:
     if s in SIDES or s in ('FLAT', 'OFF'):
         return s
     return None
+
+
+def dec_dir(dec) -> Optional[str]:
+    """ЧИСТА: вердикт Decision Center → LONG / SHORT / FLAT (NEUTRAL) / None."""
+    if not isinstance(dec, dict):
+        return None
+    r = str(dec.get('recommended') or '').upper()
+    if r in SIDES:
+        return r
+    if r in ('NEUTRAL', 'FLAT', 'WAIT'):
+        return 'FLAT'
+    return None
+
+
+def fc_dir(v) -> Optional[str]:
+    """ЧИСТА: бік прогнозу (1 / −1 / 0) → LONG / SHORT / FLAT / None."""
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return 'LONG' if x > 0 else ('SHORT' if x < 0 else 'FLAT')
+
+
+def with_count(side, snap: Optional[Dict]) -> Dict:
+    """ЧИСТА: скільки банерів знімка за / проти угоди (з напрямком)."""
+    snap = snap if isinstance(snap, dict) else {}
+    al = [align(side, snap.get(k)) for k, _, _ in BANNERS]
+    return {'with': al.count('with'), 'against': al.count('against'),
+            'known': al.count('with') + al.count('against')}
+
+
+def gate_reason(n_min, side, snap) -> str:
+    """ЧИСТА: ворота «щонайменше N банерів за угодою» → причина відмови або ''."""
+    try:
+        n = int(n_min or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n <= 0:
+        return ''
+    c = with_count(side, snap)
+    if c['with'] >= n:
+        return ''
+    return (f"🧭 за угодою {str(side).upper()} лише {c['with']} банерів (потрібно ≥ {n}, "
+            f"проти {c['against']}) — не відкриваємо")
 
 
 def align(side, d) -> str:
@@ -112,8 +162,12 @@ def _rows(trades: Iterable[Dict]) -> List[Dict]:
         side = str(t.get('side') or '').upper()
         if side not in SIDES:
             continue
-        al = {k: align(side, t['banners_open'].get(k)) for k, _, _ in BANNERS}
-        out.append({'pct': pct, 'usd': usd, 'al': al, 't': t})
+        bo = dict(t['banners_open'])
+        if bo.get('dcc') is None:          # старі угоди: вердикт Decision на вході — entry_score
+            bo['dcc'] = dec_dir(t.get('entry_score'))
+        al = {k: align(side, bo.get(k)) for k, _, _ in BANNERS}
+        cl = align(side, dec_dir(t.get('exit_decision')))
+        out.append({'pct': pct, 'usd': usd, 'al': al, 't': t, 'bo': bo, 'close': cl})
     return out
 
 
@@ -131,8 +185,12 @@ def stats(trades: Iterable[Dict], min_n: int = MIN_N, top: int = TOP) -> Dict:
     per = {k: {a: _new() for a in ALIGN_UA} for k, _, _ in BANNERS}
     agree = {x: _new() for x in ('all_with', 'most_with', 'mixed', 'most_against', 'all_against', 'none')}
     combo: Dict[tuple, Dict] = {}
+    by_n: Dict[int, Dict] = {}
+    close = {a: _new() for a in ALIGN_UA}
     for r in rows:
         _acc(base, r['pct'], r['usd'])
+        _acc(close[r['close']], r['pct'], r['usd'])
+        _acc(by_n.setdefault(sum(1 for a in r['al'].values() if a == 'with'), _new()), r['pct'], r['usd'])
         for k, a in r['al'].items():
             _acc(per[k][a], r['pct'], r['usd'])
         w = [k for k, a in r['al'].items() if a == 'with']
@@ -173,6 +231,8 @@ def stats(trades: Iterable[Dict], min_n: int = MIN_N, top: int = TOP) -> Dict:
     return {'n': len(rows), 'all': _fin(base), 'per': per_out,
             'agree': {k: _fin(v) for k, v in agree.items() if v['n']},
             'best': groups[:top], 'worst': worst, 'min_n': min_n,
+            'by_n': {str(k): _fin(v) for k, v in sorted(by_n.items())},
+            'close': {k: _fin(v) for k, v in close.items() if v['n']},
             'names': BANNER_NAMES, 'align_ua': ALIGN_UA,
             'order': [k for k, _, _ in BANNERS]}
 
@@ -187,8 +247,10 @@ def export_rows(trades: Iterable[Dict]) -> List[Dict]:
                'closed_at': t.get('closed_at'), 'reason': t.get('reason'),
                'pnl_pct': r['pct'], 'net_usd': r['usd']}
         for k, _, _ in BANNERS:
-            row[k] = norm_dir(t['banners_open'].get(k)) or ''
+            row[k] = norm_dir(r['bo'].get(k)) or ''
             row[k + '_al'] = r['al'][k]
+        row['dcc_close'] = dec_dir(t.get('exit_decision')) or ''
+        row['dcc_close_al'] = r['close']
         row['with_n'] = sum(1 for a in r['al'].values() if a == 'with')
         row['against_n'] = sum(1 for a in r['al'].values() if a == 'against')
         out.append(row)
