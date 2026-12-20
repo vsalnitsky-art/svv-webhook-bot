@@ -1890,3 +1890,62 @@ body.pp-none .pm-pp{display:none!important}
   .sig-fold-main,.sig-fold-main svg,.order-action,.order-ticket-close,.order-value input,.order-check,.acc-h,.acc-caret,.rec-info-btn .acc-caret,#tv-indicators .chev{transition:none!important}
   .tv-tip{animation:none!important}
 }
+/* 📈 16.12 ТОРГОВА ПАНЕЛЬ ГРАФІКА (як у TradingView): SELL/BUY · заявка · лінії позиції */
+.tp-quick{position:absolute;top:8px;left:8px;z-index:34;display:flex;align-items:stretch;gap:2px;font-family:var(--font);user-select:none}
+.tp-quick[hidden]{display:none}
+.tp-q{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:74px;padding:3px 8px;border:0;border-radius:4px;cursor:pointer;color:#fff;line-height:1.15;box-shadow:0 2px 8px rgba(0,0,0,.28)}
+.tp-q b{font:600 11px var(--mono)}.tp-q span{font:600 9px var(--font);letter-spacing:.06em}
+.tp-q.sell{background:var(--tv-loss,#f23645)}.tp-q.buy{background:#2962ff}
+.tp-q:hover{filter:brightness(1.1)}
+.tp-q-spread{align-self:center;min-width:22px;padding:0 3px;font:500 9px var(--mono);color:var(--txt-dim);text-align:center}
+.tp-panel{position:absolute;top:12px;right:72px;z-index:37;width:272px;max-height:calc(100% - 24px);overflow:auto;padding:10px;background:color-mix(in srgb,var(--surface) 97%,var(--accent));border:1px solid color-mix(in srgb,var(--accent) 20%,var(--line));border-radius:8px;box-shadow:0 14px 34px rgba(0,0,0,.34);color:var(--txt);font:12px var(--font);scrollbar-width:thin}
+.tp-panel[hidden]{display:none}
+.tp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}.tp-title{font-weight:600}
+.tp-x{border:0;background:transparent;color:var(--txt-dim);cursor:pointer;font-size:13px;padding:2px 6px;border-radius:4px}.tp-x:hover{background:var(--elev);color:var(--txt)}
+.tp-books{display:flex;gap:4px;margin-bottom:8px}.tp-book{flex:1;padding:4px 0;border:1px solid var(--line);border-radius:5px;background:transparent;color:var(--txt-dim);font:600 11px var(--font);cursor:pointer;text-align:center}
+.tp-book.on{background:var(--elev-2);color:var(--txt);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}.tp-books.one .tp-book{cursor:default}
+.tp-sides{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-bottom:8px}
+.tp-side{display:flex;flex-direction:column;align-items:flex-start;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--elev);color:var(--txt-dim);cursor:pointer;font:500 11px var(--font)}
+.tp-side b{font:600 13px var(--mono);color:var(--txt)}.tp-side.buy{align-items:flex-end}
+.tp-side.sell.on{background:color-mix(in srgb,var(--tv-loss,#f23645) 30%,var(--elev));border-color:var(--tv-loss,#f23645);color:#fff}
+.tp-side.buy.on{background:color-mix(in srgb,#2962ff 32%,var(--elev));border-color:#2962ff;color:#fff}
+.tp-kinds{display:flex;border-bottom:1px solid var(--line);margin-bottom:8px}.tp-kind{flex:1;padding:5px 0;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--txt-dim);font:600 11px var(--font);cursor:pointer}
+.tp-kind.on{color:var(--txt);border-bottom-color:var(--accent)}
+.tp-f{display:flex;flex-direction:column;gap:3px;margin-bottom:7px}.tp-f>span:first-child{font-size:10px;color:var(--muted)}
+.tp-in{min-width:0;display:flex;align-items:center;gap:6px;padding:0 8px;height:28px;border:1px solid var(--line);border-radius:5px;background:var(--bg)}
+.tp-in input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--txt);font:500 12px var(--mono)}.tp-in input:disabled{opacity:.45}
+.tp-in small{font:500 10px var(--mono);color:var(--muted);white-space:nowrap}.tp-in:focus-within{border-color:var(--accent)}
+.tp-slider{position:relative;display:flex;align-items:center;gap:8px;margin:2px 0 8px}.tp-slider input{flex:1;accent-color:var(--accent)}
+.tp-slider output{min-width:34px;text-align:right;font:500 10px var(--mono);color:var(--txt-dim)}
+.tp-ticks{position:absolute;left:2px;right:44px;top:50%;display:flex;justify-content:space-between;pointer-events:none}.tp-ticks i{width:4px;height:4px;margin-top:-2px;border-radius:50%;background:var(--line)}
+.tp-sum{padding:6px 8px;border-radius:5px;background:var(--elev);margin-bottom:8px}.tp-sum div{display:flex;justify-content:space-between;gap:8px;font-size:10.5px;color:var(--muted);line-height:1.7}.tp-sum b{font:500 11px var(--mono);color:var(--txt)}
+.tp-exits-h{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin:2px 0 6px}
+.tp-ex{display:grid;grid-template-columns:108px minmax(0,1fr);align-items:center;gap:6px;margin-bottom:6px}
+.tp-sw{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--txt-dim);cursor:pointer}.tp-sw input{accent-color:var(--accent)}
+.tp-err{margin:4px 0 6px;padding:5px 8px;border-radius:5px;background:color-mix(in srgb,var(--short) 16%,transparent);color:var(--short);font-size:11px}.tp-err[hidden]{display:none}
+.tp-go{width:100%;height:34px;border:0;border-radius:6px;color:#fff;font:700 12px var(--font);cursor:pointer;letter-spacing:.02em}
+.tp-go.sell{background:var(--tv-loss,#f23645)}.tp-go.buy{background:#2962ff}.tp-go:hover{filter:brightness(1.08)}
+.tp-note{margin-top:7px;font-size:10px;line-height:1.45;color:var(--muted)}
+.tp-layer{position:absolute;inset:0;z-index:33;pointer-events:none;overflow:hidden}
+.tp-line{--c:#787b86;position:absolute;left:0;right:0;height:0;border-top:1px dashed var(--c);pointer-events:none}
+.tp-line.long{--c:#2962ff}.tp-line.short{--c:#f23645}.tp-line.tp{--c:#089981}.tp-line.sl{--c:#ff9800}
+.tp-line.pv,.tp-line.ord{opacity:.85}.tp-line.drag::before{content:"";position:absolute;left:0;right:0;top:-5px;height:10px;pointer-events:auto;cursor:ns-resize}
+.tp-line.dragging{opacity:1;border-top-style:solid}
+.tp-chip{position:absolute;right:76px;top:0;transform:translateY(-50%);display:inline-flex;align-items:stretch;border:1px solid var(--c);border-radius:4px;overflow:hidden;background:var(--surface);pointer-events:auto;font:500 10.5px var(--mono);white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.tp-line.drag .tp-chip{cursor:ns-resize}
+.tp-chip>*{display:inline-flex;align-items:center;padding:2px 6px;border:0;border-left:1px solid color-mix(in srgb,var(--c) 45%,transparent);background:transparent;color:var(--txt)}
+.tp-chip>.tp-c-side{border-left:0;background:var(--c);color:#fff;font-family:var(--font);font-weight:600}
+.tp-c-pnl.pos{color:#089981}.tp-c-pnl.neg{color:#f23645}
+.tp-c-x,.tp-c-add{cursor:pointer;font:600 10px var(--font)}.tp-c-x:hover,.tp-c-add:hover{background:var(--elev-2)}
+.tp-px{position:absolute;right:2px;top:0;transform:translateY(-50%);padding:1px 4px;border-radius:3px;background:var(--c);color:#fff;font:500 10px var(--mono)}
+.tp-dlg-ov{position:fixed;inset:0;z-index:9000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45)}
+.tp-dlg{width:min(380px,calc(100vw - 32px));padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--txt);font:12px var(--font);box-shadow:0 20px 50px rgba(0,0,0,.45)}
+.tp-dlg-h{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:8px}
+.tp-dlg-sub{font:500 11px var(--mono);color:var(--txt-dim);margin-bottom:10px}
+.tp-dlg-part{margin-top:8px}.tp-dlg-part[hidden]{display:none}
+.tp-dlg-pcts{display:flex;gap:4px;margin-top:6px}.tp-dlg-pcts button{flex:1;padding:4px 0;border:1px solid var(--line);border-radius:5px;background:var(--elev);color:var(--txt);font:600 11px var(--font);cursor:pointer}
+.tp-dlg-btns{display:flex;justify-content:flex-end;gap:6px;margin-top:12px}
+.tp-dlg-btns button{padding:6px 14px;border-radius:6px;font:600 12px var(--font);cursor:pointer}
+.tp-dlg-reset{border:1px solid var(--line);background:transparent;color:var(--txt)}.tp-dlg-ok{border:0;background:var(--txt);color:var(--bg)}
+.tp-layer.panel-open .tp-chip{right:362px}
+@media (max-width:760px){.tp-layer.panel-open .tp-chip{right:76px}.tp-panel{right:8px;left:8px;width:auto}.tp-chip{right:64px}}

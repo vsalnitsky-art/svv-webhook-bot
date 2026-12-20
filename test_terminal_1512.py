@@ -189,8 +189,8 @@ def test_own_paper_block_and_object_buttons():
     html = _src('infosite/index.html')
     assert 'id="pp-src"' in html and 'class="card pp-card pm-pp"' in html
     cp = _src('infosite/js/chart-pro.js')
-    assert '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div><div class="pos-open"></div></div>' in cp
-    assert 'pos-open-k' in cp
+    # 20.12: Test / Real — на панелі ордера (дизайн інфосайту), той самий termOpen
+    assert 'chart-order-ticket' in cp and 'H.termOpen(pos, b.getAttribute("data-posopen"))' in cp
 
 
 if __name__ == '__main__':

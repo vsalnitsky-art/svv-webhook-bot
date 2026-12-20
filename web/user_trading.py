@@ -457,5 +457,162 @@ def register_user_trading(app):
                 return jsonify({'ok': False, 'reason': 'ваші ключі біржі не задано — '
                                                        'реальну угоду не відкрити'}), 400
         r = user_tm.terminal_open(tm, _norm_symbol(d.get('symbol')), d.get('side'), bk,
-                                  d.get('sl'), d.get('tp'), log_sink=sink)
+                                  d.get('sl'), d.get('tp'), log_sink=sink,
+                                  margin_usd=d.get('margin_usd'))
         return jsonify(r), (200 if r.get('ok') else 400)
+
+    # ── 📈 16.12 ТОРГОВА ПАНЕЛЬ ГРАФІКА (як у TradingView) ───────────────────
+    # Ринок / Ліміт / Стоп, лінії позиції й рівнів, часткове закриття. Власник:
+    # адміністратор → Trade Manager бота, користувач → ЙОГО Trade Manager (його
+    # ключі; ключі бота й користувача не змішуються).
+    from detection import term_orders as _TO
+    _TO.init_term_orders(_term_db(), term_resolve)
+
+    def _term_ctx(book=None):
+        """→ (u, owner, tm, sink, err) — книга перевіряється правами терміналу."""
+        u = _me()
+        if u is None:
+            return None, None, None, None, _deny(u)
+        bks = _term_books(u)
+        if not bks or (book is not None and book not in bks):
+            return u, None, None, None, (jsonify({'ok': False, 'error': 'no_perm',
+                                                  'reason': 'Адміністратор не ввімкнув цей термінал'}), 403)
+        owner = term_owner(u)
+        tm, sink = term_resolve(owner)
+        if tm is None:
+            return u, owner, None, None, (jsonify({'ok': False, 'reason': 'Trade Manager недоступний'}), 400)
+        if book == 'real' and not getattr(u, 'is_admin', False) and getattr(tm, 'bybit', None) is None:
+            return u, owner, tm, sink, (jsonify({'ok': False, 'reason': 'ваші ключі біржі не задано — '
+                                                                       'реальну угоду не відкрити'}), 400)
+        return u, owner, tm, sink, None
+
+    @app.route('/api/me/terminal/state', methods=['GET'])
+    def api_me_terminal_state():
+        u, owner, tm, sink, err = _term_ctx()
+        if err:
+            return err
+        S = _norm_symbol(request.args.get('symbol'))
+        bks = list(_term_books(u))
+        out = {'ok': True, 'books': bks, 'owner': 'bot' if getattr(u, 'is_admin', False) else 'user',
+               'symbol': S, 'positions': [], 'orders': [], 'account': {}}
+        for bk in bks:
+            try:
+                out['account'][bk] = _TO.account_view(tm, bk)
+            except Exception as e:
+                out['account'][bk] = {'reason': str(e)[:120]}
+            if S:
+                v = _TO.pos_view(tm, S, bk)
+                if v:
+                    out['positions'].append(v)
+        eng = _TO.get_term_orders()
+        if eng is not None:
+            out['orders'] = [o for o in eng.list(owner, S or None) if o.get('book') in bks]
+            out['events'] = eng.events_for(owner, float(request.args.get('since') or 0))[-10:]
+        try:
+            out['price'] = tm._get_current_price(S, cache_only=True) if S else None
+        except Exception:
+            out['price'] = None
+        return jsonify(out)
+
+    @app.route('/api/me/terminal/order', methods=['POST'])
+    def api_me_terminal_order():
+        """Ринок (kind=market) — одразу; Ліміт / Стоп — відкладена заявка бота."""
+        d = request.get_json(silent=True) or {}
+        bk = d.get('book')
+        u, owner, tm, sink, err = _term_ctx(bk)
+        if err:
+            return err
+        S = _norm_symbol(d.get('symbol'))
+        sd = str(d.get('side') or '').upper()
+        kind = d.get('kind') or 'market'
+        if not S or sd not in ('LONG', 'SHORT'):
+            return jsonify({'ok': False, 'reason': 'невірні параметри'}), 400
+        if kind == 'market':
+            from detection import user_tm
+            r = user_tm.terminal_open(tm, S, sd, bk, d.get('sl'), d.get('tp'), log_sink=sink,
+                                      margin_usd=d.get('margin_usd'))
+            return jsonify(r), (200 if r.get('ok') else 400)
+        eng = _TO.get_term_orders()
+        if eng is None:
+            return jsonify({'ok': False, 'reason': 'рушій заявок недоступний'}), 503
+        r = eng.place(owner, dict(d, symbol=S, side=sd), tm=tm)
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/terminal/order/cancel', methods=['POST'])
+    def api_me_terminal_order_cancel():
+        u, owner, tm, sink, err = _term_ctx()
+        if err:
+            return err
+        eng = _TO.get_term_orders()
+        r = eng.cancel(owner, str((request.get_json(silent=True) or {}).get('id') or '')) if eng else \
+            {'ok': False, 'reason': 'рушій заявок недоступний'}
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/terminal/order/modify', methods=['POST'])
+    def api_me_terminal_order_modify():
+        u, owner, tm, sink, err = _term_ctx()
+        if err:
+            return err
+        d = request.get_json(silent=True) or {}
+        eng = _TO.get_term_orders()
+        if eng is None:
+            return jsonify({'ok': False, 'reason': 'рушій заявок недоступний'}), 503
+        r = eng.modify(owner, str(d.get('id') or ''), tm=tm,
+                       **{k: d[k] for k in ('price', 'sl', 'tp') if k in d})
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/terminal/levels', methods=['POST'])
+    def api_me_terminal_levels():
+        """Перетягнули SL / TP позиції на графіку (0 — зняти, null — не чіпати)."""
+        d = request.get_json(silent=True) or {}
+        bk = d.get('book')
+        u, owner, tm, sink, err = _term_ctx(bk)
+        if err:
+            return err
+        from detection import user_tm
+        try:
+            a = {k: user_tm.level_arg(d.get(k)) for k in ('sl', 'tp', 'tp1')}
+        except (TypeError, ValueError):
+            return jsonify({'ok': False, 'reason': 'невірне значення рівня'}), 400
+        r = _TO.set_levels(tm, _norm_symbol(d.get('symbol')), bk, log_sink=sink, **a)
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/terminal/close', methods=['POST'])
+    def api_me_terminal_close():
+        """✕ Закрити позицію: повністю або частково (qty монет або pct)."""
+        d = request.get_json(silent=True) or {}
+        bk = d.get('book')
+        u, owner, tm, sink, err = _term_ctx(bk)
+        if err:
+            return err
+        r = _TO.close_position(tm, _norm_symbol(d.get('symbol')), bk, pct=d.get('pct'),
+                               qty=d.get('qty'), log_sink=sink)
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+
+def term_owner(u) -> str:
+    """Власник заявок: адміністратор — 'bot', користувач — 'u<id>'."""
+    return 'bot' if getattr(u, 'is_admin', False) else 'u%d' % int(u.id)
+
+
+def term_resolve(owner):
+    """owner → (Trade Manager, log_sink). 'bot' — TM бота; 'u<id>' — ЛИШЕ
+    особистий TM цього користувача (його ключі)."""
+    if owner == 'bot':
+        return _tm(), None
+    if isinstance(owner, str) and owner.startswith('u') and owner[1:].isdigit():
+        try:
+            from detection import user_tm
+            t = user_tm.ensure(int(owner[1:]))
+            return t, getattr(t, '_log_sink', None)
+        except Exception:
+            return None, None
+    return None, None
+
+
+def _term_db():
+    try:
+        from storage.db_operations import get_db
+        return get_db()
+    except Exception:
+        return None

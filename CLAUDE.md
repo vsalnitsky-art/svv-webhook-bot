@@ -12338,3 +12338,58 @@ TP1 = точка 4 → на момент входу `banners_now()['new']` НЕ 
 Тести: `test_banner_flat_block_1612.py` (5), `test_objects_ui_1612.py` (6); замки
 `test_infosite_clean_1412`, `test_dual_books_1412`, `test_qm_trend_ui_1612`,
 `test_defaults_3011` оновлено.
+
+## 📈 ТОРГОВА ПАНЕЛЬ ГРАФІКА «ЯК У TRADINGVIEW» (вимога 16.12, відео) · 🎨 ІНФОСАЙТ v366 (20.12)
+Рішення користувача: «Ринок + Ліміт + Стоп» і «часткове закриття — кількість або %».
+- **Фронт `infosite/js/trade-panel.js`** (після chart-pro; бере `VSV_HOOK`: api,
+  apiPostJ, fmtPrice, toast, esc, term, refreshUt): кнопки SELL/BUY з bid/ask
+  (публічний WS Bybit `tickers.<SYM>` з IP користувача) у лівому верхньому куті
+  графіка — лише коли є книги терміналу (`TERM.books`); панель `.tp-panel`:
+  Test/Real · Продати/Купити · Ринок/Ліміт/Стоп · ціна · «Маржа USD» + повзунок %
+  доступної маржі · сума угоди ×плече · TP/SL · кнопка. Лінії `.tp-layer`: позиція
+  (книга · бік · монети · PnL ≈ брутто за живою ціною · TP/SL-кнопки · ✕), TP-2 /
+  TP-1 / SL позиції, відкладені заявки та їхні TP/SL, превʼю заявки — перетягуються
+  (`commitDrag`). ✕ позиції → «Закрити позицію»: повністю або частково (монети або
+  25/50/75/100 %). ЧИСТА JS `VSV_TRADE.validate` = дзеркало `order_check` /
+  `levels_check`. Реальна заявка — з підтвердженням `vsvAsk`. Полл стану 3с.
+- **Бекенд `detection/term_orders.py`**: ЧИСТІ `order_check` (ліміт LONG нижче / SHORT
+  вище ціни, стоп навпаки — інакше виконалась би одразу) · `order_hit` (інтервал цін
+  між тактами) · `levels_check` · `close_pct` · `norm_order`; `pos_view`,
+  `account_view` (paper — вільні з `_paper_ledger_now`, real — `wallet_info`),
+  `set_levels` (`update_manual_sl_tp(origin='user')`), `close_position`
+  (повне — `manual_close(_shadow)`, часткове — `_partial_close(_shadow)` з лотами;
+  нічого не змінилось → «менше мінімального ордера»). `TermOrders` — відкладені
+  заявки ВСІХ власників, БД `term_orders_v1` = {owner: [заявки]}, ≤40 на власника,
+  потік `term-orders` (2с): ціна дійшла → `terminal_open(..., margin_usd=,
+  opened_by='manual → TERM')` у тій самій книзі; угода в книзі вже є → не відкрито
+  (без хеджу); подія → лог власника + `events_for` (тост на сторінці).
+  ⚠️ Заявки тримає БОТ (як рівні 12.10): виконання — ринком після дотику, без
+  гарантії ціни ліміту; якщо бот лежить — заявки не виконуються.
+- **Власник = ключі** (`web/user_trading.py`): `term_owner(u)` — адмін 'bot' (TM бота),
+  користувач 'u<id>'; `term_resolve` для 'u<id>' дає ЛИШЕ `user_tm.ensure(id)` —
+  ключі бота й користувача не змішуються. Маршрути (кожен через `_term_ctx` —
+  права терміналу `terminal_books`, real без ключів користувача → відмова):
+  `GET /api/me/terminal/state?symbol=&since=` · `POST /api/me/terminal/order`
+  {kind market|limit|stop, side, book, price, margin_usd, sl, tp} ·
+  `/order/cancel` · `/order/modify` {id, price|sl|tp} · `/levels` {sl|tp|tp1, 0 —
+  зняти} · `/close` {qty | pct}. Старий `/api/me/terminal/open` приймає `margin_usd`.
+- **Розмір з панелі:** `trade_manager.size_override(margin_usd)` (threading.local, лише
+  потік виклику): real — `qty = маржа × leverage / ціна` (далі лоти як завжди),
+  paper — `paper_size` у режимі fixed з цією маржею (стеля вільних коштів, лоти).
+- 🎨 **Інфосайт v366 від користувача (20.12) — аудит:** жодна функція й маршрут API
+  не зникли, нових хостів немає. Дизайн: іконки замість емодзі, гармошка «Показувати
+  сигнали», збереження прокрутки таблиць, кнопки прокрутки таблиць (ui.js), панель
+  ордера `.chart-order-ticket` при виборі об'єкта Long/Short (Test/Real тепер там,
+  той самий `termOpen`), пункт меню «Торгівля» прибрано. ⚠️ Архів прибрав
+  попередження «ПРОТИ ТРЕНДУ» з карти QM (вимога 16.12) — ПОВЕРНУТО (`pos.warn`).
+  Замки тестів переписано під новий дизайн (cab_trading, objects_ui_1612,
+  terminal_1512, tips_style_0112, user_perms).
+- Переклади панелі — блок «16.12: торгова панель графіка» у кінці `i18n-ui.js`
+  (тости — фраза + « · LONG SYM», щоб перекладалась цілком). Перевірено в Chromium
+  (en/ru/de): кирилиці в панелі немає.
+- ⚠️ Давні падіння на HEAD (не від цієї правки, перевірено stash): ai_exh_exit,
+  bybit_reconcile, defaults_3011, exchange_pnl_vob15_3011, global_levels,
+  info_volume, live_kline, mm_monitor, mm_pull, mm_restart, paper_view_i18n_2911,
+  qm_levels_0812, readiness_strategy, reconcile_when_disabled, spring_gates,
+  trade_pilot, trades_mm_ob4h, vsv_setup_tg_0212.
+Тест: `test_trade_panel_1612.py` (8).

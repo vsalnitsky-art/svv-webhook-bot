@@ -310,7 +310,7 @@ def test_bot_routes_and_page_use_the_same_keys_module():
 def test_cabinet_ui():
     js = _src('infosite/js/app.js')
     html = _src('infosite/index.html')
-    assert 'id="trade-card"' in html and 'href="#trade-card"' in html
+    assert 'id="trade-card"' in html   # 20.12: пункт меню «Торгівля» прибрано дизайном (вхід — через P&L)
     for k in ('/api/me/trading',
               'TR.keys_allowed', 'trKeysLink'):
         assert k in js, k

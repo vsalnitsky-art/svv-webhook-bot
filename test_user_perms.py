@@ -150,7 +150,7 @@ def test_infosite_hides_by_perms():
               'pOk("sec_signals")', 'pOk("ntf_sbr")', 'perm-no-trade'):
         assert k in js, k
     for k in ('pm-sec_terminal', 'pm-sec_signals', 'pm-pp', 'pm-ly_ob', 'pm-ly_vob',
-              'pm-ly_poc', 'pm-ly_liq', 'pm-ly_vol', 'pm-trade', 'id="perm-note"'):
+              'pm-ly_poc', 'pm-ly_liq', 'pm-ly_vol', 'id="perm-note"'):
         assert k in html, k
         if k == 'pm-pp':      # 15.12: PAPER — своя книга або книга бота (`ppSources`)
             assert 'body.pp-none .pm-pp' in css

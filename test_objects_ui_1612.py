@@ -18,10 +18,10 @@ def test_pos_tools_in_bottom_strip():
 
 def test_object_buttons_and_warn():
     p = src('infosite/js/chart-pro.js'); a = src('infosite/js/app.js'); c = src('infosite/css/style.css')
-    assert 'paper: "Test", real: "Real"' in p
+    assert 'b === "paper" ? "Test" : "Real"' in p and 'data-posopen' in p   # 20.12: кнопки — на панелі ордера
     assert 'pos-warn' in p and 'opt.warn' in p and 'pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½"' in a
     assert '⚠ ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½", "#ffb020"' not in a
-    assert 'posWarnBlink' in c and '.pos-line.entry .pos-open{position:absolute;left:calc(100% + 6px)' in c
+    assert 'posWarnBlink' in c and '.chart-order-ticket' in c
 
 def test_dialogs_time_and_status():
     t = src('infosite/js/chart-tools.js')

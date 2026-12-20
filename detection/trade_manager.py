@@ -450,6 +450,37 @@ def paper_base_of(settings, balance=None):
     return max(1.0, float((settings or {}).get('paper_deposit', 1000.0) or 1000.0))
 
 
+# 📈 16.12 ТОРГОВА ПАНЕЛЬ ГРАФІКА (як у TradingView): розмір угоди задає ЛЮДИНА
+# полем «Маржа USD». Перекриття живе в ПОТОЦІ виклику (threading.local), тож
+# сусідні відкриття (сигнали, черги) його не бачать.
+_SIZE_OVR = threading.local()
+
+
+class size_override:
+    """with size_override(margin_usd): … — усі відкриття в цьому потоці беруть
+    маржу людини (real: qty = маржа × плече / ціна; paper: як режим fixed)."""
+
+    def __init__(self, margin_usd):
+        try:
+            m = float(margin_usd or 0)
+        except (TypeError, ValueError):
+            m = 0.0
+        self.m = m if m > 0 else None
+
+    def __enter__(self):
+        self.prev = getattr(_SIZE_OVR, 'margin', None)
+        _SIZE_OVR.margin = self.m
+        return self
+
+    def __exit__(self, *a):
+        _SIZE_OVR.margin = self.prev
+        return False
+
+
+def size_override_margin():
+    return getattr(_SIZE_OVR, 'margin', None)
+
+
 PAPER_MIN_NOTIONAL = 5.0   # 🧪 мін. вартість ордера, як у Bybit USDT-перпах (5 USDT)
 
 
@@ -10047,7 +10078,11 @@ class TradeManager:
         10.12: к-сть ДОНИЗУ до кроку лоту монети (як ордер на біржі) — маржа,
         нотіонал і комісія входу перераховуються від округленої к-сті."""
         led = self._paper_ledger_now()
-        sz = paper_size(self._settings, entry, sl_price,
+        _st = self._settings
+        _ov = size_override_margin()
+        if _ov:                                 # 📈 маржа з торгової панелі графіка
+            _st = dict(_st, paper_sizing_mode='fixed', paper_margin_usd=_ov)
+        sz = paper_size(_st, entry, sl_price,
                         balance=led.get('available'), available=led.get('available'))
         if sz and symbol:
             step, mn = self._paper_lot(symbol)
@@ -10182,8 +10217,11 @@ class TradeManager:
     def _calculate_qty(self, symbol: str, entry_price: float) -> float:
         s = self._settings
         mode = s.get('sizing_mode', 'fixed_usd')
+        _ov = size_override_margin()
         
-        if mode == 'fixed_usd':
+        if _ov:                                 # 📈 маржа з торгової панелі × плече
+            qty = _ov * max(1.0, float(s.get('leverage', 10) or 10)) / entry_price
+        elif mode == 'fixed_usd':
             usd = float(s.get('fixed_usd_amount', 100))
             qty = usd / entry_price
         elif mode == 'fixed_pct':

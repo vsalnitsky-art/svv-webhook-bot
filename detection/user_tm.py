@@ -590,7 +590,8 @@ def terminal_levels(side, price, sl=None, tp=None):
     return sl, tp, ' · '.join(why)
 
 
-def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None) -> Dict:
+def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None,
+                  margin_usd=None, opened_by=None) -> Dict:
     """📈 Угода з об'єкта Long / Short на графіку (вимога 15.12) у ДАНОМУ Trade
     Manager: адміністратор — бот, користувач — його особистий TM.
     Угода в цій книзі вже є → не відкриваємо (без несподіваного реверсу).
@@ -612,8 +613,10 @@ def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None) -> Di
     sl, tp, why = terminal_levels(sd, px, sl, tp)
 
     def _run():
-        r = tm.manual_open(S, sd, bypass_gates=True, opened_by=TERM_OPENED_BY,
-                           by_hand=True, book=bk) or {}
+        from detection.trade_manager import size_override
+        with size_override(margin_usd):        # 📈 16.12: маржа з торгової панелі
+            r = tm.manual_open(S, sd, bypass_gates=True, opened_by=opened_by or TERM_OPENED_BY,
+                               by_hand=True, book=bk) or {}
         if not r.get('ok') or r.get('queued'):
             return {'ok': False, 'reason': r.get('reason') or 'не відкрито'}
         note = why

@@ -13,11 +13,12 @@ def test_global_tips_use_tv_tip_style():
     assert 'function initGlobalTips' in js and 'initGlobalTips();' in js
     i = js.index('function initGlobalTips')
     seg = js[i:i + 4000]
-    assert '"tv-tip tv-tip--text"' in seg
+    assert 'buildInfoTip' in seg and 'tip.className = "tv-tip"' in js   # 20.12: той самий вигляд tv-tip
     assert 'closest("[title],[data-vtip],[data-tvtip]")' in seg and 'stripUps(t)' in seg   # будь-який title, зовнішні не дублюють
     assert 'removeAttribute("title")' in seg and 'setAttribute("title"' in seg   # повертається
-    assert 'data-i18n-ignore' in seg                              # рядки не склеюються
-    assert 'textContent' in seg and 'innerHTML' not in seg        # текст без розмітки
+    assert 'tip.setAttribute("data-i18n-ignore", "")' in js        # рядки не склеюються
+    b = js.index('function buildInfoTip'); bs = js[b:b + 1400]
+    assert bs.count('textContent') >= 2 and "/^i-[a-z0-9-]+$/" in js   # текст без розмітки, іконка — лише з білого списку
     assert 'data-tvtip' in js                                     # фірмові не дублюються
     for k in ('[data-draw="arc"]', '[data-draw="text"]'):
         assert k in js
