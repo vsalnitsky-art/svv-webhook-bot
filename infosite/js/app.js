@@ -286,10 +286,10 @@
 
   function tvSym(sym, inBot) {
     var s = String(sym || "").toUpperCase();
-    if (isStock(s)) {                                       // 📈 21.12: акція → TradingView без біржі крипти
+    if (isStock(s)) {                                       // 💱 21.12: Forex / метал → OANDA у TradingView
       var tk = stkTicker(s), r = (IW.rows || {})[s] || {}, st = (IW.coin && IW.coin.stock) || {};
       var nm = r.name || st.name || "";
-      return '<a href="https://ru.tradingview.com/chart/?symbol=' + encodeURIComponent(tk.replace(".", "")) + '" target="tvchart" rel="noopener" title="' + esc((nm ? nm + " · " : "") + "графік " + tk + " у TradingView") + '" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(255,255,255,0.4)"><b class="sym-b">' + esc(tk) + '</b><small class="sym-q">' + esc((st.exchange || "US")) + "</small></a>" +
+      return '<a href="https://ru.tradingview.com/chart/?symbol=' + encodeURIComponent("OANDA:" + tk) + '" target="tvchart" rel="noopener" title="' + esc((nm ? nm + " · " : "") + "графік OANDA:" + tk + " у TradingView") + '" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(255,255,255,0.4)"><b class="sym-b">' + esc(tk) + '</b><small class="sym-q">FX</small></a>' +
         ' <span class="iw-stk-note" data-stk="' + esc(s) + '">' + stkStateHTML(Object.assign({}, st, r), true) + "</span>";
     }
     var url = "https://ru.tradingview.com/chart/?symbol=BYBIT:" + s + ".P";
@@ -1148,23 +1148,26 @@
   var HL_TFS = ["15m", "1h", "4h", "1d"];
   var POC_DAYS = [1, 2, 3, 5, 7, 14, 30];
   var POC_TFS = ["15m", "1h", "4h"];
-  /* 📈 21.12: фондові активи (AAPL.US) — свій список і вкладка Watchlist.
-     Крипто й акції не змішуються: окремі списки, свої ліміти. */
-  function isStock(s) { return /^[A-Z]{1,6}(?:\.[A-Z]{1,2})?\.US$/.test(String(s || "").toUpperCase()); }
-  function stkTicker(s) { return String(s || "").toUpperCase().replace(/\.US$/, ""); }
-  function symLabel(s) { return isStock(s) ? stkTicker(s) : String(s || "").replace(/USDT$/, ""); }
-  /* 🕒 21.12: стан біржі США — ГОДИННИКОМ ПК (Date.now): сервер дає лише моменти
-     відкриття / закриття сесії; вихідні (сб, нд за Нью-Йорком) — завжди закрита. */
+  /* 💱 21.12: Forex і метали (EURUSD.FX, XAUUSD.FX) — свій список і вкладка Watchlist.
+     Крипто й Forex не змішуються: окремі списки, свої ліміти (імена isStock/stk* — історичні). */
+  function isStock(s) { return /^[A-Z]{6}\.FX$/.test(String(s || "").toUpperCase()); }
+  function stkTicker(s) { return String(s || "").toUpperCase().replace(/\.FX$/, ""); }
+  function stkQuote(s) { return stkTicker(s).slice(3); }
+  function symLabel(s) { return isStock(s) ? stkTicker(s).slice(0, 3) : String(s || "").replace(/USDT$/, ""); }
+  /* 🕒 21.12: стан ринку Forex / металів — ГОДИННИКОМ ПК (Date.now): сервер дає лише
+     моменти сесії за розкладом (нд 17:00 → пт 17:00 Нью-Йорк; метали — з перервою
+     17:00–18:00), сторінка порівнює їх із поточним часом пристрою. */
   function nyWeekday(sec) {
     try { var w = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short" }).format(new Date(sec * 1000)); return ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(w); } catch (e) { return new Date(sec * 1000).getUTCDay(); }
   }
   function stkState(r) {
     r = r || {};
-    var now = Date.now() / 1000, wd = nyWeekday(now), oa = Number(r.open_at) || 0, ca = Number(r.close_at) || 0;
-    if (wd > 0 && wd < 6 && oa && ca && now >= oa && now < ca) return { open: true, left: ca - now };
-    var no = Number(r.next_open) || 0;
-    if (no && no <= now) no = 0;                             // момент минув — чекаємо оновлення розкладу
-    return { open: false, weekend: wd === 0 || wd === 6, until: no ? no - now : null, known: !!(oa || no || r.state) };
+    var now = Date.now() / 1000, wd = nyWeekday(now), oa = Number(r.open_at) || 0, ca = Number(r.close_at) || 0, no = Number(r.next_open) || 0;
+    if (oa && ca && now >= oa && now < ca) return { open: true, left: ca - now, known: true };
+    var at = oa && now < oa ? oa : (no && now < no ? no : 0);   // момент минув — чекаємо оновлення розкладу
+    var wk = wd === 6 || wd === 0 || wd === 5;
+    return { open: false, weekend: wk, brk: !wk && r.kind === "metal" && !r.holiday, holiday: !wk && (!!r.holiday || r.kind === "fx"),
+             until: at ? at - now : null, known: !!(oa || no || r.state) };
   }
   function stkDur(sec) {
     sec = Math.max(0, Math.round(sec)); var d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
@@ -1174,9 +1177,10 @@
   function stkStateHTML(r, long) {
     var st = stkState(r);
     if (!st.known) return "";
-    if (st.open) return long ? '<span style="color:var(--long)">● біржа відкрита</span> · <span>до закриття</span> ' + stkDur(st.left) : "";
+    if (st.open) return long ? '<span style="color:var(--long)">● ринок відкритий</span> · <span>до закриття</span> ' + stkDur(st.left) : "";
     var tail = st.until != null ? ' · <span>відкриття через</span> ' + stkDur(st.until) : "";
-    return long ? '<span>● біржа закрита</span>' + (st.weekend ? ' · <span>вихідний</span>' : "") + tail : "";
+    var why = st.weekend ? ' · <span>вихідний</span>' : (st.brk ? ' · <span>перерва 17:00–18:00 Нью-Йорк</span>' : (st.holiday ? ' · <span>свято</span>' : ""));
+    return long ? '<span>● ринок закритий</span>' + why + tail : "";
   }
   setInterval(function () {
     document.querySelectorAll(".stk-st[data-stk]").forEach(function (el) {
@@ -1191,7 +1195,7 @@
   function stockIcon(sym, extra) {
     var t = stkTicker(sym), seed = 0;
     for (var i = 0; i < t.length; i++) seed = (seed * 31 + t.charCodeAt(i)) % 360;
-    return '<span class="coin-ic stk-ic' + (extra ? " " + esc(extra) : "") + '" aria-hidden="true" style="--stk-h:' + seed + '">' + esc(t.replace(/\..*$/, "").slice(0, 4)) + "</span>";
+    return '<span class="coin-ic stk-ic' + (extra ? " " + esc(extra) : "") + '" aria-hidden="true" style="--stk-h:' + seed + '">' + esc(t.slice(0, 3)) + "</span>";
   }
   var IW = { wl: [], swl: [], smax: 20, sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
@@ -1362,7 +1366,7 @@
     var c = $("#iw-count"); if (c) c.textContent = _lst.length + " / " + (_stk ? IW.smax : IW.max);
     wlMktPaint();
     if (!_lst.length) {
-      host.innerHTML = '<div class="iw-empty">' + (_stk ? "Список порожній — додайте тикер вище (AAPL, NVDA, TSLA…)." : "Список порожній — додайте монету вище.") + '</div>';
+      host.innerHTML = '<div class="iw-empty">' + (_stk ? "Список порожній — додайте пару вище (EURUSD, XAUUSD, XAGUSD…)." : "Список порожній — додайте монету вище.") + '</div>';
       return;
     }
     var oldIcons = {};
@@ -1375,13 +1379,13 @@
     host.innerHTML = sorted.map(function (sym) {
       var r = IW.rows[sym] || {};
       var ext = r.src === "ext" ? '<small title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰</small>' : "";
-      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Біржа США відкрита" : "Біржа США закрита · торги 09:30–16:00 Нью-Йорк") + '">●</small>' : ""; }
+      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Ринок відкритий" : "Ринок закритий · Forex: нд 17:00 – пт 17:00 Нью-Йорк") + '">●</small>' : ""; if (r.tradable === false) ext += '<small class="stk-nt" title="Лише графік: угоди — по парах із котируванням у USD">📈</small>'; }
       var chg = r.chg24, bell = isStock(sym) ? { btn: "", menu: "" } : bellHTML(sym);
       var chgHtml = chg == null ? '<span class="iw-chg">—</span>'
         : '<span class="iw-chg ' + (chg > 0 ? "up" : (chg < 0 ? "dn" : "")) + '" title="Зміна за 24 год">' +
           (chg > 0 ? "+" : "") + Number(chg).toFixed(2) + "%</span>";
       return '<div class="iw-row' + (sym === IW.sel ? " sel" : "") + '" data-sym="' + esc(sym) + '">' +
-        '<div class="iw-main"><span class="iw-sym' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + coinIcon(sym) + '<b class="' + (r.src && r.src !== "ext" && r.src !== "stock" ? "in-bot" : "") + '"' + (isStock(sym) && r.name ? ' title="' + esc(r.name) + '"' : "") + '>' + esc(symLabel(sym)) + '</b><small>' + (isStock(sym) ? "US" : "USDT") + '</small>' + (isStock(sym) ? "" : mmMark(sym)) + ext + "</span>" +
+        '<div class="iw-main"><span class="iw-sym' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + coinIcon(sym) + '<b class="' + (r.src && r.src !== "ext" && r.src !== "stock" ? "in-bot" : "") + '"' + (isStock(sym) && r.name ? ' title="' + esc(r.name) + '"' : "") + '>' + esc(symLabel(sym)) + '</b><small>' + (isStock(sym) ? esc(stkQuote(sym)) : "USDT") + '</small>' + (isStock(sym) ? "" : mmMark(sym)) + ext + "</span>" +
         '<span class="iw-quote"><span class="iw-price' + dirCls(sym) + '">' + (livePx(sym) ? fmtPrice(livePx(sym)) : "—") + "</span>" + chgHtml + '</span></div>' +
         bell.btn + '<button class="iw-del" data-del="' + esc(sym) + '" title="Видалити з WATCHLIST">×</button>' + bell.menu +
         (r.err ? '<div class="iw-err" title="' + esc(r.err) + '">⚠ ' + esc(r.err) + "</div>" : "") + "</div>";
@@ -1765,7 +1769,7 @@
       dl.innerHTML = (IW.universe || []).map(function (s) { return '<option value="' + esc(s.replace(/USDT$/, "")) + '">' + esc(s) + "</option>"; }).join("");
     }
     var inp = $("#iw-add-in");
-    if (inp) inp.placeholder = WL_MKT === "stock" ? "Тикер акції: AAPL, NVDA…" : "Знайти або додати";
+    if (inp) inp.placeholder = WL_MKT === "stock" ? "Пара: EURUSD, XAUUSD…" : "Знайти або додати";
   }
   function wlMktPaint() {
     document.querySelectorAll("#iw-mkt [data-mkt]").forEach(function (b) {
@@ -3100,7 +3104,7 @@
   }
   function liveSet(c) {
     if (!IW.live) IW.live = new LiveKline(onLiveBar, onLiveTrades);
-    IW.live.set(c && !isStock(c.symbol) ? c.symbol : null, c && c.tf, VOL.on);   // 📈 акцій у потоці Bybit немає
+    IW.live.set(c && !isStock(c.symbol) ? c.symbol : null, c && c.tf, VOL.on);   // 💱 Forex у потоці Bybit немає
   }
   var liveUiAt = 0;
   function onLiveBar(key, b) {

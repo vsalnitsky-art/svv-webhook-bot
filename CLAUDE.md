@@ -12473,3 +12473,30 @@ TP1 = точка 4 → на момент входу `banners_now()['new']` НЕ 
   `_paper_close_tg_on` (ЧИСТА `user_tm.paper_close_tg_of`, кеш `CHAT_TTL`),
   `_close_shadow` шле повідомлення лише коли вибір = так. Бот — без змін.
 Тест: `test_stocks_tg_2112.py` (8).
+
+### 💱 ВКЛАДКА «ФОНДОВІ» → FOREX + ЗОЛОТО / СРІБЛО (21.12, друга правка, ЗАМІЩУЄ акції)
+Дослівно: «Мені потрібно щось такого типу [Forex у TradingView] і видали ці 10
+активів, додай наприклад золото і срібло». Акції США ПРИБРАНО повністю.
+- `detection/stock_market.py` (імена `is_stock` / `stock_norm` / `swl` / `market:'stock'`
+  — історичні): позначення `<PAIR>.FX` (EURUSD.FX, XAUUSD.FX); `stock_norm` приймає
+  `eurusd`, `EUR/USD`, `OANDA:XAUUSD`, `gold`, `silver`. Yahoo: пара → `EURUSD=X`;
+  спотового XAU/XAG Yahoo не віддає → ф'ючерси COMEX/NYMEX (`GC=F`, `SI=F`, `PL=F`,
+  `PA=F`, `METALS`) — ціна близька до споту, але не дорівнює. Обсягу Forex Yahoo не
+  дає (0, `parse_chart(keep_flat=True)`); у металів обсяг є. `align_bars` — живу точку
+  Yahoo (час «зараз») зливає в свічку TF. Зміну за добу рахує ЛИШЕ 1-хв котирування
+  (chartPreviousClose довгих діапазонів — початок діапазону).
+- **Сесії — РОЗКЛАД (`session_state(sym, now)`, ЧИСТА, NY з DST):** Forex нд 17:00 → пт
+  17:00; метали нд–чт 18:00 → наступного дня 17:00 (перерва 17:00–18:00); 25.12 і
+  01.01 — закрито з 17:00 попереднього дня до вечора свята. Віддає open_at/close_at
+  (поточна або наступна сесія), next_open, weekend, holiday, kind. Сторінка
+  (`stkState`) порівнює ці моменти з годинником ПК; «вихідний / перерва / свято».
+- **Угоди:** `stock_guard` — лише paper; лише пари з котируванням у USD (`usd_quoted`,
+  XXXUSD — інакше P&L у валюті котирування), інші (USDJPY…) — лише графік (📈 у рядку);
+  ринок закритий за розкладом → відмова з причиною.
+- Watchlist: стартовий набір `TOP10` = XAUUSD, XAGUSD, EURUSD, GBPUSD, AUDUSD, NZDUSD;
+  старий список акцій (`.US`) → стартовий набір (`swl_legacy`). Рядок: база жирно +
+  котирувальна валюта дрібно, іконка — 3 літери бази; назва → TradingView `OANDA:<PAIR>`.
+  `user_drawings._SYM` — `[A-Z]{6}\.FX`; `market_data` маршрутизує `.FX`.
+- Переклади — блок «21.12: Forex і метали замість акцій» у кінці `i18n-ui.js`.
+  Ассети app 370, i18n-ui 321.
+Тест: `test_stocks_tg_2112.py` (8, переписано).

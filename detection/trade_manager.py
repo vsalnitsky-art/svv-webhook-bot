@@ -1523,8 +1523,8 @@ TP_SAVE_KEYS = ('manual_tp1', 'manual_tp', 'manual_tp1_src', 'manual_tp1_by',
 
 
 
-# ── 📈 Фондові активи (21.12): лише тестова книга, торгові години США ────────
-STOCK_LOT = (0.001, 0.001)        # дробові акції: крок і мінімум (paper)
+# ── 💱 Forex і метали (21.12, ЗАМІЩУЄ акції): лише тестова книга, лише сесія ринку ──
+STOCK_LOT = (0.001, 0.001)        # дробові одиниці пари / унції металу (paper)
 
 
 def _stock_mod():
@@ -1539,20 +1539,26 @@ def _stock_mod():
 
 
 def stock_guard(symbol, book, need_open=True):
-    """ЧИСТА-обгортка: причина, чому угоду по акції НЕ відкрити, або ''.
-    Реальної біржі для акцій немає → лише paper; ринок закритий → не відкриваємо
-    за застиглою ціною (як на біржі)."""
+    """ЧИСТА-обгортка: причина, чому угоду по Forex / металу НЕ відкрити, або ''.
+    Реальної біржі немає → лише paper; P&L рахується в доларах → лише пари з
+    котируванням у USD; ринок закритий (вихідні, перерва металів, свято) → не
+    відкриваємо за застиглою ціною. Стан — за РОЗКЛАДОМ сесій (`session_state`)."""
     m = _stock_mod()
     if m is None or not m.is_stock(symbol):
         return ''
     if book == 'real':
-        return f'{symbol}: фондові активи — лише тестові угоди (реальної біржі немає)'
+        return f'{symbol}: Forex / метали — лише тестові угоди (реальної біржі немає)'
+    if not m.usd_quoted(symbol):
+        return f'{symbol}: угоди — лише по парах із котируванням у USD (XXXUSD); ця пара — лише графік'
     if need_open:
+        st = m.session_state(symbol)
+        if st.get('state') == 'closed':
+            why = ('свято' if st.get('holiday') else 'вихідні' if st.get('weekend')
+                   else 'щоденна перерва 17:00–18:00 Нью-Йорк')
+            return f'{symbol}: ринок закритий ({why}) — угоду відкрити неможливо'
         q = m.quote(symbol)
         if q is None:
             return f'{symbol}: немає котирування ({m.quote_err(symbol) or m.SRC})'
-        if q.get('state') == 'closed':
-            return f'{symbol}: біржа США закрита — угоду відкрити неможливо (торги 09:30–16:00 Нью-Йорк)'
     return ''
 
 class TradeManager:

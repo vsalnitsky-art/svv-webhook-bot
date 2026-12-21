@@ -131,9 +131,9 @@ class MarketData:
         the function returns what's available rather than failing — callers
         can detect short returns by checking len() vs limit.
         """
-        # 📈 21.12: фондовий актив (`AAPL.US`) — свічки Yahoo Finance у ТОМУ САМОМУ
-        # форматі; крипто-назви ніколи не закінчуються на «.US».
-        if str(symbol or '').upper().endswith('.US'):
+        # 💱 21.12: Forex / метал (`EURUSD.FX`, `XAUUSD.FX`) — свічки Yahoo Finance у
+        # ТОМУ САМОМУ форматі; крипто-назви ніколи не закінчуються на «.FX».
+        if str(symbol or '').upper().endswith('.FX'):
             try:
                 from detection import stock_market as _sm
             except Exception:

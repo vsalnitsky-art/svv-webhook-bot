@@ -103,8 +103,20 @@ def is_stock(s):
         return False
 
 
+def swl_legacy(raw):
+    """ЧИСТА: список Forex кабінету. Немає збереженого або там лише старі акції
+    (`AAPL.US`, вкладку переведено на Forex 21.12) → стартовий набір (золото,
+    срібло, пари з USD)."""
+    if raw is None:
+        return list(_sm().default_list())
+    out = swl_norm(raw)
+    if not out and any(str(x or '').upper().endswith('.US') for x in raw):
+        return list(_sm().default_list())
+    return out
+
+
 def swl_norm(lst, cap=SWL_MAX):
-    """ЧИСТА: фондовий список кабінету — `<TICKER>.US`, без дублів, стеля."""
+    """ЧИСТА: список Forex кабінету — `<PAIR>.FX`, без дублів, стеля."""
     out = []
     for x in (lst or []):
         s = _sm().stock_norm(x)
@@ -1362,12 +1374,17 @@ def rows_for(symbols, sc=None):
             q = _sm().quote(sym)
         except Exception:
             q = None
+        try:
+            ss = _sm().session_state(sym)        # розклад сесій — і без котирування
+        except Exception:
+            ss = {}
         rows.append({'symbol': sym, 'price': (q or {}).get('price'),
                      'chg24': (q or {}).get('chg_pct'), 'src': 'stock', 'market': 'stock',
-                     'name': (q or {}).get('name') or _sm().name_of(sym),
-                     'state': (q or {}).get('state'), 'exchange': (q or {}).get('exchange'),
-                     'open_at': (q or {}).get('open_at'), 'close_at': (q or {}).get('close_at'),
-                     'next_open': (q or {}).get('next_open'),
+                     'name': _sm().name_of(sym) or (q or {}).get('name'),
+                     'state': ss.get('state'), 'kind': ss.get('kind'),
+                     'open_at': ss.get('open_at'), 'close_at': ss.get('close_at'),
+                     'next_open': ss.get('next_open'), 'weekend': ss.get('weekend'),
+                     'holiday': ss.get('holiday'), 'tradable': _sm().usd_quoted(sym),
                      'err': '' if q else (_sm().quote_err(sym) or '⏳ котирування')})
     for sym in iwl_norm(symbols):
         src = 'bot' if sym in uni else 'ext'
@@ -1594,10 +1611,16 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
             _q = _sm().quote(sym) or {}
         except Exception:
             _q = {}
-        payload['stock'] = {'name': _q.get('name') or _sm().name_of(sym),
-                            'state': _q.get('state'), 'exchange': _q.get('exchange'),
-                            'next_open': _q.get('next_open'), 'open_at': _q.get('open_at'),
-                            'close_at': _q.get('close_at'), 'src': _sm().SRC}
+        try:
+            _ss = _sm().session_state(sym)
+        except Exception:
+            _ss = {}
+        payload['stock'] = {'name': _sm().name_of(sym) or _q.get('name'),
+                            'state': _ss.get('state'), 'kind': _ss.get('kind'),
+                            'next_open': _ss.get('next_open'), 'open_at': _ss.get('open_at'),
+                            'close_at': _ss.get('close_at'), 'weekend': _ss.get('weekend'),
+                            'holiday': _ss.get('holiday'), 'tradable': _sm().usd_quoted(sym),
+                            'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
     if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
         return payload                 # «рахується» не кешуємо
@@ -1647,10 +1670,7 @@ def user_info(prefs, uni, dfl=None):
     if wl is None:                       # перший вхід — стартовий набір
         wl = list(IWL_DEFAULT)
     wl = iwl_norm(wl)
-    swl = info.get('swl')
-    if swl is None:                      # 📈 21.12: перший показ — ТОП-10 акцій
-        swl = [t + '.US' for t in _sm().TOP10]
-    swl = swl_norm(swl)
+    swl = swl_legacy(info.get('swl'))
     _s = info.get('sel')
     sel = _sm().stock_norm(_s) if is_stock(_s) else norm_symbol(_s)
     if sel not in wl and sel not in swl:
@@ -1721,7 +1741,7 @@ def apply_change(cur, body, uni):
     """ЧИСТА: зміна особистих даних з тіла запиту {add|remove|set|sel|tf|ob_tf|vob_tf}."""
     out = dict(cur)
     wl = list(cur.get('wl') or [])
-    swl = list(cur.get('swl') or [])
+    swl = swl_legacy(cur.get('swl'))
     sel = cur.get('sel') or ''
     err = ''
     if 'set' in body:
@@ -1730,10 +1750,10 @@ def apply_change(cur, body, uni):
         swl = swl_norm(body.get('set_stock') or [])
     _mk = str(body.get('market') or '').lower()
     if body.get('add') and (_mk == 'stock' or is_stock(body.get('add'))):
-        # 📈 21.12: фондовий актив — окремий список
+        # 💱 21.12: Forex / метал — окремий список
         s = _sm().stock_norm(body.pop('add'))
         if not s:
-            err = 'некоректний тикер (приклад: AAPL, NVDA, BRK.B)'
+            err = 'некоректна пара (приклад: EURUSD, XAUUSD, XAGUSD)'
         elif s not in swl:
             if len(swl) >= SWL_MAX:
                 err = f'максимум {SWL_MAX} активів'
