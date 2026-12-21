@@ -81,7 +81,8 @@ RETRY_SEC = 5.0        # повтор для монет, по яких закр�
 FAIL_BACKOFF_MAX = 300.0
 WORKERS = 8
 LOOP_SEC = 1.0
-TAIL = 12              # скільки останніх сигналів TF тримаємо на монету
+TAIL = 40              # скільки останніх сигналів TF тримаємо на монету (діапазон Score
+                       # фільтрує їх при ЧИТАННІ, тож запас потрібен)
 SEND_MAX_LAG_FRAC = 0.25   # сигнал старший за ¼ бару після закриття — тиха база
 DB_KEY_STATE = 'sbr_state_v1'
 DB_KEY_SETTINGS = 'sbr_settings'
@@ -105,6 +106,11 @@ DEFAULT_SETTINGS = {
     # особисті, ⏰ будильник, 🔭 скан, графік кабінету). Деф. 0…100 = усі.
     'score_1h_min': 0.0,
     'score_1h_max': 100.0,
+    # 🎚 21.12: те саме для SBR 4H (деф. 70…100). Обидва діапазони діють на ВЕСЬ
+    # алгоритм SBR: книга / банер 🔔 VSV-SBR, правило виходу, ворота, будильник,
+    # Telegram, 🔭 скан, мітки й «останній сигнал» на графіку кабінету.
+    'score_4h_min': 70.0,
+    'score_4h_max': 100.0,
     # ⏰ БУДИЛЬНИК (вимога 01.11): свіжий сигнал SBR обраної монети / TF / боку
     # вмикає відповідну ГОЛОВНУ кнопку напрямку (Trade Direction).
     # `alarm_on` = ГОЛОВНИЙ ТУМБЛЕР будильника (деф. ВИМК): поки увімкнений,
@@ -352,12 +358,19 @@ def tfs_norm(raw) -> tuple:
     return tuple(tf for tf in ALL_TFS if tf in got)
 
 
-def score_range_of(settings) -> tuple:
-    """🎚 (min, max) Score сигналів SBR 1H. ЧИСТА. Некоректне → 0…100."""
+SCORE_TFS = ('1h', '4h')          # TF, що мають власний діапазон Score
+SCORE_DFL = {'1h': (0.0, 100.0), '4h': (70.0, 100.0)}
+
+
+def score_range_of(settings, tf='1h') -> tuple:
+    """🎚 (min, max) Score сигналів SBR цього TF (1H / 4H). ЧИСТА.
+    Немає ключа → дефолт TF; некоректне значення → 0…100."""
     s = settings or {}
+    tf = str(tf).lower()
+    dlo, dhi = SCORE_DFL.get(tf, (0.0, 100.0))
     try:
-        lo = max(0.0, min(100.0, float(s.get('score_1h_min', 0.0))))
-        hi = max(0.0, min(100.0, float(s.get('score_1h_max', 100.0))))
+        lo = max(0.0, min(100.0, float(s.get(f'score_{tf}_min', dlo))))
+        hi = max(0.0, min(100.0, float(s.get(f'score_{tf}_max', dhi))))
     except (TypeError, ValueError):
         return 0.0, 100.0
     if hi < lo:
@@ -366,10 +379,12 @@ def score_range_of(settings) -> tuple:
 
 
 def score_ok(tf, score, settings) -> bool:
-    """Сигнал проходить діапазон Score? Діє ЛИШЕ на 1H (інші TF — завжди так). ЧИСТА."""
-    if str(tf).lower() != '1h':
+    """Сигнал проходить діапазон Score свого TF? Діє на 1H і 4H (інші TF —
+    завжди так). ЧИСТА."""
+    tf = str(tf).lower()
+    if tf not in SCORE_TFS:
         return True
-    lo, hi = score_range_of(settings)
+    lo, hi = score_range_of(settings, tf)
     try:
         v = float(score)
     except (TypeError, ValueError):
@@ -551,6 +566,16 @@ def tf_snapshot(bars: List[Dict], tf: str, now: float, cfg: Dict = None) -> Opti
             'last': tail[-1] if tail else None, 'tail': tail}
 
 
+def snap_view(snap: Optional[Dict], tf: str, settings) -> Optional[Dict]:
+    """🎚 Знімок TF ЛИШЕ з сигналами в діапазоні Score (`score_ok`). ЧИСТА.
+    `last` = останній сигнал у діапазоні (позасмуговий — ніби його не було),
+    тож книга / банер, вихід, ворота і показ бачать одне й те саме."""
+    if not isinstance(snap, dict) or settings is None:
+        return snap
+    tail = [x for x in (snap.get('tail') or []) if score_ok(tf, (x or {}).get('score'), settings)]
+    return {**snap, 'tail': tail, 'last': tail[-1] if tail else None}
+
+
 def combine(s1: Optional[Dict], s4: Optional[Dict]) -> Optional[Dict]:
     """🔀 ОДИН рядок на монету з двох TF (вимога 6: «якщо сигнал є на 1Н і
     потім повторюється на 4Н — додатковий запис не потрібен, колонка показує,
@@ -716,8 +741,9 @@ class SbrEngine:
         s['tg_4h'] = '4h' in tfs
         per = s.get('tg_sym_tfs') if isinstance(s.get('tg_sym_tfs'), dict) else {}
         s['tg_sym_tfs'] = {str(k).upper(): list(tfs_norm(v)) for k, v in per.items() if tfs_norm(v)}
-        lo, hi = score_range_of(s)
-        s['score_1h_min'], s['score_1h_max'] = lo, hi
+        for _tf in SCORE_TFS:
+            lo, hi = score_range_of(s, _tf)
+            s[f'score_{_tf}_min'], s[f'score_{_tf}_max'] = lo, hi
 
     @staticmethod
     def _alarm_clean(s: Dict) -> None:
@@ -735,6 +761,13 @@ class SbrEngine:
         s['alarm_src'] = alarm_src_of(s)
         if not isinstance(s.get('alarm_last'), dict):
             s['alarm_last'] = None
+
+    def _score_settings(self):
+        """🎚 Налаштування для діапазону Score (None — ще не завантажені)."""
+        if not isinstance(getattr(self, '_settings', None), dict):
+            return None
+        with self._lock:
+            return {k: v for k, v in self._settings.items() if str(k).startswith('score_')}
 
     def get_settings(self) -> Dict:
         with self._lock:
@@ -765,7 +798,7 @@ class SbrEngine:
                     if bool(patch.get(k, self._settings.get(k, True))):
                         keep.append(tf)
                 self._settings['tg_tfs'] = list(tfs_norm(keep)) or None
-            for k in ('score_1h_min', 'score_1h_max'):
+            for k in ('score_1h_min', 'score_1h_max', 'score_4h_min', 'score_4h_max'):
                 if k in patch:
                     self._settings[k] = patch[k]
             if isinstance(patch.get('tg_sym_tfs'), dict):
@@ -853,12 +886,13 @@ class SbrEngine:
         """{SYM: combine(...) + snaps} — читає книга 🔔 VSV-SBR."""
         with self._lock:
             st = {k: dict(v) for k, v in self._state.items()}
+        cs = self._score_settings()
         out = {}
         for S, v in st.items():
-            s1, s4 = v.get('1h'), v.get('4h')
+            s1, s4 = snap_view(v.get('1h'), '1h', cs), snap_view(v.get('4h'), '4h', cs)
             cmb = combine((s1 or {}).get('last'), (s4 or {}).get('last'))
             out[S] = {'combo': cmb, '1h': s1, '4h': s4,
-                      'fresh': {tf: is_fresh(v.get(tf)) for tf in TFS},
+                      'fresh': {tf: is_fresh(snap_view(v.get(tf), tf, cs)) for tf in TFS},
                       'price': (s1 or s4 or {}).get('price')}
         return out
 
@@ -868,7 +902,8 @@ class SbrEngine:
         S = str(symbol or '').upper()
         with self._lock:
             v = dict(self._state.get(S) or {})
-        return {tf: v.get(tf) for tf in TFS if v.get(tf)}
+        cs = self._score_settings()
+        return {tf: snap_view(v.get(tf), tf, cs) for tf in TFS if v.get(tf)}
 
     def state(self) -> Dict:
         now = self._clock()
@@ -1047,6 +1082,7 @@ class SbrEngine:
             self._state.setdefault(S, {})[tf] = snap
         if snap['closed_t'] < self._need_t(tf, now):
             return True, None     # біржа ще не закрила бар → повтор за RETRY_SEC
+        snap = snap_view(snap, tf, self._score_settings())   # 🎚 діапазон Score TF
         last = snap.get('last')
         if not is_fresh(snap):
             return True, None

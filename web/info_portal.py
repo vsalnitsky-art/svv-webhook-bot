@@ -731,14 +731,7 @@ def sbr_of(klines, tf, now=None):
     sigs = compute_signals(cb, b)
     if ms is not None:                    # 15m — лише «чіткі» сигнали Score = 100%
         sigs = [x for x in sigs if float(x.get('score') or 0) >= ms - 1e-6]
-    if str(tf).lower() == '1h':           # 🎚 13.12: діапазон Score 1H із налаштувань бота
-        try:
-            from detection import sbr_signals as _sb
-            eng = _sb.get_sbr_engine()
-            st = eng.get_settings() if eng else {}
-            sigs = [x for x in sigs if _sb.score_ok('1h', x.get('score'), st)]
-        except Exception:
-            pass
+    sigs = sbr_score_filter(sigs, tf)      # 🎚 діапазон Score 1H / 4H із налаштувань бота
     for x in sigs[-SBR_SHOW:]:
         out.append({'side': x['side'], 't': to_sec(x['t']), 'ct': sig_close_sec(x, b), 'n': x.get('n'),
                     'trigger': x.get('trigger'), 'score': x.get('score'),
@@ -915,6 +908,23 @@ def sig_close_sec(sig, b=0):
         return to_sec(ct)
     t = to_sec(sig.get('t'))
     return t + int(b or 0) if t else 0
+
+
+def sbr_score_filter(sigs, tf, settings=None):
+    """🎚 21.12: сигнали SBR лише в діапазоні Score свого TF (1H / 4H) — ТЕ САМЕ
+    правило `sbr_signals.score_ok`, що в рушії (книга, TG, вихід). `settings`
+    None → налаштування рушія; рушія немає → дефолти (4H 70…100)."""
+    try:
+        from detection import sbr_signals as _sb
+    except Exception:
+        return list(sigs or [])
+    if settings is None:
+        try:
+            eng = _sb.get_sbr_engine()
+            settings = eng.get_settings() if eng else {}
+        except Exception:
+            settings = {}
+    return [x for x in (sigs or []) if _sb.score_ok(tf, (x or {}).get('score'), settings)]
 
 
 def sbr_last_view(sig, tf):
@@ -1127,7 +1137,7 @@ def _compute(sc, kind, sym, tf):
         sk = md.fetch_klines(sym, limit=BARS, interval=tf)
         if not sk or len(sk) < 30:
             raise ValueError('немає барів ' + tf.upper())
-        sigs = compute_signals(closed_bars(sk, bar_sec(tf), now), bar_sec(tf))
+        sigs = sbr_score_filter(compute_signals(closed_bars(sk, bar_sec(tf), now), bar_sec(tf)), tf)
         return ({'sig': sbr_last_view(sigs[-1] if sigs else None, tf)},
                 next_close(now, tf) + SETTLE_SEC)
     if kind == 'pd':

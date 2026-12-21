@@ -4150,6 +4150,9 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <span title="🎚 Діапазон Score сигналів SBR 1H, які показуються СКРІЗЬ: Telegram (група й особисті), ⏰ будильник, 🔭 скан і мітки на графіку кабінету. 0…100 = усі. Наприклад 90…100 — лише найсильніші." style="white-space:nowrap;font-size:0.7rem;color:#cbd5e1">🎚 SBR 1H Score
                     <input type="number" id="sbr-s1h-min" min="0" max="100" step="1" value="0" style="width:52px" onchange="sbrSaveScore1h()"> …
                     <input type="number" id="sbr-s1h-max" min="0" max="100" step="1" value="100" style="width:52px" onchange="sbrSaveScore1h()"> %</span>
+                <span title="🎚 Діапазон Score сигналів SBR 4H (деф. 70…100). Як і 1H, діє на ВЕСЬ алгоритм SBR: книга й банер 🔔 VSV-SBR, правило виходу, ворота, ⏰ будильник, Telegram, 🔭 скан і мітки на графіку кабінету. Сигнал поза діапазоном — ніби його не було." style="white-space:nowrap;font-size:0.7rem;color:#cbd5e1">🎚 SBR 4H Score
+                    <input type="number" id="sbr-s4h-min" min="0" max="100" step="1" value="70" style="width:52px" onchange="sbrSaveScore1h()"> …
+                    <input type="number" id="sbr-s4h-max" min="0" max="100" step="1" value="100" style="width:52px" onchange="sbrSaveScore1h()"> %</span>
                 <span id="mms-scan-status" style="flex-basis:100%;font-size:0.66rem;color:#8b93a7;font-family:monospace"></span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;margin:2px 0 6px;font-size:0.7rem;font-weight:700;color:#cbd5e1;cursor:pointer;user-select:none"
@@ -22517,12 +22520,19 @@ async function sbrMenuSave(sym) {
     } catch (err) { alert('🔔 Помилка: ' + err); }
 }
 async function sbrSaveScore1h() {
-    const lo = document.getElementById('sbr-s1h-min'), hi = document.getElementById('sbr-s1h-max');
-    if (!lo || !hi) return;
+    // 🎚 Діапазони Score 1H і 4H шлються разом (одне правило рушія для обох TF).
+    const body = {};
+    [['1h', 's1h', 0], ['4h', 's4h', 70]].forEach(([tf, id, dlo]) => {
+        const lo = document.getElementById('sbr-' + id + '-min'), hi = document.getElementById('sbr-' + id + '-max');
+        if (!lo || !hi) return;
+        body['score_' + tf + '_min'] = lo.value === '' ? dlo : +lo.value;
+        body['score_' + tf + '_max'] = hi.value === '' ? 100 : +hi.value;
+    });
+    if (!Object.keys(body).length) return;
     try {
         const res = await fetch('/api/sbr/settings', {
             method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({score_1h_min: +lo.value || 0, score_1h_max: hi.value === '' ? 100 : +hi.value}),
+            body: JSON.stringify(body),
         });
         const d = res.ok ? await res.json() : {ok: false, reason: 'HTTP ' + res.status};
         if (!d.ok) { alert('🎚 Не збережено: ' + (d.reason || '')); return; }
@@ -22577,10 +22587,10 @@ function _sbrApplyTgSettings(st) {
     if (!st) return;
     sbrSymTfs = (st.tg_sym_tfs && typeof st.tg_sym_tfs === 'object') ? st.tg_sym_tfs : {};
     sbrGlobalTfs = _sbrTgTfsOf(st);
-    ['min', 'max'].forEach(k => {
-        const el = document.getElementById('sbr-s1h-' + k), v = st['score_1h_' + k];
+    [['s1h', '1h'], ['s4h', '4h']].forEach(([id, tf]) => ['min', 'max'].forEach(k => {
+        const el = document.getElementById('sbr-' + id + '-' + k), v = st['score_' + tf + '_' + k];
         if (el && document.activeElement !== el && v != null) el.value = Math.round(+v);
-    });
+    }));
     const e = document.getElementById('mms-tg-enabled');
     if (e && document.activeElement !== e) e.checked = st.tg_enabled !== false;
     const tfs = _sbrTgTfsOf(st);

@@ -118,7 +118,8 @@ def test_sbr_score_range_and_per_coin_tfs():
     sb = ts.S
     s = {'score_1h_min': 90, 'score_1h_max': 100}
     assert sb.score_ok('1h', 95, s) and not sb.score_ok('1h', 80, s)
-    assert sb.score_ok('4h', 50, s)                          # діапазон — лише для 1H
+    # 21.12: 4H має власний діапазон (деф. 70…100), 15m — без діапазону
+    assert not sb.score_ok('4h', 50, s) and sb.score_ok('4h', 75, s) and sb.score_ok('15m', 50, s)
     assert sb.score_range_of({'score_1h_min': 100, 'score_1h_max': 90}) == (90.0, 100.0)
     assert sb.score_range_of({}) == (0.0, 100.0)
     g = {'tg_tfs': ['1h', '4h'], 'tg_sym_tfs': {'BTCUSDT': ['4h']}}
