@@ -1931,6 +1931,8 @@ body.pp-none .pm-pp{display:none!important}
 .tp-line.long{--c:#2962ff}.tp-line.short{--c:#f23645}.tp-line.tp{--c:#089981}.tp-line.sl{--c:#ff9800}
 .tp-line.pv,.tp-line.ord{opacity:.85}.tp-line.drag::before{content:"";position:absolute;left:0;right:0;top:-5px;height:10px;pointer-events:auto;cursor:ns-resize}
 .tp-line.dragging{opacity:1;border-top-style:solid}
+/* 21.12: стоп, який веде бот (фіксація / трейл), і стратегічний SL / TP */
+.tp-line.stop{--c:#e65100;border-top-style:dotted}.tp-line.strat{border-top-style:dotted}
 .tp-chip{position:absolute;right:76px;top:0;transform:translateY(-50%);display:inline-flex;align-items:stretch;border:1px solid var(--c);border-radius:4px;overflow:hidden;background:var(--surface);pointer-events:auto;font:500 10.5px var(--mono);white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,.25)}
 .tp-line.drag .tp-chip{cursor:ns-resize}
 .tp-chip>*{display:inline-flex;align-items:center;padding:2px 6px;border:0;border-left:1px solid color-mix(in srgb,var(--c) 45%,transparent);background:transparent;color:var(--txt)}

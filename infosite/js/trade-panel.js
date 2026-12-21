@@ -302,9 +302,19 @@
         [["tp2", "TP", "tp"], ["tp1", "TP-1", "tp1"], ["sl", "SL", "sl"]].forEach(function (r) {
           var v = Number(p[r[0]]); if (!(v > 0) || (r[0] === "tp1" && p.tp1_done)) return;
           var pv = pnlAt(p, v);
-          out.push({ id: r[0] + "|" + p.book, kind: "lvl", lvl: r[2], book: p.book, price: v, cls: r[0] === "sl" ? "sl" : "tp", drag: true,
-            chip: '<span class="tp-c-side">' + r[1] + '</span><span class="tp-c-pnl ' + (pv >= 0 ? "pos" : "neg") + '">' + (pv == null ? "" : usd(pv)) + "</span>" +
-              '<button type="button" class="tp-c-x" data-tpdellvl="' + r[2] + '" data-book="' + p.book + '" title="Зняти рівень" aria-label="Зняти рівень">✕</button>' });
+          /* 21.12: стратегічний SL / TP (не Manual) — теж видно; перетягнути можна
+             (стане Manual), зняти ✕ — ні: його веде стратегія бота */
+          var strat = p[r[0] + "_src"] === "strategy";
+          out.push({ id: r[0] + "|" + p.book, kind: "lvl", lvl: r[2], book: p.book, price: v, pin: true, cls: (r[0] === "sl" ? "sl" : "tp") + (strat ? " strat" : ""), drag: true,
+            chip: '<span class="tp-c-side">' + r[1] + (strat ? " · бот" : "") + '</span><span class="tp-c-pnl ' + (pv >= 0 ? "pos" : "neg") + '">' + (pv == null ? "" : usd(pv)) + "</span>" +
+              (strat ? "" : '<button type="button" class="tp-c-x" data-tpdellvl="' + r[2] + '" data-book="' + p.book + '" title="Зняти рівень" aria-label="Зняти рівень">✕</button>') });
+        });
+        /* 21.12: стопи, які веде БОТ (фіксація / трейли) — де угоду закриють */
+        (p.stops || []).forEach(function (x, i) {
+          var v = Number(x.price); if (!(v > 0)) return;
+          var pv = pnlAt(p, v);
+          out.push({ id: "stop" + i + "|" + p.book, kind: "stop", book: p.book, price: v, pin: true, cls: "sl stop",
+            chip: '<span class="tp-c-side">' + esc(x.label || "Стоп") + " · бот" + '</span><span class="tp-c-pnl ' + (pv >= 0 ? "pos" : "neg") + '">' + (pv == null ? "" : usd(pv)) + "</span>" });
         });
       });
       (st.orders || []).forEach(function (o) {

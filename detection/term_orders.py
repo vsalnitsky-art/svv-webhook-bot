@@ -104,6 +104,53 @@ def norm_order(d: Dict) -> Optional[Dict]:
             'tp': _f(d.get('tp')), 'created': time.time()}
 
 
+def _pf(v):
+    try:
+        v = float(v)
+        return v if v > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def bot_stops(p: Dict, trail_on: bool = True) -> List[Dict]:
+    """ЧИСТА (21.12): стопи, які веде БОТ (не Manual SL) — щоб на графіку було
+    видно, де угоду закриють: 🔒 фіксація прибутку ШІ, 📈 трейл прибутку ШІ
+    (застосований варіант), 🔔 трейл SBR, 🎯 кульмінація. Лише озброєні.
+    → [{'kind', 'label', 'price'}]."""
+    out: List[Dict] = []
+    p = p or {}
+    side = str(p.get('side') or '').upper()
+    en = _pf(p.get('entry_price'))
+    sg = 1.0 if side == 'LONG' else -1.0
+    lk = p.get('ai_lock') if isinstance(p.get('ai_lock'), dict) else None
+    if lk and lk.get('armed') and en and lk.get('stop_pct') is not None:
+        try:
+            out.append({'kind': 'lock', 'label': 'Фіксація ШІ',
+                        'price': en * (1 + sg * float(lk['stop_pct']) / 100.0)})
+        except (TypeError, ValueError):
+            pass
+    tr = p.get('ai_trail') if isinstance(p.get('ai_trail'), dict) else None
+    if trail_on and tr and tr.get('applied') and en:
+        v = ((tr.get('v') or {}).get(tr['applied']) or {})
+        try:
+            from detection import ai_trail as _at
+            rk = _at.risk_of(p)
+        except Exception:
+            rk = None
+        if v.get('on_t') and v.get('stop_r') is not None and rk:
+            try:
+                out.append({'kind': 'trail', 'label': 'Трейл ШІ',
+                            'price': en * (1 + sg * float(v['stop_r']) * rk / 100.0)})
+            except (TypeError, ValueError):
+                pass
+    for key, lbl in (('sbr_trail', 'Трейл SBR'), ('exh_trail', 'Кульмінація')):
+        st = p.get(key) if isinstance(p.get(key), dict) else None
+        px = _pf((st or {}).get('stop_px'))
+        if px:
+            out.append({'kind': key, 'label': lbl, 'price': px})
+    return out
+
+
 def pos_view(tm, symbol: str, book: str) -> Optional[Dict]:
     """Відкрита угода монети в книзі — для ліній на графіку."""
     shadow = book == 'paper'
@@ -131,10 +178,25 @@ def pos_view(tm, symbol: str, book: str) -> Optional[Dict]:
         except (TypeError, ValueError):
             coins = None
         lev = (tm._settings or {}).get('leverage')
+    # 21.12: Manual SL / TP — основні; немає їх → стратегічні SL / TP угоди
+    # (`sl_price` / `tp_price`, їх теж виконує бот) — на графіку видно, де угоду закриють
+    sl, tp2 = _pf(p.get('manual_sl')), _pf(p.get('manual_tp'))
+    sl_src = 'manual' if sl else ''
+    tp2_src = 'manual' if tp2 else ''
+    if not sl and _pf(p.get('sl_price')):
+        sl, sl_src = _pf(p.get('sl_price')), 'strategy'
+    if not tp2 and _pf(p.get('tp_price')):
+        tp2, tp2_src = _pf(p.get('tp_price')), 'strategy'
+    try:
+        from detection import ai_signals as _ais
+        trail_on = (_ais.ai_settings_now() or {}).get('profit_trail') != 'off'
+    except Exception:
+        trail_on = True
     return {'book': book, 'symbol': symbol, 'side': p.get('side'), 'entry': entry,
             'coins': coins, 'lev': lev, 'opened_at': p.get('opened_at'),
-            'sl': p.get('manual_sl') or None, 'tp1': p.get('manual_tp1') or None,
-            'tp2': p.get('manual_tp') or None, 'tp1_done': bool(p.get('tp1_done')),
+            'sl': sl, 'sl_src': sl_src, 'tp1': _pf(p.get('manual_tp1')),
+            'tp2': tp2, 'tp2_src': tp2_src, 'tp1_done': bool(p.get('tp1_done')),
+            'stops': bot_stops(p, trail_on),
             'liq': p.get('liq_price') or None, 'manual': bool(p.get('manual_mode'))}
 
 

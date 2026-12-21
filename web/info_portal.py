@@ -409,7 +409,7 @@ def bar_volume(k, close=None):
 
 
 IMB_SHOW = 16               # скільки невідпрацьованих IMB малюємо (15.11: 12→16 — як у TV видно всю серію)
-SBR_SHOW = 40               # скільки останніх сигналів SBR на графіку
+SBR_SHOW = 10               # 21.12: на графіку — лише ОСТАННІ N сигналів SBR (було 40)
 
 
 IMB_MAX_FILLED = 100        # 15.11: як у TV — зону знімає лише ЗАКРИТТЯ за нею (детектор)
@@ -985,6 +985,14 @@ def poc_unwant(sym):
             _poc_want.pop(k, None)
 
 
+def sbr_unwant(sym):
+    """🔔 SBR вимкнено на графіку (21.12) → фоновий потік не рахує для цієї
+    монети сигнали SBR, «останній сигнал» і мітки VSV (до наступного вмикання)."""
+    with _lock:
+        for k in [k for k in _want if k and k[0] in ('sbr', 'sbrlast', 'vsv') and k[1] == sym]:
+            _want.pop(k, None)
+
+
 def poc_want(sym, days=None, tf=None):
     key = (sym,) + poc_norm(days, tf)
     with _lock:
@@ -1472,8 +1480,11 @@ def anom_marks_of(sym, ohlc=None):
 
 def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, poc_tf=None,
                  hl_tf=None, vol=False, sbr_tf=None, shl_tfv=None, anom=False,
-                 poc=None):
+                 poc=None, sbr=None):
     sc = sc or _scanner()
+    # 🔔 SBR (21.12): шар вимкнено (`sbr=False`) → сигнали SBR, «останній сигнал»
+    # і мітки VSV не просимо і не рахуємо. None — старий клієнт (як раніше).
+    sbr_on = sbr is None or bool(sbr)
     # ⚪ POC (16.12): вимкнено (`poc=False`) → не просимо і не рахуємо взагалі.
     # None — старий клієнт без параметра (як раніше, рахуємо).
     poc_on = poc is None or bool(poc)
@@ -1485,6 +1496,8 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         poc_on, vol, anom = False, False, False
     if not poc_on:
         poc_unwant(norm_symbol(sym))
+    if not sbr_on:
+        sbr_unwant(norm_symbol(sym))
     sym = norm_symbol(sym)
     if not sc:
         return {'ok': False, 'reason': 'сканер бота недоступний'}
@@ -1502,7 +1515,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     sbr_tf = sbr_tf_norm(sbr_tf)
     sbr_eff = sbr_tf                                       # TF, на якому рахуємо SBR (1H / 4H)
     _vc = vsv_chart_cfg() or {}
-    vsv_tf = _vc.get('vsv_tf') if (sym == _vc.get('vsv_symbol') and not _stk) else None
+    vsv_tf = _vc.get('vsv_tf') if (sym == _vc.get('vsv_symbol') and not _stk and sbr_on) else None
     # 🏁 High/Low — свій TF кабінету (24.11); без вибору — як у боті
     _shl_tf = norm_tf(shl_tfv, HL_TFS, shl_tf(sc))
     # ⚠ сигнали «Аномалії обсягу» на графіку (24.11): монету веде рушій ШІ, поки
@@ -1511,7 +1524,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     if anom:
         anom_chart_want(sym)
     ck = (sym, tf, ob_tf, vob_tf, poc_days, poc_tf, hl_tf, _vp['on'], _vp['pk'], vol, sbr_eff,
-          _shl_tf, anom, poc_on)
+          _shl_tf, anom, poc_on, sbr_on)
     now = time.time()
     with _lock:
         hit = _coin_cache.get(ck)
@@ -1520,11 +1533,11 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         for k, t in (('bars', tf), ('ob', ob_tf), ('vob', vob_tf if _vp['on'] else OFF),
                      ('shl', _shl_tf), ('imb', tf),
                      ('hl', hl_tf), ('vol', tf if vol else OFF),
-                     ('sbr', sbr_eff if sbr_eff != tf else OFF),
+                     ('sbr', sbr_eff if (sbr_on and sbr_eff != tf) else OFF),
                      ('vsv', vsv_tf or OFF)):
             if t != OFF and _bot_part(sc, k, sym, t) is None:
                 want((k, sym, t))
-        for t in SBR_TFS:
+        for t in (SBR_TFS if sbr_on else ()):
             if _engine_sbr_last(sym, t) is None:
                 want(('sbrlast', sym, t))
         if poc_on:
@@ -1552,7 +1565,9 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     if hl_tf != OFF:
         d, _e = part(sc, 'hl', sym, hl_tf)
         hl, hl_wait = list((d or {}).get('pts') or []), d is None
-    if sbr_eff == tf:
+    if not sbr_on:
+        sbr, sbr_wait = [], False
+    elif sbr_eff == tf:
         sbr, sbr_wait = sbr_of((bars or {}).get('kl'), tf, now), False
     else:
         d, _e = part(sc, 'sbr', sym, sbr_eff)
@@ -1560,7 +1575,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     vsv_sig = []
     if vsv_tf:
         d, _e = part(sc, 'vsv', sym, vsv_tf)
-        vsv_sig = list((d or {}).get('marks') or [])
+        vsv_sig = list((d or {}).get('marks') or [])[-SBR_SHOW:]   # 21.12: лише останні N
     vsplit, vol_wait = None, False
     if vol and ohlc:
         d, _e = part(sc, 'vol', sym, tf)
@@ -1579,7 +1594,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     _shd, _e = part(sc, 'shl', sym, _shl_tf)
     shl = shl_view((_shd or {}).get('levels'), _shl_tf)
     sbr_last = {}
-    for t in SBR_TFS:
+    for t in (SBR_TFS if sbr_on else ()):
         _sd, _e = part(sc, 'sbrlast', sym, t)
         # None = ще рахується · {'none': True} = сигналів немає · інакше сигнал
         sbr_last[t] = None if _sd is None else (_sd.get('sig') or {'none': True})
@@ -4295,6 +4310,8 @@ def register_info_portal(app):
                          shl_tfv=a.get('shl_tf'),
                          poc=(None if a.get('poc') is None
                               else str(a.get('poc')) in ('1', 'true')),
+                         sbr=(None if a.get('sbr') is None
+                              else str(a.get('sbr')) in ('1', 'true')),
                          anom=str(a.get('anom') or '') in ('1', 'true') and bool(pm.get('ly_anom')),
                          vol=str(a.get('vol') or '') in ('1', 'true') and bool(pm.get('ly_vol')))
         # 🛡 заборонені шари не віддаємо (кеш спільний — ріжемо копію); набір прав
