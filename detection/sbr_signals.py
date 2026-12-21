@@ -476,17 +476,52 @@ def kyiv_dt(ts_sec: float) -> datetime:
     return datetime.utcfromtimestamp(ts_sec + 2 * 3600)   # грубий фолбек
 
 
+CLOSE_CONFIRM_SEC = 180.0  # 21.12: скільки чекати НАСТУПНИЙ бар (Yahoo для Forex віддає закриття із запізненням)
+
+
 def closed_bars(bars: List[Dict], tf_sec: int, now: float) -> List[Dict]:
-    """Лише ЗАКРИТІ бари (час відкриття + тривалість ≤ зараз)."""
+    """Лише ЗАКРИТІ бари (час відкриття + тривалість ≤ зараз).
+
+    🐞 21.12: бар, що закрився за часом, але після якого біржа ще НЕ віддала
+    наступного (нового живого) бару, — НЕ підтверджений: у відповіді лежать його
+    дані на момент запиту, тобто ще живої свічки. Такий бар не рахуємо
+    `CLOSE_CONFIRM_SEC` після закриття (далі — приймаємо, біржа могла не мати
+    угод). Інакше рушій і графік кабінету, що запитали біржу в різні секунди
+    після закриття, рахували ту саму свічку з різними OHLC — і Telegram мав
+    сигнал, а графік ні (кеш графіка тримається до наступного закриття)."""
     out = []
+    last_t = None
     for b in bars or []:
         try:
             t = float(b['t']) / 1000.0
         except Exception:
             continue
+        last_t = t if last_t is None else max(last_t, t)
         if t + tf_sec <= now + 0.5:
             out.append(b)
+    if out and last_t is not None:
+        try:
+            tl = float(out[-1]['t']) / 1000.0
+        except Exception:
+            tl = None
+        if tl is not None and tl >= last_t and now < tl + tf_sec + CLOSE_CONFIRM_SEC:
+            out = out[:-1]          # після нього нового бару ще немає → не підтверджено
     return out
+
+
+def closed_confirmed(bars: List[Dict], tf_sec: int, now: float) -> bool:
+    """Чи в `bars` уже є ОСТАННІЙ закритий за часом бар, підтверджений біржею
+    (після нього прийшов новий). False → дані взято до того, як біржа закрила
+    свічку: результат не кешувати надовго, а перепитати."""
+    cb = closed_bars(bars, tf_sec, now)
+    if not cb:
+        return False
+    try:
+        tl = float(cb[-1]['t']) / 1000.0
+    except Exception:
+        return False
+    bound = int(now // tf_sec) * tf_sec        # відкриття поточного живого бару
+    return tl + tf_sec >= bound
 
 
 def compute_signals(bars: List[Dict], tf_sec: int, cfg: Dict = None) -> List[Dict]:

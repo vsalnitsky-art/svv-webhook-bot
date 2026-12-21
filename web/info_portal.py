@@ -910,6 +910,22 @@ def sig_close_sec(sig, b=0):
     return t + int(b or 0) if t else 0
 
 
+SBR_RETRY_SEC = 5.0          # 21.12: біржа ще не віддала закритий бар → перепитати
+
+
+def sbr_ttl(klines, tf, now):
+    """Скільки тримати сигнали SBR / VSV у кеші графіка. Біржа вже віддала
+    останній закритий бар → до наступного закриття (як і було); ще НЕ віддала
+    (запит у перші секунди після закриття) → перепитати за `SBR_RETRY_SEC`,
+    як робить рушій. Без цього графік годину жив без сигналу, що вже пішов у TG."""
+    try:
+        from detection.sbr_signals import closed_confirmed
+        ok = closed_confirmed(klines or [], bar_sec(tf), now)
+    except Exception:
+        ok = True
+    return next_close(now, tf) + SETTLE_SEC if ok else now + SBR_RETRY_SEC
+
+
 def sbr_score_filter(sigs, tf, settings=None):
     """🎚 21.12: сигнали SBR лише в діапазоні Score свого TF (1H / 4H) — ТЕ САМЕ
     правило `sbr_signals.score_ok`, що в рушії (книга, TG, вихід). `settings`
@@ -1118,7 +1134,7 @@ def _compute(sc, kind, sym, tf):
         sk = md.fetch_klines(sym, limit=_SB, interval=tf)
         if not sk or len(sk) < 30:
             raise ValueError('немає барів ' + tf.upper())
-        return ({'sigs': sbr_of(sk, tf, now)}, next_close(now, tf) + SETTLE_SEC)
+        return ({'sigs': sbr_of(sk, tf, now)}, sbr_ttl(sk, tf, now))
     if kind == 'vsv':
         # 🔷 фірмові сигнали VSV на графіку (02.12): ті самі compute_signals на
         # 1000 закритих барах TF сигналу, фільтр Score — `vsv_marks`.
@@ -1129,7 +1145,7 @@ def _compute(sc, kind, sym, tf):
         c = vsv_chart_cfg() or {}
         sigs = compute_signals(closed_bars(sk, bar_sec(tf), now), bar_sec(tf))
         return ({'marks': vsv_marks(sigs, tf, c.get('vsv_min_score', 100.0), now)},
-                next_close(now, tf) + SETTLE_SEC)
+                sbr_ttl(sk, tf, now))
     if kind == 'sbrlast':
         # 🔔 Монети немає в рушії SBR → ТА САМА compute_signals на тих самих
         # 1000 закритих барах (як рушій), раз на закриття бару.
@@ -1139,7 +1155,7 @@ def _compute(sc, kind, sym, tf):
             raise ValueError('немає барів ' + tf.upper())
         sigs = sbr_score_filter(compute_signals(closed_bars(sk, bar_sec(tf), now), bar_sec(tf)), tf)
         return ({'sig': sbr_last_view(sigs[-1] if sigs else None, tf)},
-                next_close(now, tf) + SETTLE_SEC)
+                sbr_ttl(sk, tf, now))
     if kind == 'pd':
         from detection.smc_structure import detect_smc_structure
         pk = md.fetch_klines(sym, limit=PD_BARS, interval=tf)
