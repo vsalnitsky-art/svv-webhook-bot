@@ -890,11 +890,12 @@
     /* 15.12: повідомлення («✅ BTCUSDT закрито») — у шапці закритих угод поточної
        вкладки, а не блоком над карткою (екран не зсувається). */
     var tab = typeof utTab === "function" ? utTab() : "";
-    UT._msg = t ? { t: t, bad: !!bad, until: Date.now() + 8000 } : null;
+    var ms = bad ? 15000 : 8000;
+    UT._msg = t ? { t: t, bad: !!bad, until: Date.now() + ms } : null;
     var m = (tab === "paper" && $("#pp-msg")) || (tab === "real" && $("#ut-real-msg")) || null;
     if (m) {
       m.className = "pp-msg" + (t ? " on" : "") + (bad ? " bad" : ""); m.textContent = t || "";
-      clearTimeout(utMsg._t); if (t) utMsg._t = setTimeout(function () { m.textContent = ""; m.className = "pp-msg"; }, 8000);
+      clearTimeout(utMsg._t); if (t) utMsg._t = setTimeout(function () { m.textContent = ""; m.className = "pp-msg"; }, ms);
       var o = $("#ut-msg"); if (o) o.style.display = "none"; return;
     }
     m = $("#ut-msg"); if (!m) return;
@@ -913,7 +914,7 @@
     return apiPostJ(path, body).then(function (d) {
       if (d && d.ok !== false) { if (d.settings || d.meta) UT.d = Object.assign(UT.d || {}, d); utPaint();
         utMsg(d.note ? "⚠️ " + d.note : (okMsg || ""), !!d.note); refreshUt(); }
-      else utMsg("⚠️ " + ((d && (d.reason || d.error)) || "не вдалося"), true);
+      else utMsg("⚠️ " + humanReason((d && (d.reason || d.error)) || "не вдалося"), true);
       return d;
     }, function () { utMsg("⚠️ Немає звʼязку з ботом", true); });
   }
@@ -2522,11 +2523,39 @@
   });
   /* ⭐ 01.12: клік по іконці монети в VSV SIGNALS → монета у ваш WATCHLIST
      (той самий /api/me/watchlist {add}, що й пошук; ліміт перевіряє сервер). */
+  /* 💬 21.12: причина відмови рівня (SL / TP) людською мовою. Trade Manager
+     відповідає англійською («TP $X must be BELOW current price $Y for SHORT…»),
+     тут — пояснення, ЩО не так і як виправити. Числа — без «$», щоб шаблони
+     перекладу (i18n-ui) підставляли їх у будь-якій мові. ЧИСТА. */
+  var LVL_REASON_UA = {
+    "TP|LONG": "Тейк-профіт {} не прийнято: для LONG він має стояти ВИЩЕ поточної ціни {} — ціна вже пройшла цей рівень. Перетягніть TP вище поточної ціни.",
+    "TP|SHORT": "Тейк-профіт {} не прийнято: для SHORT він має стояти НИЖЧЕ поточної ціни {} — ціна вже пройшла цей рівень. Перетягніть TP нижче поточної ціни.",
+    "TP-1|LONG": "Частковий тейк-профіт {} не прийнято: для LONG він має стояти ВИЩЕ поточної ціни {} — ціна вже пройшла цей рівень.",
+    "TP-1|SHORT": "Частковий тейк-профіт {} не прийнято: для SHORT він має стояти НИЖЧЕ поточної ціни {} — ціна вже пройшла цей рівень.",
+    "SL|LONG": "Стоп-лосс {} не прийнято: для LONG він має стояти НИЖЧЕ поточної ціни {} — інакше угода закрилась би одразу. Перетягніть SL нижче поточної ціни.",
+    "SL|SHORT": "Стоп-лосс {} не прийнято: для SHORT він має стояти ВИЩЕ поточної ціни {} — інакше угода закрилась би одразу. Перетягніть SL вище поточної ціни."
+  };
+  function humanReason(r) {
+    var s = String(r || ""), out = [];
+    var re = /(TP-1|TP|SL) \$?([\d.,eE+-]+) must be (?:BELOW|ABOVE) current price \$?([\d.,eE+-]+)\s+for (LONG|SHORT)/g, m;
+    while ((m = re.exec(s))) {
+      var t = LVL_REASON_UA[m[1] + "|" + m[4]], a = Number(m[2]), b = Number(m[3]);
+      var f = function (v) { return isFinite(v) ? (typeof fmtPrice === "function" ? String(fmtPrice(v)).replace(/[$,]/g, "") : String(v)) : "—"; };
+      if (t) { var i = 0, vals = [f(a), f(b)]; out.push(t.replace(/\{\}/g, function () { return vals[i++]; })); }
+    }
+    if (out.length) return out.join(" ");
+    if (/no price available/i.test(s)) return "Немає поточної ціни монети — рівень перевірити неможливо, спробуйте за кілька секунд";
+    if (/no open (shadow )?position/i.test(s)) return "Угоди по монеті вже немає — рівень не потрібен";
+    return s;
+  }
+  window.vsvHumanReason = humanReason;
   function recToast(t, err) {
     var el = document.getElementById("rec-toast");
     if (!el) { el = document.createElement("div"); el.id = "rec-toast"; el.setAttribute("role", "status"); document.body.appendChild(el); }
     el.textContent = t; el.className = "rec-toast show" + (err ? " err" : "");
-    clearTimeout(recToast._t); recToast._t = setTimeout(function () { el.className = "rec-toast" + (err ? " err" : ""); }, 2600);
+    /* 21.12: помилку тримаємо довше (12с) — її треба встигнути прочитати; клік закриває. */
+    el.onclick = function () { clearTimeout(recToast._t); el.className = "rec-toast" + (err ? " err" : ""); };
+    clearTimeout(recToast._t); recToast._t = setTimeout(function () { el.className = "rec-toast" + (err ? " err" : ""); }, err ? 12000 : 2600);
   }
   function recAddToWl(sym) {
     sym = String(sym || "").toUpperCase(); if (!sym || !pOk("sec_terminal")) return;

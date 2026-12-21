@@ -133,10 +133,11 @@ def test_owner_isolation_in_routes():
 
 def test_frontend_panel():
     js = src('infosite/js/trade-panel.js')
-    for k in ('tickers.', 'data-tpq="SHORT"', 'data-tpq="LONG"', 'kindTab("limit"', 'kindTab("stop"',
+    for k in ('tickers.', 'data-tpq="SHORT"', 'data-tpq="LONG"', 'kindTab("limit"',
               '/api/me/terminal/order', '/api/me/terminal/levels', '/api/me/terminal/close',
               '/api/me/terminal/order/modify', 'data-dpart', 'data-dp="50"'):
         assert k in js, k
+    assert 'kindTab("stop"' not in js      # 21.12: вкладку «Стоп» прибрано
     h = src('infosite/index.html')
     assert h.index('js/trade-panel.js') > h.index('js/chart-pro.js')
     run = ("global.window=global;window.VSV_HOOK={};require(%r);var v=window.VSV_TRADE.validate;"

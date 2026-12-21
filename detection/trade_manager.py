@@ -2920,7 +2920,8 @@ class TradeManager:
             log_activity(symbol, 'closed',
                          f'🎯 TP-1: зафіксовано {pct:g}% позиції @ '
                          f'{self._fmt_price(current_price)} ({_pnl:+.2f}%) — '
-                         f'решта йде до TP-2',
+                         + ('решта йде до TP-2' if pos.get('manual_tp')
+                            else 'решту ведуть SL і трейл (TP-2 немає)'),
                          side=side, source='PILOT')
         except Exception:
             pass

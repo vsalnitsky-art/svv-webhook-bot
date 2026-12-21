@@ -3438,8 +3438,11 @@ class AiEngine:
             sw = int(self._vob_params().get('swing_length') or 10)
         except Exception:
             return d1
-        anyd = bool(s.get('dir_vob5', True))
-        return {sd: discharge_state_vobf(d1, obs, sd, now, sw, any_dir=anyd) for sd in ('LONG', 'SHORT')}
+        # 🐞 21.12 (кейс FILUSDT LONG): для СЦЕНАРІЮ E2 перший VOB 5m мусить бути в
+        # бік ПРОБОЮ. Раніше з `dir_vob5` (any_dir) пробій ВНИЗ + перший відскок-VOB
+        # угору давали «💥 розряд підтверджено» для LONG — вхід проти самого пробою.
+        # Варіант «будь-який бік» лишився лише в тіні (`discharge_both['vobf']`).
+        return {sd: discharge_state_vobf(d1, obs, sd, now, sw, any_dir=False) for sd in ('LONG', 'SHORT')}
 
     def closed_1h(self, symbol: str, now: Optional[float] = None) -> List[Dict]:
         return self.closed_bars(symbol, '1h', now)
@@ -4140,9 +4143,16 @@ class AiEngine:
                         self._stat['last_err'] = f'тінь VOB-напрямку {S}: {e}'[:200]
                     if s.get('dir_vob5', True):
                         _nb = vob_dir_pick(el, es, _tb, _vs)
+                        _tk = ((_tb.get('scenario') or {}).get('key'))
                         if _nb is None:
                             ready = False
                             _vdir_block = '📦 останнього VOB 5m на графіку немає — напрямок не визначено'
+                        elif _tk == 'E2' and _vs != _tb.get('side'):
+                            # 🐞 21.12: E2 = пробій у конкретний бік; останній VOB 5m проти
+                            # пробою — це вже відкат / розворот, а не продовження розряду.
+                            ready = False
+                            _vdir_block = (f"📦 останній VOB 5m {_vs} проти пробою {_tb.get('side')} "
+                                           f"— «💥 пробій після стиснення» не підтверджено")
                         else:
                             best, conflict = _nb, None
                             _sok, _snote = self._scen_ok(_tb, allowed, s)

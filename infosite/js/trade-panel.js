@@ -1,6 +1,6 @@
 /* 📈 16.12 ТОРГОВА ПАНЕЛЬ ГРАФІКА — «як у TradingView» (вимога користувача).
    • SELL / BUY з цінами Bybit (bid / ask) у лівому верхньому куті графіка;
-   • панель заявки: книга (Test / Real), Ринок / Ліміт / Стоп, маржа USD +
+   • панель заявки: книга (Test / Real), Ринок / Ліміт (Стоп прибрано 21.12), маржа USD +
      повзунок % доступної маржі, сума угоди (× плече), TP / SL;
    • лінії на графіку: позиція (бік · кількість · PnL · ✕), TP / SL позиції,
      відкладені заявки — перетягуються мишею;
@@ -125,6 +125,7 @@
   function panelPaint() {
     if (!panel) return;
     var bk = books(), a = acc(), lev = a.lev || 1;
+    if (TP.kind === "stop") TP.kind = "market";   /* 21.12: вкладку «Стоп» прибрано */
     var kindTab = function (k, t) { return '<button type="button" class="tp-kind' + (TP.kind === k ? " on" : "") + '" data-tpkind="' + k + '">' + t + "</button>"; };
     var bookSeg = bk.length > 1 ? '<div class="tp-books">' + bk.map(function (b) {
       return '<button type="button" class="tp-book' + (TP.book === b ? " on" : "") + '" data-tpbook="' + b + '">' + (b === "paper" ? "Test" : "Real") + "</button>";
@@ -134,7 +135,7 @@
       bookSeg +
       '<div class="tp-sides"><button type="button" class="tp-side sell' + (TP.side === "SHORT" ? " on" : "") + '" data-tpside="SHORT"><span>Продати</span><b data-tp-bid>—</b></button>' +
       '<button type="button" class="tp-side buy' + (TP.side === "LONG" ? " on" : "") + '" data-tpside="LONG"><span>Купити</span><b data-tp-ask>—</b></button></div>' +
-      '<div class="tp-kinds">' + kindTab("market", "Ринок") + kindTab("limit", "Ліміт") + kindTab("stop", "Стоп") + "</div>" +
+      '<div class="tp-kinds">' + kindTab("market", "Ринок") + kindTab("limit", "Ліміт") + "</div>" +
       (TP.kind !== "market" ? '<label class="tp-f"><span>Ціна</span><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="price" autocomplete="off"><small data-tp-pricehint></small></span></label>' : "") +
       '<label class="tp-f"><span>Маржа USD</span><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="margin" autocomplete="off"><small>×' + esc(lev) + "</small></span></label>" +
       '<div class="tp-slider"><input type="range" min="0" max="100" step="1" data-tpin="pct" aria-label="Частка доступної маржі"><span class="tp-ticks"><i></i><i></i><i></i><i></i><i></i></span><output data-tp-pct></output></div>' +
@@ -394,7 +395,11 @@
   function post(path, body, okMsg) {
     return H().apiPostJ(path, body).then(function (d) {
       if (d && d.ok) { if (okMsg) toast(okMsg); }
-      else toast("Не прийнято: " + ((d && (d.reason || d.error)) || "помилка"), true);
+      else {
+        var rs = (d && (d.reason || d.error)) || "помилка";
+        var hr = window.vsvHumanReason ? window.vsvHumanReason(rs) : rs;
+        toast(hr !== rs ? hr : "Не прийнято: " + rs, true);
+      }
       poll(true); H().refreshUt(); return d;
     }).catch(function () { toast("Немає звʼязку з ботом", true); redraw(true); });
   }
@@ -416,7 +421,12 @@
       e.stopPropagation();
       var bk = ad.getAttribute("data-book"), k = ad.getAttribute("data-tpadd");
       var p = (TP.st.positions || []).filter(function (x) { return x.book === bk; })[0]; if (!p) return;
-      var up = (k === "tp") === (p.side === "LONG"), v = Number((p.entry * (up ? 1.02 : 0.99)).toFixed(dec(p.entry)));
+      /* 21.12: стартова ціна рівня — від входу АЛЕ й від поточної ціни: TP — у бік
+         прибутку від кращої з двох, SL — у бік збитку від гіршої (інакше, коли ціна
+         вже пройшла «вхід ±1%», рівень опинявся не з того боку і TM відхиляв його). */
+      var cur = lastPx() || p.entry, L = p.side === "LONG", up = (k === "tp") === L;
+      var base = up ? Math.max(p.entry, cur) : Math.min(p.entry, cur);
+      var v = Number((base * (up ? (k === "tp" ? 1.02 : 1.01) : (k === "tp" ? 0.98 : 0.99))).toFixed(dec(p.entry)));
       var bb = { symbol: s, book: bk }; bb[k] = v; post("/api/me/terminal/levels", bb, (k === "tp" ? "Тейк-профіт додано" : "Стоп-лосс додано") + " — перетягніть лінію на потрібну ціну"); return;
     }
     var cp = t.closest("[data-tpcloseps]"); if (cp) { e.stopPropagation(); closeDialog(cp.getAttribute("data-tpcloseps")); }
