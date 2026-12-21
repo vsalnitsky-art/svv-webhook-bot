@@ -1522,6 +1522,39 @@ TP_SAVE_KEYS = ('manual_tp1', 'manual_tp', 'manual_tp1_src', 'manual_tp1_by',
                 'manual_tp_src', 'manual_tp_by')
 
 
+
+# ── 📈 Фондові активи (21.12): лише тестова книга, торгові години США ────────
+STOCK_LOT = (0.001, 0.001)        # дробові акції: крок і мінімум (paper)
+
+
+def _stock_mod():
+    try:
+        from detection import stock_market as m
+    except Exception:
+        try:
+            import stock_market as m
+        except Exception:
+            return None
+    return m
+
+
+def stock_guard(symbol, book, need_open=True):
+    """ЧИСТА-обгортка: причина, чому угоду по акції НЕ відкрити, або ''.
+    Реальної біржі для акцій немає → лише paper; ринок закритий → не відкриваємо
+    за застиглою ціною (як на біржі)."""
+    m = _stock_mod()
+    if m is None or not m.is_stock(symbol):
+        return ''
+    if book == 'real':
+        return f'{symbol}: фондові активи — лише тестові угоди (реальної біржі немає)'
+    if need_open:
+        q = m.quote(symbol)
+        if q is None:
+            return f'{symbol}: немає котирування ({m.quote_err(symbol) or m.SRC})'
+        if q.get('state') == 'closed':
+            return f'{symbol}: біржа США закрита — угоду відкрити неможливо (торги 09:30–16:00 Нью-Йорк)'
+    return ''
+
 class TradeManager:
 
     # 👤 Власник екземпляра (вимога 24.11: «Trade Manager має працювати окремо
@@ -10195,7 +10228,8 @@ class TradeManager:
             f"🔖 Причина: {self._reason_label(reason)}\n"
             f"{peak_line}"
         ).rstrip()
-        self._notify(msg, is_test=True, category='trades')
+        if self._paper_close_tg_on():        # 👤 21.12: вибір користувача (деф. так)
+            self._notify(msg, is_test=True, category='trades')
         print(f"[TM] [TEST] Shadow close: {symbol} {pos['side']} @ {self._fmt_price(exit_price)} "
               f"({pnl_pct:+.2f}% reason={reason})")
     
@@ -10238,6 +10272,9 @@ class TradeManager:
     def _paper_lot(self, symbol: str):
         """(qtyStep, minOrderQty) монети з інструментів Bybit (кеш конектора);
         немає даних → (0, 0) — к-сть не округлюється."""
+        _sm = _stock_mod()
+        if _sm is not None and _sm.is_stock(symbol):
+            return STOCK_LOT
         try:
             lot = self.bybit.get_lot_size(symbol) if (self.bybit and hasattr(self.bybit, 'get_lot_size')) else None
             if lot:
@@ -10701,6 +10738,15 @@ class TradeManager:
         `cache_only=True` — без мережі (виклики під `self._lock`, напр.
         `get_state`): тоді кеш сканера береться будь-якої давності."""
         now = time.time()
+        _sm = _stock_mod()
+        if _sm is not None and _sm.is_stock(symbol):        # 📈 21.12: акція
+            if cache_only:
+                q = _sm._quotes.get(_sm.yahoo_ticker(symbol))
+                return (q[1] or {}).get('price') if q and q[1] else None
+            p = _sm.last_price(symbol)
+            if p:
+                self._px_note(symbol, 'stock', now)
+            return p
         fd = self._feed()
         if fd is not None:
             v = fd.price(symbol, now)
@@ -12123,6 +12169,9 @@ class TradeManager:
         bk = forced_book(book)
         if not S or sd not in ('LONG', 'SHORT') or not bk:
             return {'ok': False, 'status': 'rejected', 'reason': 'невірні параметри'}
+        _sg = stock_guard(S, bk)
+        if _sg:
+            return {'ok': False, 'status': 'rejected', 'mode': bk, 'reason': _sg}
         is_shadow = bk == 'paper'
         tag = '🧪 paper' if is_shadow else '🏦 реальна'
         with self._lock:
@@ -12298,6 +12347,13 @@ class TradeManager:
                                              self._is_tradeable(symbol),
                                              at_limit, test_mode,
                                              self._settings.get('max_open_positions', 10))
+        _sg = stock_guard(symbol, 'real' if book == 'real' else 'paper')
+        if _sg and book == 'real' and not forced:
+            # авто-маршрут дав реальну — для акції лише paper
+            book = 'paper' if test_mode else None
+            _sg = stock_guard(symbol, 'paper') if book else _sg
+        if _sg:
+            return {'ok': False, 'reason': _sg}
         if book is None:
             return {'ok': False, 'reason': f'{symbol}: {book_why}'}
 
@@ -12552,6 +12608,11 @@ class TradeManager:
     
     # Group category → the per-USER opt-in pref that gates the private copy.
     _CATEGORY_PREF = {'trades': 'notify_trades'}
+
+    def _paper_close_tg_on(self) -> bool:
+        """🧪 Чи шле повідомлення про закриття тестової угоди. Бот — так завжди
+        (тумблер теми); 👤 TM користувача перекриває своїм вибором у кабінеті."""
+        return True
 
     def _notify(self, msg: str, is_test: bool = False, category: Optional[str] = None):
         """Send a Telegram notification — professionally routed, NO duplication.

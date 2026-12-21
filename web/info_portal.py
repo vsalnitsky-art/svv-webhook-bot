@@ -34,6 +34,7 @@ from html import escape as _html_escape
 
 IWL_MAX = 20                 # стеля особистого списку (вимога 08.11)
 IWL_DEFAULT = ('BTCUSDT', 'ETHUSDT')
+SWL_MAX = 20                 # 📈 21.12: стеля фондового списку (окремо від крипти)
 # 1m/5m прибрано з графіка, 1m — з VOB (вимога 08.11: надто шумно і важко).
 CHART_TFS = ('5m', '15m', '1h', '4h', '1d')   # 16.12: 30m прибрано   # 02.12: + 5m
 OB_TFS = ('15m', '1h', '4h')
@@ -77,6 +78,43 @@ _thread = None
 
 
 # ── ЧИСТІ функції ─────────────────────────────────────────────────────────
+def _sm():
+    """📈 21.12: модуль фондових активів (без пакетного імпорту, як інші сусіди)."""
+    try:
+        from detection import stock_market as m
+        return m
+    except Exception:
+        import importlib.util, os, sys
+        m = sys.modules.get('detection.stock_market')
+        if m is None:
+            p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'detection', 'stock_market.py')
+            spec = importlib.util.spec_from_file_location('detection.stock_market', p)
+            m = importlib.util.module_from_spec(spec)
+            sys.modules['detection.stock_market'] = m
+            spec.loader.exec_module(m)
+        return m
+
+
+def is_stock(s):
+    try:
+        return _sm().is_stock(s)
+    except Exception:
+        return False
+
+
+def swl_norm(lst, cap=SWL_MAX):
+    """ЧИСТА: фондовий список кабінету — `<TICKER>.US`, без дублів, стеля."""
+    out = []
+    for x in (lst or []):
+        s = _sm().stock_norm(x)
+        if s and s not in out:
+            out.append(s)
+        if len(out) >= cap:
+            break
+    return out
+
+
 def norm_symbol(s):
     s = str(s or '').upper().strip().replace('/', '').replace('-', '').replace('_', '')
     if s and not s.endswith('USDT') and s.isalnum() and len(s) <= 12:
@@ -420,6 +458,8 @@ def _imb_sub_split(sym, tf, t_ms):
     key = (sym, tf, int(t_ms))
     if key in _imb_split:
         return _imb_split[key]
+    if is_stock(sym):
+        return None                       # 📈 підсвічок біржі для акцій немає → Pine-фолбек
     from detection.imbalance import pine_sub_minutes, split_from_subbars
     bs = bar_sec(tf)
     sub = pine_sub_minutes(bs)
@@ -1316,6 +1356,19 @@ def rows_for(symbols, sc=None):
     sc = sc or _scanner()
     uni = set(universe(sc))
     rows = []
+    for sym in [x for x in (symbols or []) if is_stock(x)][:SWL_MAX]:
+        q = None
+        try:
+            q = _sm().quote(sym)
+        except Exception:
+            q = None
+        rows.append({'symbol': sym, 'price': (q or {}).get('price'),
+                     'chg24': (q or {}).get('chg_pct'), 'src': 'stock', 'market': 'stock',
+                     'name': (q or {}).get('name') or _sm().name_of(sym),
+                     'state': (q or {}).get('state'), 'exchange': (q or {}).get('exchange'),
+                     'open_at': (q or {}).get('open_at'), 'close_at': (q or {}).get('close_at'),
+                     'next_open': (q or {}).get('next_open'),
+                     'err': '' if q else (_sm().quote_err(sym) or '⏳ котирування')})
     for sym in iwl_norm(symbols):
         src = 'bot' if sym in uni else 'ext'
         tf = defaults(sc)['tf'] if sc else '15m'
@@ -1407,12 +1460,18 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     # ⚪ POC (16.12): вимкнено (`poc=False`) → не просимо і не рахуємо взагалі.
     # None — старий клієнт без параметра (як раніше, рахуємо).
     poc_on = poc is None or bool(poc)
+    _stk = is_stock(sym)
+    if _stk:
+        # 📈 21.12: акція — POC / розклад обсягу / ⚠ сигнали рахуються з даних
+        # крипто-бірж, для акцій їх немає
+        sym = _sm().stock_norm(sym)
+        poc_on, vol, anom = False, False, False
     if not poc_on:
         poc_unwant(norm_symbol(sym))
     sym = norm_symbol(sym)
     if not sc:
         return {'ok': False, 'reason': 'сканер бота недоступний'}
-    if not valid_symbol(sym):
+    if not (valid_symbol(sym) or _stk):
         return {'ok': False, 'reason': (sym or "?") + ' — некоректна назва монети'}
     dfl = defaults(sc)
     tf = norm_tf(tf, CHART_TFS, dfl['tf'])
@@ -1426,7 +1485,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     sbr_tf = sbr_tf_norm(sbr_tf)
     sbr_eff = sbr_tf                                       # TF, на якому рахуємо SBR (1H / 4H)
     _vc = vsv_chart_cfg() or {}
-    vsv_tf = _vc.get('vsv_tf') if sym == _vc.get('vsv_symbol') else None
+    vsv_tf = _vc.get('vsv_tf') if (sym == _vc.get('vsv_symbol') and not _stk) else None
     # 🏁 High/Low — свій TF кабінету (24.11); без вибору — як у боті
     _shl_tf = norm_tf(shl_tfv, HL_TFS, shl_tf(sc))
     # ⚠ сигнали «Аномалії обсягу» на графіку (24.11): монету веде рушій ШІ, поки
@@ -1494,6 +1553,8 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         reason = ''
     elif err:
         reason = err
+    elif _stk:
+        reason = '⏳ завантаження свічок ' + tf.upper() + ' (' + _sm().SRC + ')'
     elif in_bot:
         reason = '⏳ завантаження барів ' + tf.upper()
     else:
@@ -1525,7 +1586,18 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
         'pd': _pd(sc, sym), 'poc': poc, 'poc_state': _st, 'shl': shl, 'ts': now,
         'vsplit': vsplit, 'vol_wait': vol_wait, 'shl_tf': _shl_tf,
         'anom_sig': anom_marks_of(sym, ohlc) if anom else [],
+        'market': 'stock' if _stk else 'crypto',
     }
+    if _stk:
+        payload['src'] = 'stock'
+        try:
+            _q = _sm().quote(sym) or {}
+        except Exception:
+            _q = {}
+        payload['stock'] = {'name': _q.get('name') or _sm().name_of(sym),
+                            'state': _q.get('state'), 'exchange': _q.get('exchange'),
+                            'next_open': _q.get('next_open'), 'open_at': _q.get('open_at'),
+                            'close_at': _q.get('close_at'), 'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
     if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
         return payload                 # «рахується» не кешуємо
@@ -1575,10 +1647,15 @@ def user_info(prefs, uni, dfl=None):
     if wl is None:                       # перший вхід — стартовий набір
         wl = list(IWL_DEFAULT)
     wl = iwl_norm(wl)
-    sel = norm_symbol(info.get('sel'))
-    if sel not in wl:
-        sel = wl[0] if wl else ''
-    return {'wl': wl, 'sel': sel,
+    swl = info.get('swl')
+    if swl is None:                      # 📈 21.12: перший показ — ТОП-10 акцій
+        swl = [t + '.US' for t in _sm().TOP10]
+    swl = swl_norm(swl)
+    _s = info.get('sel')
+    sel = _sm().stock_norm(_s) if is_stock(_s) else norm_symbol(_s)
+    if sel not in wl and sel not in swl:
+        sel = wl[0] if wl else (swl[0] if swl else '')
+    return {'wl': wl, 'swl': swl, 'swl_max': SWL_MAX, 'sel': sel,
             'tf': norm_tf(info.get('tf'), CHART_TFS, dfl['tf']),
             'ob_tf': norm_tf(info.get('ob_tf'), OB_TFS, dfl['ob_tf'], allow_off=True),
             # Персональний дефолт InfoSite не залежить від TF VOB головного бота.
@@ -1644,10 +1721,34 @@ def apply_change(cur, body, uni):
     """ЧИСТА: зміна особистих даних з тіла запиту {add|remove|set|sel|tf|ob_tf|vob_tf}."""
     out = dict(cur)
     wl = list(cur.get('wl') or [])
+    swl = list(cur.get('swl') or [])
     sel = cur.get('sel') or ''
     err = ''
     if 'set' in body:
         wl = iwl_norm(body.get('set') or [])
+    if 'set_stock' in body:
+        swl = swl_norm(body.get('set_stock') or [])
+    _mk = str(body.get('market') or '').lower()
+    if body.get('add') and (_mk == 'stock' or is_stock(body.get('add'))):
+        # 📈 21.12: фондовий актив — окремий список
+        s = _sm().stock_norm(body.pop('add'))
+        if not s:
+            err = 'некоректний тикер (приклад: AAPL, NVDA, BRK.B)'
+        elif s not in swl:
+            if len(swl) >= SWL_MAX:
+                err = f'максимум {SWL_MAX} активів'
+            else:
+                swl.append(s)
+                sel = s
+        else:
+            sel = s
+    if body.get('remove') and is_stock(body.get('remove')):
+        s = _sm().stock_norm(body.pop('remove'))
+        swl = [x for x in swl if x != s]
+    if 'sel' in body and is_stock(body.get('sel')):
+        s = _sm().stock_norm(body.pop('sel'))
+        if s in swl:
+            sel = s
     if body.get('add'):
         s = norm_symbol(body['add'])
         if not valid_symbol(s):
@@ -1665,8 +1766,8 @@ def apply_change(cur, body, uni):
         s = norm_symbol(body.get('sel'))
         if s in wl:
             sel = s
-    if sel not in wl:
-        sel = wl[0] if wl else ''
+    if sel not in wl and sel not in swl:
+        sel = wl[0] if wl else (swl[0] if swl else '')
     if 'tf' in body:
         out['tf'] = norm_tf(body.get('tf'), CHART_TFS, cur.get('tf') or '15m')
     if 'ob_tf' in body:
@@ -1714,6 +1815,7 @@ def apply_change(cur, body, uni):
         cs.update({k: bool(v) for k, v in body['sig_show'].items() if k in SIG_KINDS})
         out['sig_show'] = cs
     out['wl'], out['sel'] = wl, sel
+    out['swl'] = swl_norm(swl)
     return out, err
 
 
@@ -4124,7 +4226,7 @@ def register_info_portal(app):
             return _no('sec_terminal')
         """Монети WATCHLIST бота — підказка при додаванні (дані вже пораховані).
         Додати можна й будь-яку іншу USDT-монету — її порахує фоновий потік."""
-        return jsonify({'ok': True, 'symbols': sorted(universe()),
+        return jsonify({'ok': True, 'symbols': sorted(universe()), 'stocks': _sm().catalog(),
                         'tfs': list(CHART_TFS), 'ob_tfs': list(OB_TFS),
                         'vob_tfs': list(VOB_TFS), 'hl_tfs': list(HL_TFS), 'sbr_chart_tfs': list(SBR_CHART_TFS), 'poc_days': list(POC_DAYS),
                         'poc_tfs': list(POC_TFS)})
@@ -4321,7 +4423,7 @@ def register_info_portal(app):
                 # ✏️ 01.12: монета пішла з WATCHLIST → її малюнки теж
                 try:
                     from web import user_drawings
-                    user_drawings.sync_watchlist(u.id, cur.get('wl') or [])
+                    user_drawings.sync_watchlist(u.id, list(cur.get('wl') or []) + list(cur.get('swl') or []))
                 except Exception:
                     pass
             sbr_subs_invalidate()
@@ -4343,7 +4445,8 @@ def register_info_portal(app):
             return jsonify({'ok': False, 'error': 'auth_required'}), 401
         if not _perms(u).get('sec_terminal'):
             return jsonify({'ok': False, 'error': 'no_perm'}), 403
-        wl = list(((_load_prefs(u) or {}).get('info') or {}).get('wl') or [])
+        _ui = user_info(_load_prefs(u), [])
+        wl = list(_ui.get('wl') or []) + list(_ui.get('swl') or [])   # 📈 21.12: і акції
         if request.method == 'POST':
             body = request.get_json(silent=True) or {}
             ok, err, store = user_drawings.set_coin(u.id, body.get('symbol'), body.get('items'), wl)

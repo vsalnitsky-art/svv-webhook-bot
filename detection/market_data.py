@@ -131,6 +131,16 @@ class MarketData:
         the function returns what's available rather than failing — callers
         can detect short returns by checking len() vs limit.
         """
+        # 📈 21.12: фондовий актив (`AAPL.US`) — свічки Yahoo Finance у ТОМУ САМОМУ
+        # форматі; крипто-назви ніколи не закінчуються на «.US».
+        if str(symbol or '').upper().endswith('.US'):
+            try:
+                from detection import stock_market as _sm
+            except Exception:
+                import stock_market as _sm
+            if _sm.is_stock(symbol):
+                self._sources['klines'] = _sm.SRC
+                return _sm.fetch_klines(symbol, limit=limit, interval=interval)
         # Try each provider in order. Each provider call returns either a
         # full chronological array (oldest→newest) or None on failure.
         candles = self._fetch_bybit(symbol, limit, interval)

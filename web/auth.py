@@ -2244,6 +2244,7 @@ def register_auth_routes(app):
             'tg_linked': bool(tgc), 'bot_ok': _bot_ok,
             'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
+            'ntf_paper': bool(_prefs.get('notify_paper_close', True)),
             'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')
                           or _pm.get('term_paper') or _pm.get('term_real')),
             # 🔐 15.12: ключі API — ЛИШЕ в кабінеті і ЛИШЕ для реальних угод
@@ -2295,7 +2296,8 @@ def register_auth_routes(app):
         u = current_user()
         prefs = _load_prefs(u)
         keys = ('notify_btc', 'notify_funding', 'notify_opportunity',
-                'notify_spike', 'notify_trades')
+                'notify_spike', 'notify_trades', 'notify_paper_close')
+        _dflt = {'notify_paper_close': True}     # 🧪 21.12: деф. увімкнено
         if request.method == 'POST':
             d = request.get_json(silent=True) or {}
             for k in keys:
@@ -2304,7 +2306,7 @@ def register_auth_routes(app):
             _update_user(u.id, prefs=json.dumps(prefs)[:20000])
         out = {'ok': True, 'tg_linked': bool(getattr(u, 'telegram_chat_id', None))}
         for k in keys:
-            out[k] = bool(prefs.get(k))
+            out[k] = bool(prefs.get(k, _dflt.get(k, False)))
         return jsonify(out)
 
     @app.route('/api/me/tg-link', methods=['GET', 'POST'])

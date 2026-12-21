@@ -1949,3 +1949,9 @@ body.pp-none .pm-pp{display:none!important}
 .tp-dlg-reset{border:1px solid var(--line);background:transparent;color:var(--txt)}.tp-dlg-ok{border:0;background:var(--txt);color:var(--bg)}
 .tp-layer.panel-open .tp-chip{right:362px}
 @media (max-width:760px){.tp-layer.panel-open .tp-chip{right:76px}.tp-panel{right:8px;left:8px;width:auto}.tp-chip{right:64px}}
+
+/* 📈 21.12: вкладки Watchlist Крипто / Фондові + іконка акції */
+.iw-mkt{display:flex;gap:4px;padding:6px 12px 0}.iw-mkt button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:27px;border:1px solid var(--line);border-radius:5px;background:var(--surface);color:var(--muted);font:600 11px var(--font);cursor:pointer;transition:background .14s,color .14s,border-color .14s}.iw-mkt button:hover{color:var(--txt)}.iw-mkt button.on{color:var(--txt);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}.iw-mkt-n{font:500 9px var(--mono);color:var(--muted);padding:1px 5px;border-radius:8px;background:var(--elev)}
+.stk-ic{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;padding:0 3px;border-radius:5px;margin-right:6px;font:700 8px var(--mono);letter-spacing:-.02em;color:#fff;background:hsl(var(--stk-h,210) 45% 32%);border:1px solid hsl(var(--stk-h,210) 50% 45%);vertical-align:middle}
+.stk-st{font-size:8px!important;margin-left:5px!important}.stk-st.open{color:var(--long)!important}.stk-st.closed{color:var(--muted)!important}
+.iw-stk-note{font:500 10px var(--font);color:var(--muted);margin-left:6px}

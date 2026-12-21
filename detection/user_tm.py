@@ -142,6 +142,18 @@ def _connector_for(uid):
         return None
 
 
+
+def paper_close_tg_of(prefs) -> bool:
+    """ЧИСТА: вибір «закриття тестової угоди → Telegram» з prefs користувача
+    (рядок JSON або dict). Немає вибору → ТАК (дефолт, вимога 21.12)."""
+    import json as _j
+    try:
+        p = _j.loads(prefs) if isinstance(prefs, str) else (prefs or {})
+    except Exception:
+        p = {}
+    v = (p or {}).get('notify_paper_close')
+    return True if v is None else bool(v)
+
 class UserTradeManager(TradeManager):
     """Trade Manager конкретного користувача (див. докстрінг модуля)."""
 
@@ -281,10 +293,16 @@ class UserTradeManager(TradeManager):
             from web.auth import get_user_by_id
             u = get_user_by_id(self.owner_uid)
             cid = getattr(u, 'telegram_chat_id', None) if u else None
+            self._pc_tg = paper_close_tg_of(getattr(u, 'prefs', None)) if u else True
         except Exception:
             cid = None
         self._chat = (cid, time.time())
         return cid
+
+    def _paper_close_tg_on(self) -> bool:
+        """👤 21.12: тумблер кабінету «закриття тестової угоди → Telegram»."""
+        self._chat_id()                         # оновлює і вибір (кеш CHAT_TTL)
+        return bool(getattr(self, '_pc_tg', True))
 
     def _send_personal(self, msg: str) -> None:
         cid = self._chat_id()

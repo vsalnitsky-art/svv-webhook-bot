@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=318',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=320',
     'i18n.js?v=275'))
 
 
@@ -542,6 +542,10 @@ async function saventf(){
   const nb=document.getElementById('nbtc'),nf=document.getElementById('nfnd');if(!nb||!nf)return;
   const d=await post('/api/me/notify',{notify_btc:nb.checked,notify_funding:nf.checked});
   toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
+async function savepc(){
+  const b=document.getElementById('npc');if(!b)return;
+  const d=await post('/api/me/notify',{notify_paper_close:b.checked});
+  toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
 const TRB={paper:'🧪 paper',real:'🏦 реальна'};
 async function trload(){
   const el=document.getElementById('trs');if(!el)return;
@@ -687,7 +691,12 @@ def render_cabinet(c, info_url):
         ntf = ('<section class="card"><div class="card-h">🔔 Сповіщення в Telegram</div>'
                '<p class="note" style="margin:0">Ринкові сигнали приходять у <b>Telegram-групу</b>, особисті '
                '(🔔 SBR, ⚠ Аномалії обсягу) — у приватний чат бота; підписки по монетах — у '
-               'WATCHLIST на головній сторінці.</p></section>'
+               'WATCHLIST на головній сторінці.</p>'
+               + ('<div class="cab-row" style="margin-top:12px"><div class="t"><b>🧪 Закриття тестової угоди</b>'
+                  '<small>Повідомлення в Telegram, коли ваша тестова угода закрилась.</small></div>'
+                  f'<label class="sw"><input type="checkbox" id="npc" {"checked" if c.get("ntf_paper", True) else ""} onchange="savepc()"><span class="tr"></span></label></div>'
+                  if c.get('trade') else '')
+               + '</section>'
                # 👥 07.12: вступ у Telegram-групу — САМ користувач, кнопкою
                '<section class="card" id="grp"><div class="card-h">👥 Telegram-група спільноти</div>'
                '<div id="grps" class="note">⏳ …</div><div id="grpb" class="btns"></div>'
