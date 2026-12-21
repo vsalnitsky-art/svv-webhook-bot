@@ -1,4 +1,8 @@
-"""💱 Forex і метали для кабінету інфосайту (вимога 21.12, друга правка).
+"""💱 Forex, метали і 📊 індекси для кабінету інфосайту (вимога 21.12, друга / третя правка).
+
+Індекси (NAS100, SPX500, US30, US2000, GER40/DE40/DAX, UK100, FRA40, EU50, JP225):
+США і Японія — ф'ючерси CME (розклад Globex = як у металів), Європа — сам індекс
+у години своєї біржі (`EXCH`). Шукаються за будь-яким синонімом (`IDX_ALIAS`).
 
 Дослівно: «Мені потрібно щось такого типу [Forex у TradingView] і видали ці 10
 активів [акції], додай наприклад золото і срібло». Акції США ПРИБРАНО: вкладка
@@ -36,7 +40,7 @@ CCY = ('USD', 'EUR', 'GBP', 'JPY', 'CHF', 'AUD', 'CAD', 'NZD', 'SEK', 'NOK', 'DK
 METALS = {'XAU': ('GC=F', 'Золото', 'COMEX GC'), 'XAG': ('SI=F', 'Срібло', 'COMEX SI'),
           'XPT': ('PL=F', 'Платина', 'NYMEX PL'), 'XPD': ('PA=F', 'Паладій', 'NYMEX PA')}
 # перший показ Watchlist — золото, срібло і пари з котируванням у USD (по них можна торгувати)
-TOP10 = ('XAUUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'AUDUSD', 'NZDUSD')
+TOP10 = ('XAUUSD', 'XAGUSD', 'EURUSD', 'GBPUSD', 'AUDUSD', 'NZDUSD', 'NAS100', 'GER40')
 CATALOG = {
     'XAUUSD': 'Золото (COMEX GC)', 'XAGUSD': 'Срібло (COMEX SI)',
     'XPTUSD': 'Платина (NYMEX PL)', 'XPDUSD': 'Паладій (NYMEX PA)',
@@ -46,6 +50,36 @@ CATALOG = {
     'AUDJPY': 'AUD/JPY', 'USDPLN': 'USD/PLN', 'USDTRY': 'USD/TRY',
 }
 HOLIDAYS = ((12, 25), (1, 1))
+
+# 📊 21.12 (третя правка): ІНДЕКСИ — «NAS100 / GER40 / DE40 / DAX…» (вимога).
+# ключ → (тикер Yahoo, назва, сесія, валюта котирування, TradingView, синоніми).
+# США — ф'ючерси CME (торгуються майже цілодобово, як CFD-індекси брокерів);
+# Європа — сам індекс (ф'ючерсів FDAX тощо Yahoo не віддає) у години своєї біржі.
+INDICES = {
+    'NAS100': ('NQ=F', 'Nasdaq 100 (CME NQ)', 'cme', 'USD', 'OANDA:NAS100USD',
+               ('NAS100', 'US100', 'NDX', 'NASDAQ', 'NASDAQ100', 'USTEC', 'NQ', 'NAS100USD')),
+    'SPX500': ('ES=F', 'S&P 500 (CME ES)', 'cme', 'USD', 'OANDA:SPX500USD',
+               ('SPX500', 'US500', 'SPX', 'SP500', 'SNP500', 'ES', 'SPX500USD')),
+    'US30': ('YM=F', 'Dow Jones 30 (CBOT YM)', 'cme', 'USD', 'OANDA:US30USD',
+             ('US30', 'DJI', 'DOW', 'DOWJONES', 'DJ30', 'WS30', 'YM', 'US30USD')),
+    'US2000': ('RTY=F', 'Russell 2000 (CME RTY)', 'cme', 'USD', 'OANDA:US2000USD',
+               ('US2000', 'RUT', 'RUSSELL', 'RUSSELL2000', 'RTY', 'US2000USD')),
+    'GER40': ('^GDAXI', 'DAX 40 (Xetra)', 'xetra', 'EUR', 'OANDA:DE30EUR',
+              ('GER40', 'DE40', 'DAX', 'DAX40', 'GER30', 'DE30', 'GDAXI', 'DE30EUR', 'DE40EUR')),
+    'UK100': ('^FTSE', 'FTSE 100 (LSE)', 'lse', 'GBP', 'OANDA:UK100GBP',
+              ('UK100', 'FTSE', 'FTSE100', 'UKX', 'UK100GBP')),
+    'FRA40': ('^FCHI', 'CAC 40 (Euronext Paris)', 'paris', 'EUR', 'OANDA:FR40EUR',
+              ('FRA40', 'FR40', 'CAC', 'CAC40', 'FCHI', 'FR40EUR')),
+    'EU50': ('^STOXX50E', 'Euro Stoxx 50', 'xetra', 'EUR', 'OANDA:EU50EUR',
+             ('EU50', 'EUSTX50', 'STOXX50', 'SX5E', 'EUROSTOXX', 'EU50EUR')),
+    'JP225': ('NIY=F', 'Nikkei 225 (CME NIY, JPY)', 'cme', 'JPY', 'OANDA:JP225USD',
+              ('JP225', 'JPN225', 'NIKKEI', 'NIKKEI225', 'N225', 'NKY')),
+}
+IDX_ALIAS = {al: k for k, v in INDICES.items() for al in v[5]}
+# години бірж (місцевий час) і свята, коли біржа зачинена
+EXCH = {'xetra': ('Europe/Berlin', (9, 0), (17, 30), ((12, 24), (12, 25), (12, 26), (12, 31), (1, 1))),
+        'lse': ('Europe/London', (8, 0), (16, 30), ((12, 25), (12, 26), (1, 1))),
+        'paris': ('Europe/Paris', (9, 0), (17, 30), ((12, 24), (12, 25), (12, 26), (12, 31), (1, 1)))}
 
 _PAIR_RE = re.compile(r'^[A-Z]{6}$')
 
@@ -75,10 +109,21 @@ def _pair_ok(p) -> bool:
     return b in CCY and q in CCY and b != q
 
 
+def _idx_ok(t) -> bool:
+    return t in INDICES
+
+
 def is_stock(sym) -> bool:
-    """Історична назва: True для активу Forex / метал (`EURUSD.FX`)."""
+    """Історична назва: True для активу Forex / метал / індекс (`EURUSD.FX`, `NAS100.FX`)."""
     s = str(sym or '').upper()
-    return s.endswith(SUFFIX) and _pair_ok(s[:-len(SUFFIX)])
+    if not s.endswith(SUFFIX):
+        return False
+    t = s[:-len(SUFFIX)]
+    return _pair_ok(t) or _idx_ok(t)
+
+
+def is_index(sym) -> bool:
+    return ticker_of(sym) in INDICES
 
 
 def ticker_of(sym) -> str:
@@ -87,14 +132,18 @@ def ticker_of(sym) -> str:
 
 
 def stock_norm(x) -> str:
-    """'eurusd' / 'EUR/USD' / 'OANDA:XAUUSD' / 'XAUUSD.FX' → 'EURUSD.FX'; інакше ''."""
+    """'eurusd' / 'EUR/USD' / 'OANDA:XAUUSD' / 'DAX' / 'DE40' / 'NAS100' → 'EURUSD.FX' /
+    'GER40.FX' / 'NAS100.FX'; інакше ''."""
     s = str(x or '').upper().strip().replace(' ', '')
     if ':' in s:
         s = s.split(':', 1)[1]
     if s.endswith(SUFFIX):
         s = s[:-len(SUFFIX)]
-    for ch in ('/', '-', '_', '.'):
+    s = s.lstrip('^')
+    for ch in ('/', '-', '_', '.', '&'):
         s = s.replace(ch, '')
+    if s in IDX_ALIAS:
+        return IDX_ALIAS[s] + SUFFIX
     if s in ('GOLD',):
         s = 'XAUUSD'
     if s in ('SILVER',):
@@ -103,34 +152,58 @@ def stock_norm(x) -> str:
 
 
 def kind_of(sym) -> str:
-    """'metal' | 'fx' | ''."""
+    """'metal' | 'fx' | 'cme' | 'xetra' | 'lse' | 'paris' | ''."""
     p = ticker_of(sym)
+    if p in INDICES:
+        return INDICES[p][2]
     if not _pair_ok(p):
         return ''
     return 'metal' if p[:3] in METALS else 'fx'
 
 
+def quote_ccy(sym) -> str:
+    p = ticker_of(sym)
+    if p in INDICES:
+        return INDICES[p][3]
+    return p[3:] if _pair_ok(p) else ''
+
+
 def usd_quoted(sym) -> bool:
-    """Пара з котируванням у USD (P&L одразу в доларах) — лише по них угоди."""
-    return is_stock(sym) and ticker_of(sym).endswith('USD')
+    """Котирування в USD (P&L одразу в доларах) — лише по таких активах угоди."""
+    return is_stock(sym) and quote_ccy(sym) == 'USD'
 
 
 def yahoo_ticker(sym) -> str:
     p = ticker_of(sym)
+    if p in INDICES:
+        return INDICES[p][0]
     if p[:3] in METALS:
         return METALS[p[:3]][0]
     return p + '=X'
 
 
+def tv_symbol(sym) -> str:
+    p = ticker_of(sym)
+    if p in INDICES:
+        return INDICES[p][4]
+    return 'OANDA:' + p
+
+
 def name_of(sym) -> str:
     p = ticker_of(sym)
+    if p in INDICES:
+        return INDICES[p][1]
     return CATALOG.get(p) or (p[:3] + '/' + p[3:] if _pair_ok(p) else '')
 
 
 def catalog():
-    return [{'symbol': t + SUFFIX, 'ticker': t, 'name': n, 'top': t in TOP10,
-             'kind': kind_of(t + SUFFIX), 'tradable': t.endswith('USD')}
-            for t, n in CATALOG.items()]
+    out = [{'symbol': t + SUFFIX, 'ticker': t, 'name': n, 'top': t in TOP10,
+            'kind': kind_of(t + SUFFIX), 'tradable': t.endswith('USD')}
+           for t, n in CATALOG.items()]
+    out += [{'symbol': t + SUFFIX, 'ticker': t, 'name': v[1], 'top': t in TOP10,
+             'kind': v[2], 'index': True, 'tradable': v[3] == 'USD',
+             'aliases': list(v[5][:6]), 'tv': v[4]} for t, v in INDICES.items()]
+    return out
 
 
 def default_list():
@@ -148,6 +221,10 @@ def _ny():
 def _windows(kind, now, ny):
     """Сесії (start, end) у межах ~±9 діб навколо now, без закриття на свята."""
     from datetime import datetime, timedelta
+    if kind in EXCH:
+        return _exch_windows(kind, now)
+    if kind == 'cme':
+        kind = 'metal'                           # CME Globex: той самий розклад, що метали
     d0 = datetime.fromtimestamp(now, ny).date() - timedelta(days=9)
     out = []
     for i in range(0, 20):
@@ -188,12 +265,33 @@ def _windows(kind, now, ny):
     return sorted(w for w in out if w[1] > w[0])
 
 
+def _exch_windows(kind, now):
+    """Сесії біржі (пн–пт, місцевий час, без свят біржі) у межах ±9 діб."""
+    from datetime import datetime, timedelta
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(EXCH[kind][0])
+    except Exception:
+        return []
+    _tz, (h0, m0), (h1, m1), hol = EXCH[kind]
+    d0 = datetime.fromtimestamp(now, tz).date() - timedelta(days=9)
+    out = []
+    for i in range(0, 20):
+        day = d0 + timedelta(days=i)
+        if day.weekday() > 4 or (day.month, day.day) in hol:
+            continue
+        st = datetime(day.year, day.month, day.day, h0, m0, tzinfo=tz).timestamp()
+        en = datetime(day.year, day.month, day.day, h1, m1, tzinfo=tz).timestamp()
+        out.append((st, en))
+    return out
+
+
 def session_state(sym, now=None):
     """ЧИСТА: стан ринку за РОЗКЛАДОМ (не за даними джерела) → {state 'open'|'closed',
     open_at, close_at, next_open, weekend, holiday, kind}. Сторінка порівнює ці
     моменти з годинником ПК; сервер — з time.time()."""
     now = time.time() if now is None else float(now)
-    kind = sym if sym in ('fx', 'metal') else kind_of(sym)
+    kind = sym if sym in ('fx', 'metal', 'cme') or sym in EXCH else kind_of(sym)
     ny = _ny()
     if not kind or ny is None:
         return {'state': 'unknown', 'kind': kind}
@@ -201,6 +299,13 @@ def session_state(sym, now=None):
     ws = _windows(kind, now, ny)
     d = datetime.fromtimestamp(now, ny)
     hol = (d.month, d.day) in HOLIDAYS
+    if kind in EXCH:
+        try:
+            from zoneinfo import ZoneInfo
+            d = datetime.fromtimestamp(now, ZoneInfo(EXCH[kind][0]))
+        except Exception:
+            pass
+        hol = (d.month, d.day) in EXCH[kind][3]
     for i, (st, en) in enumerate(ws):
         if st <= now < en:
             nxt = ws[i + 1][0] if i + 1 < len(ws) else None
@@ -209,7 +314,10 @@ def session_state(sym, now=None):
     fut = [w for w in ws if w[0] > now]
     st, en = fut[0] if fut else (None, None)
     nxt = fut[1][0] if len(fut) > 1 else None
-    wk = d.weekday() == 5 or d.weekday() == 6 or (d.weekday() == 4 and d.hour >= 17)
+    if kind in EXCH:
+        wk = d.weekday() >= 5 or (d.weekday() == 4 and (d.hour, d.minute) >= EXCH[kind][2])
+    else:
+        wk = d.weekday() == 5 or d.weekday() == 6 or (d.weekday() == 4 and d.hour >= 17)
     return {'state': 'closed', 'open_at': st, 'close_at': en, 'next_open': nxt,
             'weekend': bool(wk), 'holiday': bool(hol), 'kind': kind}
 
@@ -332,7 +440,7 @@ def fetch_klines_ex(sym, limit=2000, interval='1h'):
         return (hit[1][-int(limit):] if hit[1] else None), hit[2]
     yi, rng, grp = _YI[tf]
     try:
-        bars, _meta = parse_chart(_chart(tk, yi, rng), grp, keep_flat=kind_of(sym) == 'fx')
+        bars, _meta = parse_chart(_chart(tk, yi, rng), grp, keep_flat=kind_of(sym) not in ('metal', 'cme'))
         if bars and tf != '1d':
             bars = align_bars(bars, {'5m': 300, '15m': 900, '1h': 3600, '4h': 14400}[tf])
         err = '' if bars else 'немає свічок'

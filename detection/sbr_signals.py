@@ -596,6 +596,27 @@ def fmt_price(p) -> str:
         return f'{v:,.2f}' if v >= 100 else (f'{v:.4f}' if v >= 1 else f'{v:.6f}')
 
 
+def _fx_closed(sym, now=None) -> bool:
+    """💱 21.12: Forex / метал / індекс (`*.FX`) поза сесією за розкладом — бари не
+    оновлюються, тож тягнути їх щоп'ять секунд немає сенсу."""
+    if not str(sym or '').upper().endswith('.FX'):
+        return False
+    try:
+        try:
+            from detection import stock_market as m
+        except Exception:
+            import stock_market as m
+        return m.session_state(sym, now).get('state') == 'closed'
+    except Exception:
+        return False
+
+
+def tg_label(symbol: str) -> str:
+    """Назва в Telegram: `EURUSD.FX` → `EURUSD` (хештег не рветься на крапці)."""
+    s = str(symbol or '').upper()
+    return s[:-3] if s.endswith('.FX') else s
+
+
 def tg_text(symbol: str, items: List[tuple]) -> str:
     """Текст Telegram (формат користувача 30.10):
 
@@ -615,7 +636,7 @@ def tg_text(symbol: str, items: List[tuple]) -> str:
     emo = '🟢' if side == 'LONG' else '🔴'
     return '\n'.join([
         f"🔔 <b>SBR</b> · {emo} <b>{side} #{head_sig['n']}</b>",
-        f"<b>#{symbol}</b> · <code>{tf_lbl}</code> · 📊 <b>{score:.2f}%</b>",
+        f"<b>#{tg_label(symbol)}</b> · <code>{tf_lbl}</code> · 📊 <b>{score:.2f}%</b>",
         f"🎯 Trigger: <code>{fmt_price(head_sig['trigger'])}</code>",
         f"🛑 SL: <code>{fmt_price(head_sig['sl'])}</code>",
     ])
@@ -910,6 +931,8 @@ class SbrEngine:
                 snap = (self._state.get(S) or {}).get(tf)
                 if snap and int(snap.get('closed_t') or 0) >= need_t:
                     continue
+                if snap and _fx_closed(S, now):
+                    continue                          # 💱 ринок закритий — нових барів не буде
                 f = self._fail.get(f'{S}|{tf}')
                 if f and now < f[1]:
                     continue

@@ -31,7 +31,7 @@ MAX_COIN_BYTES = 120_000   # стеля JSON однієї монети
 NUM_KEYS = ('t1', 'p1', 't2', 'p2', 'l1', 'l2', 't3', 'p3', 'l3')
 _COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
 _ID = re.compile(r'^[A-Za-z0-9_-]{1,40}$')
-_SYM = re.compile(r'^(?:[A-Z0-9]{2,30}|[A-Z]{6}\.FX)$')   # 💱 21.12: + Forex / метали EURUSD.FX
+_SYM = re.compile(r'^(?:[A-Z0-9]{2,30}|[A-Z0-9]{3,8}\.FX)$')   # 💱 21.12: + Forex / метали / індекси (EURUSD.FX, NAS100.FX)
 
 
 def db_key(uid) -> str:

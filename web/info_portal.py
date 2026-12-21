@@ -1384,7 +1384,7 @@ def rows_for(symbols, sc=None):
                      'state': ss.get('state'), 'kind': ss.get('kind'),
                      'open_at': ss.get('open_at'), 'close_at': ss.get('close_at'),
                      'next_open': ss.get('next_open'), 'weekend': ss.get('weekend'),
-                     'holiday': ss.get('holiday'), 'tradable': _sm().usd_quoted(sym),
+                     'holiday': ss.get('holiday'), 'tradable': _sm().usd_quoted(sym), 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
                      'err': '' if q else (_sm().quote_err(sym) or '⏳ котирування')})
     for sym in iwl_norm(symbols):
         src = 'bot' if sym in uni else 'ext'
@@ -1619,7 +1619,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
                             'state': _ss.get('state'), 'kind': _ss.get('kind'),
                             'next_open': _ss.get('next_open'), 'open_at': _ss.get('open_at'),
                             'close_at': _ss.get('close_at'), 'weekend': _ss.get('weekend'),
-                            'holiday': _ss.get('holiday'), 'tradable': _sm().usd_quoted(sym),
+                            'holiday': _ss.get('holiday'), 'tradable': _sm().usd_quoted(sym), 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
                             'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
     if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
@@ -1638,8 +1638,8 @@ def sbr_norm(raw, wl=None):
     = немає підписки."""
     out = {}
     for k, v in (raw or {}).items() if isinstance(raw, dict) else []:
-        S = norm_symbol(k)
-        if not valid_symbol(S) or (wl is not None and S not in wl):
+        S = _sm().stock_norm(k) if is_stock(k) else norm_symbol(k)   # 💱 21.12: + Forex / індекси
+        if not (valid_symbol(S) or is_stock(S)) or (wl is not None and S not in wl):
             continue
         tfs = [t for t in SBR_SUB_TFS if t in [str(x).lower() for x in (v or [])]]
         if tfs:
@@ -1693,7 +1693,7 @@ def user_info(prefs, uni, dfl=None):
             'poc_days': poc_norm(info.get('poc_days'), info.get('poc_tf'))[0],
             'poc_tf': poc_norm(info.get('poc_days'), info.get('poc_tf'))[1],
             # 🔔 особисті SBR-сповіщення в Telegram (вимога 09.11)
-            'sbr': sbr_norm(info.get('sbr'), wl),
+            'sbr': sbr_norm(info.get('sbr'), list(wl) + list(swl)),
             # ⚠ особисті сповіщення «Аномалії обсягу» (вимога 18.11)
             'anom': anom_norm(info.get('anom'), wl),
             # ⚠ вигляд повідомлення: коротке (деф.) | повне (вимога 24.11)
@@ -1753,7 +1753,7 @@ def apply_change(cur, body, uni):
         # 💱 21.12: Forex / метал — окремий список
         s = _sm().stock_norm(body.pop('add'))
         if not s:
-            err = 'некоректна пара (приклад: EURUSD, XAUUSD, XAGUSD)'
+            err = 'некоректний актив (приклад: EURUSD, XAUUSD, NAS100, GER40)'
         elif s not in swl:
             if len(swl) >= SWL_MAX:
                 err = f'максимум {SWL_MAX} активів'
@@ -1808,14 +1808,15 @@ def apply_change(cur, body, uni):
             body.get('poc_days', cur.get('poc_days')), body.get('poc_tf', cur.get('poc_tf')))
     sbr = dict(cur.get('sbr') or {})
     if isinstance(body.get('sbr'), dict):        # {symbol, tfs: ['1h','4h']}
-        S = norm_symbol(body['sbr'].get('symbol'))
+        _bs = body['sbr'].get('symbol')
+        S = _sm().stock_norm(_bs) if is_stock(_bs) else norm_symbol(_bs)
         tfs = sbr_norm({S: body['sbr'].get('tfs') or []}).get(S)
-        if S in wl:
+        if S in wl or S in swl:
             if tfs:
                 sbr[S] = tfs
             else:
                 sbr.pop(S, None)
-    out['sbr'] = sbr_norm(sbr, wl)               # прибрана монета → і підписка
+    out['sbr'] = sbr_norm(sbr, list(wl) + list(swl))   # прибрана монета → і підписка
     anom = list(cur.get('anom') or [])
     if isinstance(body.get('anom'), dict):       # {symbol, on}
         S = norm_symbol(body['anom'].get('symbol'))
@@ -1919,7 +1920,7 @@ def sbr_sub_score_ok(tf, sig):
 
 def sbr_recipients(subs, symbol, items):
     """ЧИСТА: {chat_id: [(tf, сигнал)…]} — хто що отримує з цих сигналів."""
-    S = norm_symbol(symbol)
+    S = _sm().stock_norm(symbol) if is_stock(symbol) else norm_symbol(symbol)
     out = {}
     for chat, sub in subs or []:
         tfs = sbr_norm(sub).get(S) or []

@@ -289,7 +289,8 @@
     if (isStock(s)) {                                       // 💱 21.12: Forex / метал → OANDA у TradingView
       var tk = stkTicker(s), r = (IW.rows || {})[s] || {}, st = (IW.coin && IW.coin.stock) || {};
       var nm = r.name || st.name || "";
-      return '<a href="https://ru.tradingview.com/chart/?symbol=' + encodeURIComponent("OANDA:" + tk) + '" target="tvchart" rel="noopener" title="' + esc((nm ? nm + " · " : "") + "графік OANDA:" + tk + " у TradingView") + '" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(255,255,255,0.4)"><b class="sym-b">' + esc(tk) + '</b><small class="sym-q">FX</small></a>' +
+      var tvs = r.tv || st.tv || ("OANDA:" + tk);
+      return '<a href="https://ru.tradingview.com/chart/?symbol=' + encodeURIComponent(tvs) + '" target="tvchart" rel="noopener" title="' + esc((nm ? nm + " · " : "") + "графік " + tvs + " у TradingView") + '" style="color:inherit;text-decoration:none;border-bottom:1px dotted rgba(255,255,255,0.4)"><b class="sym-b">' + esc(tk) + '</b><small class="sym-q">' + (isIdx(s) ? "IDX" : "FX") + '</small></a>' +
         ' <span class="iw-stk-note" data-stk="' + esc(s) + '">' + stkStateHTML(Object.assign({}, st, r), true) + "</span>";
     }
     var url = "https://ru.tradingview.com/chart/?symbol=BYBIT:" + s + ".P";
@@ -1150,10 +1151,12 @@
   var POC_TFS = ["15m", "1h", "4h"];
   /* 💱 21.12: Forex і метали (EURUSD.FX, XAUUSD.FX) — свій список і вкладка Watchlist.
      Крипто й Forex не змішуються: окремі списки, свої ліміти (імена isStock/stk* — історичні). */
-  function isStock(s) { return /^[A-Z]{6}\.FX$/.test(String(s || "").toUpperCase()); }
+  function isStock(s) { return /^[A-Z0-9]{3,8}\.FX$/.test(String(s || "").toUpperCase()); }
   function stkTicker(s) { return String(s || "").toUpperCase().replace(/\.FX$/, ""); }
-  function stkQuote(s) { return stkTicker(s).slice(3); }
-  function symLabel(s) { return isStock(s) ? stkTicker(s).slice(0, 3) : String(s || "").replace(/USDT$/, ""); }
+  /* 📊 21.12: індекс (NAS100, GER40, US30…) — у тикері є цифра, у валютної пари / металу — ні */
+  function isIdx(s) { return isStock(s) && /\d/.test(stkTicker(s)); }
+  function stkQuote(s) { return isIdx(s) ? "IDX" : stkTicker(s).slice(3); }
+  function symLabel(s) { return isStock(s) ? (isIdx(s) ? stkTicker(s) : stkTicker(s).slice(0, 3)) : String(s || "").replace(/USDT$/, ""); }
   /* 🕒 21.12: стан ринку Forex / металів — ГОДИННИКОМ ПК (Date.now): сервер дає лише
      моменти сесії за розкладом (нд 17:00 → пт 17:00 Нью-Йорк; метали — з перервою
      17:00–18:00), сторінка порівнює їх із поточним часом пристрою. */
@@ -1165,8 +1168,10 @@
     var now = Date.now() / 1000, wd = nyWeekday(now), oa = Number(r.open_at) || 0, ca = Number(r.close_at) || 0, no = Number(r.next_open) || 0;
     if (oa && ca && now >= oa && now < ca) return { open: true, left: ca - now, known: true };
     var at = oa && now < oa ? oa : (no && now < no ? no : 0);   // момент минув — чекаємо оновлення розкладу
-    var wk = wd === 6 || wd === 0 || wd === 5;
-    return { open: false, weekend: wk, brk: !wk && r.kind === "metal" && !r.holiday, holiday: !wk && (!!r.holiday || r.kind === "fx"),
+    var wk = wd === 6 || wd === 0 || wd === 5, exh = /^(xetra|lse|paris)$/.test(String(r.kind || ""));
+    if (exh) wk = !!r.weekend;                                   // біржа Європи: вихідний — за розкладом біржі
+    return { open: false, weekend: wk, exh: !wk && exh && !r.holiday, brk: !wk && (r.kind === "metal" || r.kind === "cme") && !r.holiday,
+             holiday: !wk && (!!r.holiday || r.kind === "fx"),
              until: at ? at - now : null, known: !!(oa || no || r.state) };
   }
   function stkDur(sec) {
@@ -1179,7 +1184,7 @@
     if (!st.known) return "";
     if (st.open) return long ? '<span style="color:var(--long)">● ринок відкритий</span> · <span>до закриття</span> ' + stkDur(st.left) : "";
     var tail = st.until != null ? ' · <span>відкриття через</span> ' + stkDur(st.until) : "";
-    var why = st.weekend ? ' · <span>вихідний</span>' : (st.brk ? ' · <span>перерва 17:00–18:00 Нью-Йорк</span>' : (st.holiday ? ' · <span>свято</span>' : ""));
+    var why = st.weekend ? ' · <span>вихідний</span>' : (st.exh ? ' · <span>поза годинами біржі</span>' : (st.brk ? ' · <span>перерва 17:00–18:00 Нью-Йорк</span>' : (st.holiday ? ' · <span>свято</span>' : "")));
     return long ? '<span>● ринок закритий</span>' + why + tail : "";
   }
   setInterval(function () {
@@ -1192,10 +1197,44 @@
   }, 1000);
   var WL_MKT = (function () { try { return localStorage.getItem("vsv_wl_mkt") === "stock" ? "stock" : "crypto"; } catch (e) { return "crypto"; } })();
   function wlList() { return WL_MKT === "stock" ? (IW.swl || []) : IW.wl; }
+  /* 🖼 21.12: картинки Forex / металів / індексів — як у крипто-монет: ланцюг джерел
+     (логотипи TradingView → прапорці flagcdn); не завантажилось жодне — лишається
+     плашка з тикером під картинкою. Пара — дві картинки: база і (менша) валюта котирування. */
+  var FX_CC = { USD: "US", EUR: "EU", GBP: "GB", JPY: "JP", CHF: "CH", AUD: "AU", CAD: "CA", NZD: "NZ", SEK: "SE", NOK: "NO",
+                DKK: "DK", PLN: "PL", CZK: "CZ", HUF: "HU", TRY: "TR", ZAR: "ZA", MXN: "MX", SGD: "SG", HKD: "HK", CNH: "CN" };
+  var FX_METAL = { XAU: "gold", XAG: "silver", XPT: "platinum", XPD: "palladium" };
+  var FX_IDX = { NAS100: ["nasdaq-100", "US"], SPX500: ["s-and-p-500", "US"], US30: ["dow-30", "US"], US2000: ["russell-2000", "US"],
+                 GER40: ["dax", "DE"], UK100: ["ftse-100", "GB"], FRA40: ["cac-40", "FR"], EU50: ["euro-stoxx-50", "EU"], JP225: ["nikkei-225", "JP"] };
+  var TV_LOGO = "https://s3-symbol-logo.tradingview.com/";
+  function fxFlagSrcs(cc) {
+    if (!cc) return [];
+    var lc = cc.toLowerCase();
+    return [TV_LOGO + "country/" + cc + ".svg", "https://flagcdn.com/w80/" + (lc === "eu" ? "eu" : lc) + ".png"];
+  }
+  function fxIconSrcs(sym) {
+    var t = stkTicker(sym);
+    if (FX_IDX[t]) return [[TV_LOGO + "indices/" + FX_IDX[t][0] + ".svg"].concat(fxFlagSrcs(FX_IDX[t][1])), []];
+    var b = t.slice(0, 3), q = t.slice(3);
+    var main = FX_METAL[b] ? [TV_LOGO + "metal/" + FX_METAL[b] + ".svg"] : fxFlagSrcs(FX_CC[b]);
+    return [main, FX_METAL[b] ? [] : fxFlagSrcs(FX_CC[q])];
+  }
+  window.vsvFxIconNext = function (img) {
+    var rest = String(img.getAttribute("data-alt") || "").split("|").filter(Boolean);
+    var nx = rest.shift();
+    img.setAttribute("data-alt", rest.join("|"));
+    if (!nx) { img.onerror = null; if (img.parentNode) img.parentNode.removeChild(img); return; }   // лишається плашка
+    img.src = nx;
+  };
+  function fxImg(list, cls) {
+    if (!list || !list.length) return "";
+    return '<img class="' + cls + '" src="' + esc(list[0]) + '" data-alt="' + esc(list.slice(1).join("|")) + '" alt="" loading="eager" decoding="async" referrerpolicy="no-referrer" onerror="vsvFxIconNext(this)">';
+  }
   function stockIcon(sym, extra) {
     var t = stkTicker(sym), seed = 0;
     for (var i = 0; i < t.length; i++) seed = (seed * 31 + t.charCodeAt(i)) % 360;
-    return '<span class="coin-ic stk-ic' + (extra ? " " + esc(extra) : "") + '" aria-hidden="true" style="--stk-h:' + seed + '">' + esc(t.slice(0, 3)) + "</span>";
+    var src = fxIconSrcs(sym);
+    return '<span class="coin-ic stk-ic' + (extra ? " " + esc(extra) : "") + '" data-coin="' + esc(String(sym || "").toUpperCase()) + '" aria-hidden="true" style="--stk-h:' + seed + '">' +
+      '<b class="stk-tx">' + esc(t.slice(0, 3)) + "</b>" + fxImg(src[0], "stk-main") + fxImg(src[1], "stk-q") + "</span>";
   }
   var IW = { wl: [], swl: [], smax: 20, sel: "", rows: {}, max: 20, sig: "", coin: null, chart: null, series: null,
              prim: null, pocLine: null, chartKey: "", universe: [],
@@ -1366,7 +1405,7 @@
     var c = $("#iw-count"); if (c) c.textContent = _lst.length + " / " + (_stk ? IW.smax : IW.max);
     wlMktPaint();
     if (!_lst.length) {
-      host.innerHTML = '<div class="iw-empty">' + (_stk ? "Список порожній — додайте пару вище (EURUSD, XAUUSD, XAGUSD…)." : "Список порожній — додайте монету вище.") + '</div>';
+      host.innerHTML = '<div class="iw-empty">' + (_stk ? "Список порожній — додайте актив вище (EURUSD, XAUUSD, NAS100, GER40…)." : "Список порожній — додайте монету вище.") + '</div>';
       return;
     }
     var oldIcons = {};
@@ -1379,8 +1418,8 @@
     host.innerHTML = sorted.map(function (sym) {
       var r = IW.rows[sym] || {};
       var ext = r.src === "ext" ? '<small title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰</small>' : "";
-      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Ринок відкритий" : "Ринок закритий · Forex: нд 17:00 – пт 17:00 Нью-Йорк") + '">●</small>' : ""; if (r.tradable === false) ext += '<small class="stk-nt" title="Лише графік: угоди — по парах із котируванням у USD">📈</small>'; }
-      var chg = r.chg24, bell = isStock(sym) ? { btn: "", menu: "" } : bellHTML(sym);
+      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Ринок відкритий" : (isIdx(sym) ? "Ринок закритий · за розкладом біржі індексу" : "Ринок закритий · Forex: нд 17:00 – пт 17:00 Нью-Йорк")) + '">●</small>' : ""; if (r.tradable === false) ext += '<small class="stk-nt" title="Лише графік: угоди — по активах із котируванням у USD">📈</small>'; }
+      var chg = r.chg24, bell = bellHTML(sym);
       var chgHtml = chg == null ? '<span class="iw-chg">—</span>'
         : '<span class="iw-chg ' + (chg > 0 ? "up" : (chg < 0 ? "dn" : "")) + '" title="Зміна за 24 год">' +
           (chg > 0 ? "+" : "") + Number(chg).toFixed(2) + "%</span>";
@@ -1454,7 +1493,7 @@
   }
 
   function bellHTML(sym) {
-    var okS = pOk("ntf_sbr"), okA = pOk("ntf_anom");
+    var okS = pOk("ntf_sbr"), okA = pOk("ntf_anom") && !isStock(sym);   // 💱 Forex / індекси — лише SBR
     if (!okS && !okA) return { btn: "", menu: "" };      // 🛡 нічого не дозволено
     var tfs = okS ? (IW.sbr[sym] || []) : [];
     var an = okA && (IW.anom || []).indexOf(sym) >= 0;
@@ -1464,7 +1503,7 @@
       (an ? (tfs.length ? " · " : "") + "Аномалії обсягу" : "") : "Отримувати сигнали по " + sym + " у Telegram";
     var menu = IW.bellOpen === sym
       ? '<div class="iw-bell-menu" data-bellmenu="' + esc(sym) + '">' +
-          '<div class="t ntf-label">' + uiIcon("i-bell") + esc(sym.replace(/USDT$/, "")) + "</div>" +
+          '<div class="t ntf-label">' + uiIcon("i-bell") + esc(isStock(sym) ? stkTicker(sym) : sym.replace(/USDT$/, "")) + "</div>" +
           (okS ? '<div class="t t2">SBR у Telegram</div><div class="iw-bell-tfs">' + SBR_TFS.map(function (tf) {
             return '<label><input type="checkbox" data-belltf="' + tf + '"' + (tfs.indexOf(tf) >= 0 ? " checked" : "") + "> " + tf.toUpperCase() + "</label>";
           }).join("") + "</div>" : "") +
@@ -1633,7 +1672,7 @@
   /* 14.12: стан кнопок графіка на старті інфосайту: чистий 1H, VOB / OB / HH-HL / IMB / POC
      вимкнені, CHoCH/BOS і High/Low — увімкнені. */
   // 16.12: POC — разовий (деф. вимкнено, вибір не зберігаємо, нова монета → вимкнено)
-  var CHART_BOOT = { tf: "1h", ob_tf: "off", vob_tf: "off", hl_tf: "off", show_imb: false, show_shl: true, show_struct: true, show_poc: false };
+  var CHART_BOOT = { tf: "1h", ob_tf: "1h", vob_tf: "off", hl_tf: "off", show_imb: true, show_shl: true, show_struct: true, show_poc: false };   // 21.12: старт — 1H · OB 1H · FVG
   function chartKeysNow() {
     var o = {}; Object.keys(CHART_BOOT).forEach(function (k) { o[k] = IW[k]; }); return o;
   }
@@ -1769,7 +1808,7 @@
       dl.innerHTML = (IW.universe || []).map(function (s) { return '<option value="' + esc(s.replace(/USDT$/, "")) + '">' + esc(s) + "</option>"; }).join("");
     }
     var inp = $("#iw-add-in");
-    if (inp) inp.placeholder = WL_MKT === "stock" ? "Пара: EURUSD, XAUUSD…" : "Знайти або додати";
+    if (inp) inp.placeholder = WL_MKT === "stock" ? "EURUSD, XAUUSD, NAS100, DAX…" : "Знайти або додати";
   }
   function wlMktPaint() {
     document.querySelectorAll("#iw-mkt [data-mkt]").forEach(function (b) {

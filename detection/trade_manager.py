@@ -1547,13 +1547,15 @@ def stock_guard(symbol, book, need_open=True):
     if m is None or not m.is_stock(symbol):
         return ''
     if book == 'real':
-        return f'{symbol}: Forex / метали — лише тестові угоди (реальної біржі немає)'
+        return f'{symbol}: Forex / метали / індекси — лише тестові угоди (реальної біржі немає)'
     if not m.usd_quoted(symbol):
-        return f'{symbol}: угоди — лише по парах із котируванням у USD (XXXUSD); ця пара — лише графік'
+        return f'{symbol}: угоди — лише по активах із котируванням у USD; цей актив — лише графік'
     if need_open:
         st = m.session_state(symbol)
         if st.get('state') == 'closed':
+            _ex = st.get('kind') in ('xetra', 'lse', 'paris')
             why = ('свято' if st.get('holiday') else 'вихідні' if st.get('weekend')
+                   else 'поза годинами біржі' if _ex
                    else 'щоденна перерва 17:00–18:00 Нью-Йорк')
             return f'{symbol}: ринок закритий ({why}) — угоду відкрити неможливо'
         q = m.quote(symbol)

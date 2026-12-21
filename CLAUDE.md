@@ -12500,3 +12500,26 @@ TP1 = точка 4 → на момент входу `banners_now()['new']` НЕ 
 - Переклади — блок «21.12: Forex і метали замість акцій» у кінці `i18n-ui.js`.
   Ассети app 370, i18n-ui 321.
 Тест: `test_stocks_tg_2112.py` (8, переписано).
+
+### 📊 ІНДЕКСИ У ВКЛАДЦІ FOREX · 🖼 КАРТИНКИ · 🔔 SBR У TELEGRAM · СТАРТ 1H + OB 1H + FVG (21.12, третя правка)
+Дослівно: «Як знайти GER40, DE40 або DAX або NAS100?» + «додай оповіщення SBR у телеграм»
++ «Картинки тікерів знайди так само як і для крипто монет» + «за замовчуванням при
+завантаженні інфосайту таймфрейм 1Н, OB 1H, FVG».
+- `stock_market.INDICES` (позначення `<KEY>.FX`): NAS100 (NQ=F) · SPX500 (ES=F) · US30 (YM=F) ·
+  US2000 (RTY=F) · JP225 (NIY=F) — ф'ючерси CME, сесія `cme` = розклад металів;
+  GER40 (^GDAXI) · EU50 (^STOXX50E) — `xetra` 9:00–17:30 Берлін; UK100 (^FTSE) — `lse`
+  8:00–16:30 Лондон; FRA40 (^FCHI) — `paris`. Свята бірж — `EXCH[...][3]`. Пошук — за
+  будь-яким синонімом `IDX_ALIAS` (DAX / DE40 / GER40 / DE30EUR / ^GDAXI, NASDAQ / US100 /
+  NDX…). `tv_symbol` → OANDA-символ TradingView. Угоди — лише paper і лише з котируванням
+  у USD (`quote_ccy`); GER40 / UK100 / FRA40 / EU50 / JP225 — лише графік. Cash-індекси
+  обсягу не мають (`keep_flat` для всього, крім metal / cme). Стартовий список +NAS100, GER40.
+  ⚠️ Великдень та інші свята бірж, крім Різдва / Нового року, не враховано.
+- **🔔 SBR:** `sbr_norm` / `apply_change` / `sbr_recipients` приймають `*.FX` (список =
+  wl + swl), дзвоник 🔔 у рядку Forex (лише SBR, ⚠ аномалій для Forex немає). Рушій SBR
+  тягне свічки через `market_data` (→ Yahoo); `_fx_closed` — поза сесією бари не тягнемо;
+  `tg_label` → «#NAS100» замість «#NAS100.FX».
+- **🖼 Картинки:** `stockIcon` — ланцюг як у крипти (`vsvFxIconNext`): логотипи TradingView
+  (`s3-symbol-logo.tradingview.com`: indices/…, metal/…, country/XX) → flagcdn; пара —
+  база + маленька валюта котирування; не завантажилось — плашка з тикером.
+- **Старт графіка:** `CHART_BOOT` = 1H · OB 1H · FVG (IMB) увімкнено; VOB / HH-HL / POC вимк.
+Ассети app 372 · style 364 · i18n-ui 322. Тест: `test_indices_sbr_2112.py` (5).

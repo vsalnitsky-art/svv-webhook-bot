@@ -53,9 +53,10 @@ def test_qm_decision_check_state():
 
 
 def test_boot_buttons_and_top_row_1412():
-    # VOB / OB / HH-HL / IMB / POC вимкнені, CHoCH/BOS і High/Low — увімкнені
+    # 21.12: старт — 1H · OB 1H · FVG; VOB / HH-HL / POC вимкнені, CHoCH/BOS і High/Low — увімкнені
     i = APP.index('var CHART_BOOT'); boot = APP[i:i + 300]
-    assert 'vob_tf: "off"' in boot and 'ob_tf: "off"' in boot and 'hl_tf: "off"' in boot
+    assert 'tf: "1h", ob_tf: "1h"' in boot and 'show_imb: true' in boot
+    assert 'vob_tf: "off"' in boot and 'hl_tf: "off"' in boot
     assert 'show_struct: true' in boot and 'show_shl: true' in boot and 'show_poc: false' in boot
     # збережений на сервері вибір не «вмикає» кнопки після старту
     assert 'else if (IW.chartOwn)' in APP and 'chartKeysNow()' in APP
