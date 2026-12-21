@@ -2957,12 +2957,35 @@
     return /\bLONG\b/.test(x) ? " pos" : /\bSHORT\b/.test(x) ? " neg" : "";
   }
   function decSeg(x, cls) { return '<span class="iw-dec-seg' + (cls || decSideCls(x)) + '">' + esc(x) + "</span>"; }
+  /* 21.12: структура з сервера (`rationale_parts`) — без розбору тексту і без
+     дублів: фактор «назва: значення», окремо «проти» і ОДИН ризик CTR (що
+     загрожує угоді + що бот зробив). Кожен шматок — окремий вузол для перекладу. */
+  function decPh(ph, cls) {
+    if (!ph) return "";
+    return (ph.k ? decSeg(ph.k, " k") : "") + (ph.v ? decSeg(ph.v, cls) : "");
+  }
+  function decPartsHTML(p) {
+    var h = "";
+    if (p.mixed && p.mixed.length) {
+      h += '<span class="iw-dec-pro">' + decSeg("Змішані сигнали", " m") + "</span>" +
+        p.mixed.map(function (x) { return '<span class="iw-dec-pro">' + decPh(x) + "</span>"; }).join("") +
+        '<span class="iw-dec-pro">' + decSeg("чіткої переваги немає", " m") + "</span>";
+    } else if (p.plain && !(p.pros && p.pros.length)) {
+      h += '<span class="iw-dec-pro">' + decSeg(p.plain) + "</span>";
+    }
+    (p.pros || []).forEach(function (x) { h += '<span class="iw-dec-pro"><i>✓</i>' + decPh(x) + "</span>"; });
+    if (p.against) h += '<span class="iw-dec-why"><i>✗</i>' + decSeg("проти", " m") + decPh(p.against, " neg") + "</span>";
+    if (p.risk) h += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("ризик", " w") + decSeg(p.risk.lead, " w") +
+      (p.risk.zone ? decSeg(p.risk.zone, decSideCls(p.risk.zone) + " z") : "") + decSeg(p.risk.tail, " m") + "</span>";
+    return h;
+  }
   function decHead(sym) {
     var d = DEC.sym === sym ? DEC.d : null;
     if (!d || !d.ok || !pOk("sec_terminal")) return "";
     var rec = String(d.recommended || "NEUTRAL"), cls = rec === "LONG" ? "long" : rec === "SHORT" ? "short" : "flat";
-    var pr = decParts(d.rationale), l2 = "";
-    if (pr.pros) {
+    var pr = d.parts ? null : decParts(d.rationale), l2 = "";
+    if (d.parts) l2 = decPartsHTML(d.parts);
+    else if (pr.pros) {
       l2 = pr.pros.map(function (x) { return '<span class="iw-dec-pro"><i>✓</i>' + decSeg(x) + "</span>"; }).join("") +
         (pr.why ? '<span class="iw-dec-why"><i>⚠</i>' + decSeg("попри", " m") + decSeg(pr.why) + "</span>" : "");
     } else if (pr.mixed) {
@@ -2970,7 +2993,7 @@
         pr.mixed.map(function (x) { return '<span class="iw-dec-pro">' + decSeg(x) + "</span>"; }).join("") +
         '<span class="iw-dec-pro">' + decSeg("чіткої переваги немає", " m") + "</span>";
     } else if (pr.plain) l2 = '<span class="iw-dec-pro">' + decSeg(pr.plain) + "</span>";
-    if (pr.lim) l2 += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("обмежено: вхід у зону розвороту CTR", " w") + decSeg(pr.lim) + "</span>";
+    if (pr && pr.lim) l2 += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("обмежено: вхід у зону розвороту CTR", " w") + decSeg(pr.lim) + "</span>";
     var tip = recT("Вердикт Decision Center по монеті (ймовірність LONG / SHORT і що його підтверджує)") + (d.rationale ? "\n" + d.rationale : "");
     /* 13.12: уся шапка — у ДВА рядки: 1-й — монета · ціна · PD · POC · OHLC,
        2-й — вердикт Decision на всю ширину (CSS: order + flex-basis 100%). */

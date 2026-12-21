@@ -130,6 +130,119 @@ def _confidence_label(winner_prob: float) -> str:
     return 'low'
 
 
+# 21.12: вердикт ФРАЗАМИ трейдера, без дублів. Раніше той самий факт «CTR на
+# екстремумі проти угоди» друкувався ДВІЧІ: як застереження («попри CTR
+# максимальна перепроданість») і як обмеження («⚠ обмежено: вхід у зону розвороту
+# CTR (максимальна перепроданість)»). Тепер — ОДИН ризик, сформульований як у
+# трейдера: що саме загрожує угоді і що бот із цим зробив (обмежив ймовірність).
+_SIDE_RE = r'(LONG|SHORT)'
+
+
+def _plain_label(lbl: str) -> str:
+    lbl = str(lbl or '')
+    return lbl.rsplit(':', 1)[0].strip() if ':' in lbl else lbl.strip()
+
+
+def factor_phrase(lbl: str) -> Dict:
+    """ЧИСТА: мітка компонента оцінювача → фраза трейдера {k, v}.
+    k — назва фактора (перекладається), v — його значення."""
+    import re
+    t = _plain_label(lbl)
+    m = re.match(r'^HTF\s+' + _SIDE_RE + r'$', t)
+    if m:
+        return {'k': 'Старший TF', 'v': m.group(1)}
+    m = re.match(r'^Прогноз\s+(\S+)\s+' + _SIDE_RE + r'\s+(\d+)%$', t)
+    if m:
+        return {'k': 'Прогноз ' + m.group(1), 'v': f'{m.group(2)} {m.group(3)}%'}
+    m = re.match(r'^Обʼєм\s+([\d.]+)×', t)
+    if m:
+        return {'k': 'Обсяг', 'v': f'{m.group(1)}× від середнього'}
+    m = re.match(r'^CTR\s+' + _SIDE_RE + r'\s+\((\d+)б\)$', t)
+    if m:
+        return {'k': 'Цикл CTR', 'v': f'розворот у {m.group(1)} {m.group(2)} св. тому'}
+    m = re.match(r'^CTR\s+(.+?(?:перепроданість|перекупленість))$', t)
+    if m:
+        return {'k': 'Цикл CTR', 'v': m.group(1)}
+    if t.startswith('CHoCH same-dir'):
+        return {'k': 'Структура', 'v': 'CHoCH у бік угоди'}
+    if t.startswith('CHoCH against'):
+        return {'k': 'Структура', 'v': 'CHoCH проти угоди'}
+    m = re.match(r'^PD\s+(Premium|Discount|Equilibrium)\s+(\d+)%', t)
+    if m:
+        return {'k': 'PD', 'v': f'{m.group(1)} {m.group(2)}%'}
+    return {'k': '', 'v': t}
+
+
+def rationale_parts(recommended: str,
+                    long_components: List[Dict],
+                    short_components: List[Dict],
+                    htf_bias: Optional[str],
+                    forecast: Optional[Dict],
+                    ctr: Optional[Dict],
+                    ctr_conflict: bool = False) -> Dict:
+    """ЧИСТА: обґрунтування вердикту структурою {side, pros, against, risk,
+    mixed, plain}. ЄДИНЕ джерело і для тексту `rationale`, і для показу."""
+    out = {'side': recommended, 'pros': [], 'against': None, 'risk': None,
+           'mixed': [], 'plain': ''}
+    if recommended == 'NEUTRAL':
+        if htf_bias and htf_bias != 'neutral':
+            out['mixed'].append({'k': 'Старший TF',
+                                 'v': {'bull': 'LONG', 'bear': 'SHORT'}.get(htf_bias, str(htf_bias))})
+        if forecast and forecast.get('confidence', 0) > 0:
+            sd = forecast.get('side', 0)
+            out['mixed'].append({'k': 'Прогноз',
+                                 'v': ('LONG' if sd > 0 else 'SHORT' if sd < 0 else 'змішаний')
+                                 + f" {forecast.get('confidence')}%"})
+        if ctr and ctr.get('last_dir'):
+            w = _ctr_words(ctr.get('stc'))
+            out['mixed'].append({'k': 'Цикл CTR', 'v': str(ctr['last_dir'])
+                                 + (f' ({w})' if w and 'середина' not in w else '')})
+        if not out['mixed']:
+            out['plain'] = 'Немає сильних напрямкових сигналів — чекати збігу'
+        return out
+    src = long_components if recommended == 'LONG' else short_components
+    pos = sorted([c for c in (src or []) if c.get('value', 0) > 0],
+                 key=lambda c: c['value'], reverse=True)
+    out['pros'] = [factor_phrase(c.get('label', '')) for c in pos[:2]]
+    if not out['pros']:
+        out['plain'] = f'Усі сигнали слабкі; {recommended} — менш поганий варіант'
+    neg = sorted([c for c in (src or []) if c.get('value', 0) < 0], key=lambda c: c['value'])
+    if ctr_conflict:
+        w = _ctr_words((ctr or {}).get('stc'))
+        if recommended == 'SHORT':
+            out['risk'] = {'lead': 'SHORT на дні циклу CTR', 'zone': w,
+                           'tail': 'ймовірний відскок угору — ймовірність знижено'}
+        else:
+            out['risk'] = {'lead': 'LONG на вершині циклу CTR', 'zone': w,
+                           'tail': 'ймовірний відкат униз — ймовірність знижено'}
+    if neg and abs(neg[0]['value']) >= 8:
+        ph = factor_phrase(neg[0].get('label', ''))
+        # той самий факт, що й ризик CTR, — не повторюємо
+        if not (out['risk'] and ph.get('k') == 'Цикл CTR'):
+            out['against'] = ph
+    return out
+
+
+def _ph_text(ph: Dict) -> str:
+    return (ph['k'] + ': ' + ph['v']) if ph.get('k') else ph.get('v', '')
+
+
+def rationale_text(parts: Dict) -> str:
+    """ЧИСТА: `rationale_parts` → один рядок (банер бота, лог, експорт)."""
+    if parts.get('mixed'):
+        return 'Змішані сигнали: ' + ' · '.join(_ph_text(x) for x in parts['mixed']) + ' — чіткої переваги немає'
+    if parts.get('plain') and not parts.get('pros'):
+        t = parts['plain']
+    else:
+        t = ' · '.join(_ph_text(x) for x in parts.get('pros') or []) + ' → ' + str(parts.get('side'))
+    if parts.get('against'):
+        t += ' · проти: ' + _ph_text(parts['against'])
+    r = parts.get('risk')
+    if r:
+        t += ' — ⚠ ризик: ' + r['lead'] + (f" ({r['zone']})" if r.get('zone') else '') + ', ' + r['tail']
+    return t
+
+
 def _build_rationale(recommended: str,
                      long_score: float,
                      short_score: float,
@@ -139,69 +252,9 @@ def _build_rationale(recommended: str,
                      forecast: Optional[Dict],
                      ctr: Optional[Dict],
                      ctr_conflict: bool = False) -> str:
-    """Compose a one-line plain-English rationale.
-    
-    Strategy: pick the 2 strongest contributing factors for the recommended
-    side (whatever it is), state them. If the unfavored side has any
-    notable supporting factor, append "but ..." or similar. Falls back to
-    raw indicator state when no scoring components are dominant (e.g.
-    NEUTRAL or all-poor cases).
-    """
-    if recommended == 'NEUTRAL':
-        # No strong directional bias — describe the state plainly
-        _htf_ua = {'bull': 'LONG', 'bear': 'SHORT'}
-        bits = []
-        if htf_bias and htf_bias != 'neutral':
-            bits.append(f"HTF {_htf_ua.get(htf_bias, htf_bias)}")
-        if forecast and forecast.get('confidence', 0) > 0:
-            side = forecast.get('side', 0)
-            side_lbl = 'LONG' if side > 0 else 'SHORT' if side < 0 else 'змішаний'
-            bits.append(f"Прогноз {side_lbl} {forecast.get('confidence')}%")
-        if ctr and ctr.get('last_dir'):
-            _w = _ctr_words(ctr.get('stc'))
-            bits.append(f"CTR {ctr['last_dir']}" + (f" ({_w})" if _w else ''))
-        if not bits:
-            return "Немає сильних напрямкових сигналів — чекати збігу"
-        return "Змішані сигнали: " + ", ".join(bits) + " — чіткої переваги немає"
-    
-    # Pick top 2 positive contributors for the recommended side
-    src = long_components if recommended == 'LONG' else short_components
-    sorted_pos = sorted([c for c in (src or []) if c.get('value', 0) > 0],
-                        key=lambda c: c['value'], reverse=True)
-    
-    pos_phrases = []
-    for c in sorted_pos[:2]:
-        # Strip the trailing "+12" numeric since we're already showing scores
-        lbl = c.get('label', '')
-        if ':' in lbl:
-            lbl = lbl.rsplit(':', 1)[0].strip()
-        pos_phrases.append(lbl)
-    
-    if not pos_phrases:
-        # Edge case: recommended side won by being LESS BAD
-        return f"Усі сигнали слабкі; {recommended} — менш поганий варіант"
-    
-    # Top negative for SAME side — surface as a caveat ("…but X is concerning")
-    sorted_neg = sorted([c for c in (src or []) if c.get('value', 0) < 0],
-                        key=lambda c: c['value'])
-    caveat = ''
-    if sorted_neg:
-        worst = sorted_neg[0]
-        worst_lbl = worst.get('label', '')
-        if ':' in worst_lbl:
-            worst_lbl = worst_lbl.rsplit(':', 1)[0].strip()
-        # Only mention if it's >= 30% of weight
-        if abs(worst['value']) >= 8:
-            caveat = f" (попри {worst_lbl})"
-
-    head = " + ".join(pos_phrases)
-    base = f"{head} → підтверджують {recommended}{caveat}"
-    # When the score was capped for riding into a CTR cycle extreme, say so
-    # plainly — this is the single most important caveat for the trader.
-    if ctr_conflict:
-        _w = _ctr_words((ctr or {}).get('stc'))
-        base += " — ⚠ обмежено: вхід у зону розвороту CTR" + (f" ({_w})" if _w else '')
-    return base
+    """Рядок обґрунтування — з тієї самої структури, що й показ."""
+    return rationale_text(rationale_parts(recommended, long_components, short_components,
+                                          htf_bias, forecast, ctr, ctr_conflict))
 
 
 def _build_headline(recommended: str,
@@ -293,6 +346,8 @@ def build_decision(
     
     # Headline
     headline = _build_headline(recommended, prob_long, prob_short)
+    parts = rationale_parts(recommended, long_components, short_components,
+                            htf_bias, forecast, ctr, ctr_conflict)
     
     return {
         'headline': headline,
@@ -302,6 +357,8 @@ def build_decision(
         'prob_long': round(prob_long, 4),
         'prob_short': round(prob_short, 4),
         'rationale': rationale,
+        'rationale_parts': parts,
+        'ctr_conflict': ctr_conflict,
         'long_score': round(long_score, 1),
         'short_score': round(short_score, 1),
         'components_long': long_components,

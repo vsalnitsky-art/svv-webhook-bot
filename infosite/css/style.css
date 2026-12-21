@@ -1980,3 +1980,11 @@ body.pp-none .pm-pp{display:none!important}
 .iw-box.dock-r>.tp-layer{right:var(--dock-w)}
 .iw-box.dock-r>.tp-layer.panel-open .tp-chip{right:76px}
 @media (max-width:760px){.iw-box{--dock-w:min(288px,72%)}}
+/* 21.12: вердикт Decision фразами трейдера — «фактор: значення», «проти», ризик */
+.iw-dec-seg.k{color:var(--txt-mute,#8a94a6);font-weight:500}
+.iw-dec-seg.k::after{content:":"}
+.iw-dec-seg.m{color:var(--txt-mute,#8a94a6);font-weight:500}
+.iw-dec-why i{color:#ef4444}
+.iw-dec-lim{padding-left:8px;border-left:1px solid rgba(245,184,61,.35)}
+.iw-dec-lim .iw-dec-seg.w:first-of-type{font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.92em}
+.iw-dec-seg.z::before{content:"("}.iw-dec-seg.z::after{content:")"}

@@ -4090,6 +4090,7 @@ def decision_view(dec):
     return {'recommended': rec, 'headline': str(dec.get('headline')),
             'verdict': dec.get('verdict'), 'verdict_ua': DEC_VERDICT_UA.get(dec.get('verdict'), ''),
             'confidence': dec.get('confidence'), 'rationale': str(dec.get('rationale') or ''),
+            'parts': dec.get('rationale_parts') if isinstance(dec.get('rationale_parts'), dict) else None,
             'prob_long': dec.get('prob_long'), 'prob_short': dec.get('prob_short')}
 
 
