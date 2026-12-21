@@ -44,7 +44,7 @@ def test_index_source_currency_and_trading():
     assert SM.tv_symbol('GER40.FX') == 'OANDA:DE30EUR'
     tm = _load('trade_manager', 'detection/trade_manager.py') if 'trade_manager' not in sys.modules else sys.modules['trade_manager']
     assert 'індекси' in tm.stock_guard('NAS100.FX', 'real')
-    assert 'котируванням у USD' in tm.stock_guard('GER40.FX', 'paper')
+    assert tm.stock_guard('GER40.FX', 'paper', need_open=False) == ''    # 21.12: EUR-індекс теж paper
 
 
 def test_index_sessions():

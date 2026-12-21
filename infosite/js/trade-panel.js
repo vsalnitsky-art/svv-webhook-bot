@@ -264,14 +264,21 @@
     if (!force && Date.now() - TP.stAt < POLL_MS - 50) return;
     TP.stAt = Date.now();
     H().api("/api/me/terminal/state?symbol=" + encodeURIComponent(s) + "&since=" + TP.evSince).then(function (d) {
-      if (!d || !d.ok || d.symbol !== sym()) return;
-      TP.st = d; TP.stSym = d.symbol;
+      if (!d || !d.ok) { stFail(); return; }
+      if (d.symbol !== sym()) return;
+      TP.st = d; TP.stSym = d.symbol; TP.okAt = Date.now(); TP.fail = 0;
       (d.events || []).forEach(function (ev) { TP.evSince = Math.max(TP.evSince, ev.t || 0); toast(ev.text, !ev.ok); });
       if (d.events && d.events.length) H().refreshUt();
       if (TP.open) panelLive();
       redraw(true);
-    }).catch(function () {});
+    }).catch(stFail);
   }
+  /* 21.12: стан угоди НЕ можна домальовувати з минулої відповіді. Сервер не
+     відповів (або відповідь стара) → ліній позиції немає, інакше закрита угода
+     «жила» б далі з PnL, що рахується за живою ціною. */
+  var STALE_MS = 12000;
+  function stFail() { TP.fail = (TP.fail || 0) + 1; if (TP.st && Date.now() - (TP.okAt || 0) > STALE_MS) { TP.st = null; redraw(true); } }
+  function stFresh() { return !!(TP.st && Date.now() - (TP.okAt || 0) <= STALE_MS); }
 
   /* ── лінії на графіку ── */
   function yOf(p) { var iw = IW(); if (!iw || !iw.series || !(p > 0)) return null; var y = iw.series.priceToCoordinate(Number(p)); return y == null ? null : y; }
@@ -282,11 +289,11 @@
   }
   function lines() {
     var out = [], st = TP.st, s = sym(), cur = lastPx();
-    if (st && st.symbol === s) {
+    if (st && st.symbol === s && stFresh()) {
       (st.positions || []).forEach(function (p) {
         var bk = p.book === "paper" ? "Test" : "Real", L = p.side === "LONG";
         var pn = pnlAt(p, cur);
-        out.push({ id: "pos|" + p.book, kind: "pos", book: p.book, price: p.entry, cls: L ? "long" : "short",
+        out.push({ id: "pos|" + p.book, kind: "pos", pin: true, book: p.book, price: p.entry, cls: L ? "long" : "short",
           chip: '<span class="tp-c-side">' + bk + " · " + (L ? "Long" : "Short") + '</span><span class="tp-c-qty">' + esc(p.coins != null ? Number(p.coins).toPrecision(5).replace(/\.?0+$/, "") : "—") +
             '</span><span class="tp-c-pnl ' + (pn >= 0 ? "pos" : "neg") + '">' + (pn == null ? "—" : usd(pn)) + "</span>" +
             (p.tp2 ? "" : '<button type="button" class="tp-c-add" data-tpadd="tp" data-book="' + p.book + '">TP</button>') +
@@ -324,10 +331,28 @@
     lastSig = sig;
     var ls = drag ? null : lines();
     if (ls) {
-      var html = ls.map(function (l) {
-        var y = yOf(l.price); if (y == null || y < -2 || y > box.clientHeight + 2) return "";
-        return '<div class="tp-line ' + l.cls + (l.drag ? " drag" : "") + '" data-tpl="' + esc(l.id) + '" style="top:' + y.toFixed(1) + 'px">' +
-          '<div class="tp-chip">' + l.chip + "</div><span class=\"tp-px\">" + pfix(l.price) + "</span></div>";
+      var hh = box.clientHeight, rows = [];
+      ls.forEach(function (l) {
+        var y = yOf(l.price), pin = "";
+        /* 21.12: позиція поза видимою ціною не зникає — притискається до краю зі стрілкою */
+        if (y != null && l.pin && (y < 10 || y > hh - 10)) { pin = y < 10 ? " pin-up" : " pin-dn"; y = y < 10 ? 10 : hh - 10; }
+        if (y == null || y < -2 || y > hh + 2) return;
+        rows.push({ l: l, y: y, pin: pin, cy: y });
+      });
+      /* 21.12: підписи ліній (позиція, TP, SL, заявки) не налазять один на одного —
+         лінія лишається на своїй ціні, а чип зсувається по вертикалі з виноскою. */
+      rows.sort(function (a, b) { return a.y - b.y; });
+      var CH = 21, prev = -1e9;
+      rows.forEach(function (r) { r.cy = Math.max(r.y, prev + CH); prev = r.cy; });
+      for (var i = rows.length - 1, nxt = 1e9; i >= 0; i--) {
+        var lim = Math.min(hh - 9, nxt - CH);
+        if (rows[i].cy > lim) rows[i].cy = Math.max(9, lim);
+        nxt = rows[i].cy;
+      }
+      var html = rows.map(function (r) {
+        var l = r.l, dy = r.cy - r.y;
+        return '<div class="tp-line ' + l.cls + (l.drag ? " drag" : "") + r.pin + (dy ? " shifted" : "") + '" data-tpl="' + esc(l.id) + '" style="top:' + r.y.toFixed(1) + 'px">' +
+          '<div class="tp-chip"' + (dy ? ' style="margin-top:' + dy.toFixed(1) + 'px"' : "") + ">" + l.chip + "</div><span class=\"tp-px\"" + (dy ? ' style="margin-top:' + dy.toFixed(1) + 'px"' : "") + ">" + pfix(l.price) + "</span></div>";
       }).join("");
       if (layer._html !== html) { layer._html = html; layer.innerHTML = html; }
       layer.classList.toggle("panel-open", !!TP.open);

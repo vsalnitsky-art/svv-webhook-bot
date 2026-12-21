@@ -82,6 +82,13 @@ AI_DEFAULTS = {
     # мозку, інакше `trail_variant`; off — лише тінь. Стоп не гірший за беззбиток.
     'profit_trail': 'learn',
     'trail_variant': '1/0.5',
+    # 🔒 ФІКСАЦІЯ ПРИБУТКУ (15.12): «🤖 вихід ШІ» віддавав майже весь пік
+    # (332 угоди: пік +1.38%, закриття +0.11%). Трейл у R не допомагав — R = ризик
+    # плану (до 2%), тож пік +1.4% ≈ 0.7R і трейл не озброювався. Тут — у % ціни:
+    # пік ≥ lock_arm_pct → стоп = пік × lock_keep, не гірший за беззбиток + комісії.
+    'profit_lock': True,
+    'lock_arm_pct': 0.8,
+    'lock_keep': 0.5,
     'sl_min_pct': 0.8,         # стоп не ближче N % від входу (шум 15m не вибиває)
     # 14.12: стеля 4% → 2% (лог: XAU / XAG — стоп за OB 1H 4%+ при цілі ~2.4% → R 0.6,
     # 172 відмови за ніч). Збережене 4.0 (старий дефолт) разово переводиться на 2.0.
@@ -328,6 +335,15 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['discharge_tf'] = r['discharge_tf']
     if r.get('profit_trail') in ('learn', 'on', 'off'):
         s['profit_trail'] = r['profit_trail']
+    if 'profit_lock' in r:
+        s['profit_lock'] = bool(r.get('profit_lock'))
+    try:
+        if r.get('lock_arm_pct') is not None:
+            s['lock_arm_pct'] = round(min(10.0, max(0.2, float(r['lock_arm_pct']))), 2)
+        if r.get('lock_keep') is not None:
+            s['lock_keep'] = round(min(0.9, max(0.1, float(r['lock_keep']))), 2)
+    except (TypeError, ValueError):
+        pass
     _tv = str(r.get('trail_variant') or '')
     try:
         _a, _d = (float(x) for x in _tv.split('/'))
@@ -427,6 +443,50 @@ def _bar_close(b) -> Optional[float]:
         if v > 0:
             return v
     return None
+
+
+LOCK_FEE_PCT = 0.12      # беззбиток + комісії входу/виходу (taker ×2 + запас)
+
+
+def profit_lock_step(side, entry, prev, cur, lo=None, hi=None,
+                     arm_pct=0.8, keep=0.5, fee_pct=LOCK_FEE_PCT):
+    """🔒 ЧИСТА: крок фіксації прибутку угоди ШІ у % ціни (15.12).
+    Пік — сприятливий екстремум тіку; озброєння, коли пік ≥ arm_pct; стоп =
+    max(fee_pct, пік × keep). Стоп перевіряється НЕсприятливим екстремумом тіку
+    проти стопу ПОПЕРЕДНЬОГО стану (ґніт в обидва боки не закриває сам себе).
+    → (state, hit) — hit = {'stop_pct', 'stop_px', 'peak_pct'} або None."""
+    try:
+        en = float(entry); px = float(cur)
+    except (TypeError, ValueError):
+        return (prev or {}), None
+    if en <= 0 or px <= 0:
+        return (prev or {}), None
+    sg = 1 if str(side).upper() == 'LONG' else -1
+    def _pct(v):
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            v = px
+        return sg * (v - en) / en * 100.0
+    fav = _pct(hi if sg > 0 else lo) if (hi if sg > 0 else lo) is not None else _pct(px)
+    adv = _pct(lo if sg > 0 else hi) if (lo if sg > 0 else hi) is not None else _pct(px)
+    st = dict(prev or {})
+    hit = None
+    if st.get('armed') and st.get('stop_pct') is not None and adv <= float(st['stop_pct']):
+        sp = float(st['stop_pct'])
+        hit = {'stop_pct': sp, 'stop_px': en * (1 + sg * sp / 100.0),
+               'peak_pct': float(st.get('peak_pct') or 0)}
+    peak = max(float(st.get('peak_pct') or 0), fav, _pct(px))
+    st['peak_pct'] = round(peak, 4)
+    if peak >= float(arm_pct):
+        stop = max(float(fee_pct), peak * float(keep))
+        st['stop_pct'] = round(max(float(st.get('stop_pct') or -99), stop), 4)
+        if not st.get('armed'):
+            st['armed'] = True
+            st['armed_new'] = True
+        else:
+            st.pop('armed_new', None)
+    return st, hit
 
 
 def chase_block(side: str, btc_move: Optional[float], max_pct) -> str:
@@ -3749,6 +3809,13 @@ class AiEngine:
             syms = [S for S, _b in (tm.ai_open_positions() if tm and hasattr(tm, 'ai_open_positions') else [])]
         except Exception:
             syms = []
+        # 🤖 21.12: + угоди користувачів, які людина віддала на супровід ШІ
+        try:
+            from detection import user_tm as _utm
+            for _t in (_utm.all_tms() or []):
+                syms += [S for S, _b in _t.ai_open_positions()]
+        except Exception:
+            pass
         syms = sorted(set(syms))[:PRO_OPEN_CAP]
         self._pro_open_syms = set(syms)
         if not syms:

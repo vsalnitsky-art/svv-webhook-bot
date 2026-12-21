@@ -228,7 +228,12 @@ class UserTradeManager(TradeManager):
     # ── ізоляція ──────────────────────────────────────────────────────────
     @staticmethod
     def _ai_owned(pos) -> bool:
-        return False          # ШІ належить боту; угоди користувача ведуть правила TM
+        # ШІ належить боту; угоду користувача він супроводжує ЛИШЕ коли людина
+        # увімкнула «🤖 бот контролює угоду» (21.12). Сигнали ШІ тут не відкривають.
+        try:
+            return bool(pos and pos.get('ai_escort') and not pos.get('manual_mode'))
+        except Exception:
+            return False
 
     def _is_tradeable(self, symbol: str) -> bool:
         return True           # TRD — список бота; користувач обирає монети сам
@@ -759,6 +764,13 @@ def hand_bot_control(uid, email, symbol, book, on) -> Dict:
     r = t.update_manual_mode(S, not bool(on), is_shadow=(book == 'paper')) or {}
     if not r.get('ok'):
         return {'ok': False, 'reason': r.get('reason') or 'не прийнято'}
+    # 🤖 21.12: «бот контролює» = супровід ШІ бота (вихід ШІ, фіксація прибутку,
+    # трейл, кульмінація) — раніше тумблер лише знімав 📌 і вмикав загальні
+    # правила TM, а ШІ угоду користувача не бачив узагалі.
+    try:
+        t.set_ai_escort(S, bool(on), is_shadow=(book == 'paper'))
+    except Exception:
+        pass
     cleared = []
     if on:
         # 🤖 15.12: бот веде угоду → Manual TP-1 / TP-2 людини очищаються
@@ -773,7 +785,7 @@ def hand_bot_control(uid, email, symbol, book, on) -> Dict:
             restored = t.restore_manual_tps(S, is_shadow=(book == 'paper')) or []
         except Exception:
             restored = []
-    t.log(S, 'sltp', ('🤖 бот контролює угоду' if on else
+    t.log(S, 'sltp', ('🤖 бот контролює угоду (супровід ШІ)' if on else
                       '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}'
           + (' · очищено ' + ', '.join(cleared) if cleared else '')
           + (' · повернуто ' + ', '.join(restored) if restored else ''))

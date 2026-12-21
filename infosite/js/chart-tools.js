@@ -247,8 +247,8 @@
     if(d.label&&out&&d.ov){
       /* 07.12: підписи тимчасової дорожньої карти — чипами без накладань.
          Горизонталь підписуємо ЛІВОРУЧ (праворуч стоїть профіль ліквідності). */
-      if(d.type==="hline"){var hx=d.t1?xAt(iw,d.t1,d.l1):null;chipAdd(hx!=null&&hx>8?hx:8,y1,d.label,d.color,d.dir||"above",true)}
-      else if(d.type==="rect"&&x1!=null&&y2!=null){chipAdd(Math.min(x1,x2),Math.min(y1,y2),d.label,d.color,"above",true)}
+      if(d.type==="hline"){var hx=d.t1?xAt(iw,d.t1,d.l1):null;chipAdd(hx!=null&&hx>8?hx:8,y1,d.label,d.color,d.dir||"above",true,1e9)}
+      else if(d.type==="rect"&&x1!=null&&y2!=null){chipAdd(Math.max(4,Math.min(x1,x2)),Math.min(y1,y2),d.label,d.color,"above",true,Math.max(x1,x2))}
       else if(x1!=null&&x2!=null&&y2!=null){chipAdd((x1+x2)/2,(y1+y2)/2,d.label,d.color,"above",false)}
     }else if(d.label&&out){var lx=null,ly=null;
       if(d.type==="hline"){lx=Math.max(8,T.svg.clientWidth-12-String(d.label).length*6.8);ly=y1-7}
@@ -288,12 +288,16 @@
      підписи позиції Long/Short і праву смугу (профіль ліквідності / шкала);
      не влазить у бажаному боці — пробуємо далі від точки, потім інший бік.
      Зсунутий чип з'єднується з точкою тонкою лінією. ЧИСТА chipLayout. */
-  function chipAdd(x,y,text,color,dir,left){T.chips.push({x:x,y:y,text:String(text),color:color||"#cbd5e1",dir:dir==="below"?"below":"above",left:!!left})}
+  function chipAdd(x,y,text,color,dir,left,xEnd){T.chips.push({x:x,y:y,text:String(text),color:color||"#cbd5e1",dir:dir==="below"?"below":"above",left:!!left,xEnd:xEnd==null?null:xEnd})}
   function chipW(t){return Math.round(String(t).length*6.3)+14}
   function overlaps(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
   function chipLayout(chips,W,H,obst){
     var H0=18,GAP=8,STEP=21,placed=(obst||[]).slice(),out=[];
+    /* 21.12: підпис, чия точка (або вся смуга об'єкта) поза видимою частиною графіка,
+       НЕ малюється — раніше його притискало до лівого краю, і там збиралась «купа». */
+    function chipVisible(c,W,H){if(!(c.y>=-2&&c.y<=H+2))return false;if(c.xEnd!=null)return c.xEnd>=4&&c.x<=W-4;return c.x>=0&&c.x<=W}
     chips.slice().sort(function(a,b){return a.x-b.x}).forEach(function(c){
+      if(!chipVisible(c,W,H))return;
       var w=chipW(c.text),x=c.left?c.x+4:c.x-w/2;x=Math.max(4,Math.min(x,W-w-4));
       var sgn=c.dir==="below"?1:-1,base=c.dir==="below"?c.y+GAP:c.y-GAP-H0,best=null,tries=[];
       for(var k=0;k<6;k++)tries.push(base+sgn*k*STEP);

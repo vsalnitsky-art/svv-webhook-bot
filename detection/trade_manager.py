@@ -1548,8 +1548,10 @@ def stock_guard(symbol, book, need_open=True):
         return ''
     if book == 'real':
         return f'{symbol}: Forex / метали / індекси — лише тестові угоди (реальної біржі немає)'
-    if not m.usd_quoted(symbol):
-        return f'{symbol}: угоди — лише по активах із котируванням у USD; цей актив — лише графік'
+    # 21.12 (ЗАМІЩУЄ «лише котирування в USD»): P&L у доларах для будь-якої
+    # валюти котирування дає ТА САМА арифметика paper — кількість =
+    # нотіонал $ / ціна, тож P&L $ = кількість × Δціни = нотіонал × Δ/ціна
+    # (валютний курс за час угоди вважається сталим — похибка мала).
     if need_open:
         st = m.session_state(symbol)
         if st.get('state') == 'closed':
@@ -6731,8 +6733,8 @@ class TradeManager:
         try:
             if not pos or pos.get('manual_mode'):
                 return False
-            if pos.get('ai_owned'):
-                return True
+            if pos.get('ai_owned') or pos.get('ai_escort'):
+                return True          # 🤖 21.12: «бот контролює» = супровід ШІ
             ob = str(pos.get('opened_by') or '').strip().lower()
             return ob.split('→')[0].strip() == 'ai'
         except Exception:
@@ -11834,6 +11836,27 @@ class TradeManager:
         except Exception as e:
             print(f"[TM] restore_manual_tps persist error: {e}")
         return done
+
+    def set_ai_escort(self, symbol: str, on: bool, is_shadow: bool = False) -> bool:
+        """🤖 21.12: угоду супроводжує ШІ бота (`_ai_owned` → вихід ШІ, фіксація
+        прибутку, трейл, кульмінація). Вмикає тумблер «бот контролює угоду»
+        в таблиці відкритих угод інфосайту. → чи змінено."""
+        store = self._shadow_positions if is_shadow else self._positions
+        with self._lock:
+            pos = store.get(str(symbol or '').upper())
+            if not pos:
+                return False
+            if on:
+                pos['ai_escort'] = True
+                pos.setdefault('ai_escort_at', time.time())
+            else:
+                pos.pop('ai_escort', None)
+                pos.pop('ai_escort_at', None)
+        try:
+            (self._persist_shadow_positions if is_shadow else self._persist_positions)()
+        except Exception:
+            pass
+        return True
 
     def update_manual_mode(self, symbol: str, enabled: bool,
                             is_shadow: bool = False) -> Dict:

@@ -1966,3 +1966,7 @@ body.pp-none .pm-pp{display:none!important}
 .stk-ic:has(img.stk-main){background:transparent;border-color:transparent}
 .coin-ic-head.stk-ic{width:32px;height:32px;flex-basis:32px}
 .coin-ic-head.stk-ic img.stk-q{width:16px;height:16px}
+/* 21.12: позиція поза видимою ціною — притиснута до краю графіка зі стрілкою */
+.tp-line.pin-up,.tp-line.pin-dn{border-top-color:transparent}
+.tp-line.pin-up .tp-chip::before{content:"▲ ";color:var(--c)}
+.tp-line.pin-dn .tp-chip::before{content:"▼ ";color:var(--c)}

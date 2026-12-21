@@ -112,7 +112,7 @@ def test_fx_trades_paper_only_usd_quote_and_sessions():
     from detection import trade_manager as T
     from datetime import datetime, timezone
     assert 'реальної біржі немає' in T.stock_guard('EURUSD.FX', 'real')
-    assert 'USD' in T.stock_guard('USDJPY.FX', 'paper')            # P&L не в доларах — лише графік
+    assert T.stock_guard('USDJPY.FX', 'paper', need_open=False) == ''   # 21.12: P&L $ = нотіонал × Δ/ціна
     oq, ost = SM.quote, SM.session_state
     try:
         SM.quote = lambda s: {'price': 1.07}

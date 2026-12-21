@@ -1418,7 +1418,7 @@
     host.innerHTML = sorted.map(function (sym) {
       var r = IW.rows[sym] || {};
       var ext = r.src === "ext" ? '<small title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰</small>' : "";
-      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Ринок відкритий" : (isIdx(sym) ? "Ринок закритий · за розкладом біржі індексу" : "Ринок закритий · Forex: нд 17:00 – пт 17:00 Нью-Йорк")) + '">●</small>' : ""; if (r.tradable === false) ext += '<small class="stk-nt" title="Лише графік: угоди — по активах із котируванням у USD">📈</small>'; }
+      if (isStock(sym)) { var _ss = stkState(r); ext = _ss.known ? '<small class="stk-st ' + (_ss.open ? "open" : "closed") + '" data-stk="' + esc(sym) + '" title="' + (_ss.open ? "Ринок відкритий" : (isIdx(sym) ? "Ринок закритий · за розкладом біржі індексу" : "Ринок закритий · Forex: нд 17:00 – пт 17:00 Нью-Йорк")) + '">●</small>' : ""; }
       var chg = r.chg24, bell = bellHTML(sym);
       var chgHtml = chg == null ? '<span class="iw-chg">—</span>'
         : '<span class="iw-chg ' + (chg > 0 ? "up" : (chg < 0 ? "dn" : "")) + '" title="Зміна за 24 год">' +
@@ -2646,12 +2646,14 @@
       var v = Object.assign({}, raw, g);
       if (!v.breaker && blockMitigated(v, o)) return;
       var L = v.side === "LONG";
+      /* 21.12: немає обсягу (Forex / cash-індекси) → розкладу немає, смуг 50/50 не малюємо */
+      var vHas = Number(v.volume) > 0 && v.hi_pct != null;
       out.push({ kind: "vob", t: v.start, top: v.top, bottom: v.bottom, dashed: v.breaker,
         fill: L ? "rgba(34,197,94,.30)" : "rgba(242,54,69,.32)", stroke: L ? "rgba(34,197,94,.55)" : "rgba(242,54,69,.6)", text: L ? "#86efac" : "#fca5a5",
-        volTxt: fmtVol(v.volume, 3), topPct: v.hi_pct, botPct: v.lo_pct, quiet: !zd,
+        volTxt: vHas ? fmtVol(v.volume, 3) : "", topPct: vHas ? v.hi_pct : null, botPct: vHas ? v.lo_pct : null, quiet: !zd,
         topCol: L ? "rgba(34,197,94,.45)" : "rgba(242,54,69,.45)", botCol: L ? "rgba(34,197,94,.18)" : "rgba(242,54,69,.18)",
         label: ((v.tf || (c.vob_tf !== "off" ? c.vob_tf : "")) ? tfWord(v.tf || c.vob_tf) + " " : "") + "VOB" + (v.breaker ? " ✕" : ""),
-        sub: zd ? [fmtVol(v.volume, 3), v.hi_pct != null ? Math.round(Math.max(v.hi_pct, v.lo_pct)) + "%" : (v.pct != null ? v.pct + "%" : "")].filter(Boolean).join(" · ") : "" });
+        sub: zd && vHas ? [fmtVol(v.volume, 3), v.hi_pct != null ? Math.round(Math.max(v.hi_pct, v.lo_pct)) + "%" : (v.pct != null ? v.pct + "%" : "")].filter(Boolean).join(" · ") : "" });
     });
     (c.ob || []).forEach(function (raw) {
       var g = blockGeometry(raw, o); if (!g) return;
@@ -2663,12 +2665,12 @@
         label: "OB " + tfLbl(c.ob_tf), sub: (sw ? "swing" : "int") + (b.tag ? " · " + b.tag : "") });
     });
     if (IW.show_imb) (c.imb || []).forEach(function (z) {
-      var L = z.side === "LONG";
+      var L = z.side === "LONG", zHas = Number(z.vol) > 0;
       var t0 = snapSec(z.start, o), k0 = o.length - 1;
       while (k0 > 0 && Number(o[k0].time) > t0) k0--;
       out.push({ kind: "imb", thin: true, t: t0, top: z.top, bottom: z.bottom, ext: (o.length - 1 - k0) + IMB_EXT_BARS,
         fill: L ? IMB_BG_BUY : IMB_BG_SELL, stroke: "rgba(0,0,0,0)", text: L ? "#5eead4" : "#fdba74",
-        volTxt: fmtVol(z.vol, 3), topPct: z.sell_pct, botPct: z.buy_pct, quiet: !zd,
+        volTxt: zHas ? fmtVol(z.vol, 3) : "", topPct: zHas ? z.sell_pct : null, botPct: zHas ? z.buy_pct : null, quiet: !zd,
         topCol: IMB_SELL, botCol: IMB_BUY, label: "FVG" });
     });
     return out;

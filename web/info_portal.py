@@ -1384,7 +1384,7 @@ def rows_for(symbols, sc=None):
                      'state': ss.get('state'), 'kind': ss.get('kind'),
                      'open_at': ss.get('open_at'), 'close_at': ss.get('close_at'),
                      'next_open': ss.get('next_open'), 'weekend': ss.get('weekend'),
-                     'holiday': ss.get('holiday'), 'tradable': _sm().usd_quoted(sym), 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
+                     'holiday': ss.get('holiday'), 'tradable': True, 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
                      'err': '' if q else (_sm().quote_err(sym) or '⏳ котирування')})
     for sym in iwl_norm(symbols):
         src = 'bot' if sym in uni else 'ext'
@@ -1619,7 +1619,7 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
                             'state': _ss.get('state'), 'kind': _ss.get('kind'),
                             'next_open': _ss.get('next_open'), 'open_at': _ss.get('open_at'),
                             'close_at': _ss.get('close_at'), 'weekend': _ss.get('weekend'),
-                            'holiday': _ss.get('holiday'), 'tradable': _sm().usd_quoted(sym), 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
+                            'holiday': _ss.get('holiday'), 'tradable': True, 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
                             'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
     if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
