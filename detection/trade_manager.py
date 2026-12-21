@@ -5760,11 +5760,16 @@ class TradeManager:
         if m['close']:
             try:
                 _lg = getattr(ai_brain, 'loss_gate', None)
-                ok2, why2 = (_lg(m['verdict'], pnl, bool(ai_s.get('loss_hard_only', True)))
-                             if callable(_lg) else (True, ''))
+                _slo = bool(ai_s.get('loss_sl_only', True))
+                try:
+                    ok2, why2 = (_lg(m['verdict'], pnl, bool(ai_s.get('loss_hard_only', True)), _slo)
+                                 if callable(_lg) else (True, ''))
+                except TypeError:             # старіший ai_brain без sl_only=
+                    ok2, why2 = _lg(m['verdict'], pnl, bool(ai_s.get('loss_hard_only', True)))
             except Exception:
                 ok2, why2 = True, ''
-            if not ok2:                       # 🧠 супер мозок: такий вихід у мінусі був вчасно?
+                _slo = False
+            if not ok2 and not _slo:          # 🧠 супер мозок: такий вихід у мінусі був вчасно?
                 try:
                     _e4 = ai_signals.get_ai_engine()
                     ok3, why3 = (_e4.loss_close_ok(m['verdict'])
@@ -6901,8 +6906,86 @@ class TradeManager:
             pass
         return res
 
+    AI_SL_GUARD_GAP = 300.0
+
+    def _ai_sl_guard(self, symbol: str, pos: Dict, current_price, is_shadow: bool) -> None:
+        """🛑 21.12: «у мінусі — лише SL» → угода ШІ МУСИТЬ мати Manual SL. Немає
+        (стара угода, SL ШІ вимикали) → ставимо: OB 15m → 5m (той самий
+        `_ai_ob_stop`, що при сигналі), далі стоп плану, далі % від входу. Рівень,
+        знятий людиною, не повертаємо. Спроба — не частіше раз на 5 хв."""
+        if pos.get('manual_sl') or self._sl_cleared_by_user(pos):
+            return
+        try:
+            from detection import ai_signals
+            ai_s = ai_signals.ai_settings_now() or {}
+        except Exception:
+            return
+        if not ai_s.get('loss_sl_only', True):
+            return
+        k = self._exit_key(symbol, is_shadow)
+        g = getattr(self, '_ai_sl_guard_at', None)
+        if g is None:
+            g = self._ai_sl_guard_at = {}
+        now = time.time()
+        if now - float(g.get(k) or 0) < self.AI_SL_GUARD_GAP:
+            return
+        g[k] = now
+        side = str(pos.get('side') or '').upper()
+        try:
+            entry = float(pos.get('entry_price') or 0)
+            px = float(current_price or 0)
+        except (TypeError, ValueError):
+            return
+        if side not in ('LONG', 'SHORT') or entry <= 0 or px <= 0:
+            return
+        sg = 1 if side == 'LONG' else -1
+        lvl, lbl = None, ''
+        try:
+            eng = ai_signals.get_ai_engine()
+            if eng is not None and hasattr(eng, '_ai_ob_stop'):
+                lvl, lbl = eng._ai_ob_stop(symbol, side, entry)
+                lbl = (lbl or 'OB') + ' + буфер'
+        except Exception:
+            lvl = None
+        plan = pos.get('ai_plan') or {}
+        if not lvl and plan.get('stop') and not plan.get('stop_off'):
+            lvl, lbl = plan.get('stop'), plan.get('stop_label') or 'стоп плану'
+        try:
+            lvl = float(lvl) if lvl else None
+        except (TypeError, ValueError):
+            lvl = None
+        if lvl and sg * (px - lvl) <= 0:
+            lvl = None                         # ціна вже за рівнем — він не захищає
+        if lvl:
+            dist = abs(entry - lvl) / entry * 100.0
+            lo = float(ai_s.get('sl_min_pct') or 0)
+            hi = float(ai_s.get('sl_max_pct') or 0)
+            if (lo > 0 and dist < lo) or (hi > 0 and dist > hi):
+                dist = min(max(dist, lo or dist), hi or dist)
+                lvl = entry * (1 - sg * dist / 100.0)
+                if sg * (px - lvl) <= 0:
+                    lvl = None
+        if not lvl:
+            f = max(0.2, float(ai_s.get('sl_fallback_pct') or 2.0))
+            base = entry if sg * (px - entry * (1 - sg * f / 100.0)) > 0 else px
+            lvl, lbl = base * (1 - sg * f / 100.0), f'{f}% від ' + ('входу' if base == entry else 'ціни')
+        r = self.update_manual_sl_tp(symbol, manual_sl=lvl, is_shadow=is_shadow, origin='auto',
+                                     origin_label='ШІ · ' + lbl)
+        if (r or {}).get('ok'):
+            pos.pop('ai_sl_off', None)
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'ai_exit_note', f"🛑 ШІ: угода без SL — поставлено {lbl} → {lvl:.6g} "
+                             f"(у мінусі угоду закриває лише SL)", side=side, source='AI')
+            except Exception:
+                pass
+
     def _ai_exit_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool) -> bool:
         """🤖 Супровід УГОДИ ШІ самим ШІ. True → закрито."""
+        try:
+            self._ai_sl_guard(symbol, pos, current_price, is_shadow)
+        except Exception as e:
+            print(f"[TM] ai-sl-guard {symbol}: {e}")
         try:
             hit = self._ai_exit_reason(symbol, pos, current_price, is_shadow)
         except Exception as e:

@@ -1972,3 +1972,11 @@ body.pp-none .pm-pp{display:none!important}
 .tp-line.pin-up,.tp-line.pin-dn{border-top-color:transparent}
 .tp-line.pin-up .tp-chip::before{content:"▲ ";color:var(--c)}
 .tp-line.pin-dn .tp-chip::before{content:"▼ ";color:var(--c)}
+
+/* 21.12: вікно «Ордер» / «Заявка» — як у TradingView: праворуч на всю висоту графіка, графік стискається вліво */
+.iw-box{--dock-w:288px}
+.iw-box.dock-r{padding-right:var(--dock-w)}
+.iw-box.dock-r>.chart-order-ticket,.iw-box.dock-r>.tp-panel{top:0;right:0;bottom:0;width:var(--dock-w);height:100%;max-height:none;border-radius:0;border-width:0 0 0 1px;box-shadow:-10px 0 24px rgba(0,0,0,.22);box-sizing:border-box}
+.iw-box.dock-r>.tp-layer{right:var(--dock-w)}
+.iw-box.dock-r>.tp-layer.panel-open .tp-chip{right:76px}
+@media (max-width:760px){.iw-box{--dock-w:min(288px,72%)}}

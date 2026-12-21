@@ -146,6 +146,11 @@ def test_trade_manager_plan_follow_is_part_of_ai_exit():
     _check(pos['ai_pro']['close'] is False and calls == ['anoms'], pos.get('ai_pro'))
     # Кеш наповнює такт рушія → план угоди є, ціна далеко нижче стопу плану.
     engine._pro_market('XUSDT', L.NOW)
+    # 21.12: деф. «у мінусі — лише SL» — вердикт ШІ угоду в мінусі не закриває
+    stub._ai_exit_at = {}
+    _check(TM._ai_exit_reason(stub, 'XUSDT', pos, current, False) is None
+           and 'лише SL' in (pos['ai_exit'].get('loss_hold') or ''), pos.get('ai_exit'))
+    engine._ai_s = dict(engine._ai_s, loss_sl_only=False)
     stub._ai_exit_at = {}
     hit = TM._ai_exit_reason(stub, 'XUSDT', pos, current, False)
     _check(hit and hit[0] == 'ai_exit' and 'стоп плану' in hit[1], hit)

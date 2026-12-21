@@ -3978,7 +3978,29 @@ def qm_map_from_ctx(ctx, sym=None):
             'trend': ctx.get('trend'), 'trend_dir': ctx.get('trend_dir'), 'tf': ctx.get('tf'), 'src': 'trade'}
 
 
-def qm_map_payload(sym, with_trades=False, now=None):
+def qm_map_from_arch(r, sym):
+    """ЧИСТА (21.12): запис архіву рушія QM → рядок формату `qmRoadmap`."""
+    if not isinstance(r, dict) or r.get('side') not in ('LONG', 'SHORT'):
+        return None
+    t = {k: v for k, v in (r.get('times') or {}).items() if isinstance(v, (int, float))}
+    en = r.get('entry') if isinstance(r.get('entry'), dict) else None
+    plan = None
+    if en and en.get('entry') and en.get('sl'):
+        plan = {'entry': en.get('entry'), 'sl': en.get('sl'), 'tp1': en.get('tp1'), 'tgt': en.get('tp1'),
+                'tp1_kind': en.get('tp1_kind'), 'rr1': en.get('rr1'), 'risk_pct': en.get('risk_pct'),
+                'planned': False}
+        t.setdefault('signal', en.get('t'))
+    return {'symbol': str(sym or '').upper(), 'side': r['side'], 'key': r.get('key'),
+            'stage': r.get('stage') or 'mss', 'h1': r.get('h1'), 'l1': r.get('l1'), 'head': r.get('head'),
+            'mss': r.get('mss'), 'zone': r.get('zone'), 'qml': r.get('qml'), 'times': t,
+            'history': [{'stage': k, 't': v} for k, v in sorted(t.items(), key=lambda x: x[1])],
+            'plan': plan, 'score': r.get('score'), 'grade': r.get('grade'),
+            'trend': (en or {}).get('trend') or r.get('trend'), 'src': 'arch',
+            'ended': r.get('ended'), 'why': r.get('why'), 'why_ua': r.get('why_ua'),
+            'entered': bool(plan)}
+
+
+def qm_map_payload(sym, with_trades=False, now=None, hist=False):
     """🔱 Карта QM монети: активні патерни рушія (як таблиця) + за правом — угоди
     бота з контекстом патерну (відкриті й закриті за QM_MAP_DAYS). Лише читання."""
     now = time.time() if now is None else now
@@ -4002,6 +4024,21 @@ def qm_map_payload(sym, with_trades=False, now=None):
                     out['maps'].append(d)
     except Exception as e:
         out['error'] = str(e)[:160]
+    if hist:
+        # 21.12: УСЯ історія патернів монети з архіву рушія (кнопка QM на графіку)
+        try:
+            import sys as _sys
+            m = _sys.modules.get('detection.quasimodo')
+            eng = m.get_qm_engine() if m and hasattr(m, 'get_qm_engine') else None
+            seen = {(x.get('side'), x.get('key')) for x in out['maps']}
+            if eng is not None and hasattr(eng, 'archive'):
+                for r in eng.archive(S):
+                    mp = qm_map_from_arch(r, S)
+                    if mp and (mp['side'], mp['key']) not in seen:
+                        seen.add((mp['side'], mp['key']))
+                        out['maps'].append(mp)
+        except Exception as e:
+            out['error'] = str(e)[:160]
     if with_trades:
         try:
             from detection.trade_manager import get_trade_manager
@@ -4025,6 +4062,17 @@ def qm_map_payload(sym, with_trades=False, now=None):
                     out['maps'].append(mp)
         except Exception as e:
             out['error'] = str(e)[:160]
+    if hist and out['maps']:
+        # один патерн — одна карта: живий патерн > угода > архів (21.12)
+        pri = {'pattern': 0, 'trade': 1, 'arch': 2}
+        uniq, seen = [], set()
+        for mp in sorted(out['maps'], key=lambda x: pri.get(x.get('src'), 3)):
+            k = (mp.get('side'), mp.get('key'))
+            if mp.get('key') and k in seen:
+                continue
+            seen.add(k)
+            uniq.append(mp)
+        out['maps'] = uniq
     return out
 
 
@@ -4401,7 +4449,8 @@ def register_info_portal(app):
         """🔱 Карта QM монети для графіка (13.12): патерни рушія + угоди (адмін)."""
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
-        r = jsonify(qm_map_payload(request.args.get('symbol'), with_trades=bool(_perms().get('sec_paper'))))
+        r = jsonify(qm_map_payload(request.args.get('symbol'), with_trades=bool(_perms().get('sec_paper')),
+                                    hist=str(request.args.get('hist') or '') in ('1', 'true')))
         r.headers['Cache-Control'] = 'no-store'
         return r
 

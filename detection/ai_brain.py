@@ -100,14 +100,21 @@ CHARGE_HOLDABLE = ('close', 'time')
 LOSS_HARD = ('invalid', 'false_start', 'structure', 'lost', 'combo', 'all')
 
 
-def loss_gate(verdict, pnl, on: bool = True) -> tuple:
-    """→ (закривати?, пояснення). ЧИСТА. pnl — % угоди зараз (None → не судимо)."""
-    if not on or pnl is None:
+LOSS_SL_ONLY_UA = 'закриває лише SL (ШІ угоду в мінусі не контролює)'
+
+
+def loss_gate(verdict, pnl, on: bool = True, sl_only: bool = False) -> tuple:
+    """→ (закривати?, пояснення). ЧИСТА. pnl — % угоди зараз (None → не судимо).
+    sl_only (21.12): угода в мінусі — ЖОДЕН вердикт ШІ не закриває, лише Manual SL."""
+    if (not on and not sl_only) or pnl is None:
         return True, ''
     try:
         p = float(pnl)
     except (TypeError, ValueError):
         return True, ''
+    if sl_only and p < 0:
+        return False, (f"🛑 угода в мінусі ({p:+.2f}%): «{EXIT_VERDICT_UA.get(verdict, verdict)}» — "
+                       f"{LOSS_SL_ONLY_UA}")
     if p >= 0 or verdict in LOSS_HARD:
         return True, ''
     return False, (f"🛑 угода в мінусі ({p:+.2f}%): «{EXIT_VERDICT_UA.get(verdict, verdict)}» — "

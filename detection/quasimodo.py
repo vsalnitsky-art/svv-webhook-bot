@@ -1258,6 +1258,58 @@ def entry_window(d: Dict, price) -> Tuple[str, str]:
 # ── рушій ─────────────────────────────────────────────────────────────────
 DB_SETTINGS = 'qm_settings_v1'
 DB_STATE = 'qm_state_v1'
+DB_ARCHIVE = 'qm_archive_v1'     # 21.12: архів патернів по монеті (графік кабінету)
+ARCH_PER = 30                    # патернів на монету
+ARCH_SYMS = 400                  # монет в архіві
+ARCH_DAYS = 30                   # старше — геть
+ARCH_KEYS = ('side', 'key', 'stage', 'h1', 'l1', 'head', 'mss', 'zone', 'qml', 'score', 'grade',
+             'tp1', 'mpl', 'atr', 'why', 'why_ua', 'trend', 'trend_dir')
+
+
+def arch_record(d: Dict, now: float, prev: Optional[Dict] = None, ended=None,
+                entry: Optional[Dict] = None) -> Optional[Dict]:
+    """ЧИСТА (21.12): патерн → запис архіву (лише геометрія для графіка + результат).
+    Архівуємо патерн від MSS (зародження / sweep — ще не QM). Поля попереднього
+    запису того самого патерну зберігаються (етап не відкочується, вхід лишається)."""
+    if not isinstance(d, dict) or d.get('side') not in ('LONG', 'SHORT') or not d.get('key'):
+        return None
+    tm = {k: v for k, v in (d.get('times') or {}).items() if isinstance(v, (int, float))}
+    if 'mss' not in tm and not (prev or {}).get('times', {}).get('mss'):
+        return None
+    out = dict(prev or {})
+    for k in ARCH_KEYS:
+        v = d.get(k)
+        if v is not None:
+            out[k] = v
+    pt = dict(out.get('times') or {})
+    pt.update(tm)
+    out['times'] = pt
+    st_old, st_new = (prev or {}).get('stage'), d.get('stage')
+    if st_old in STAGES and st_new in STAGES and STAGES.index(st_new) < STAGES.index(st_old):
+        out['stage'] = st_old                     # етап архіву не відкочується
+    if entry:
+        out['entry'] = entry
+        out['stage'] = 'signal'
+    if ended:
+        out['ended'] = float(ended)
+    out['upd'] = float(now)
+    out.setdefault('first', float(now))
+    return out
+
+
+def arch_prune(arch: Dict, now: float) -> Dict:
+    """ЧИСТА: стеля архіву — ≤ARCH_PER на монету, ≤ARCH_SYMS монет, ≤ARCH_DAYS днів."""
+    out = {}
+    for S, rows in (arch or {}).items():
+        rs = [r for r in (rows or []) if isinstance(r, dict)
+              and now - float(r.get('upd') or 0) < ARCH_DAYS * 86400]
+        rs.sort(key=lambda r: float(r.get('first') or 0))
+        if rs:
+            out[S] = rs[-ARCH_PER:]
+    if len(out) > ARCH_SYMS:
+        keep = sorted(out, key=lambda S: max(float(r.get('upd') or 0) for r in out[S]))[-ARCH_SYMS:]
+        out = {S: out[S] for S in keep}
+    return out
 DEFAULTS = {'enabled': True, 'tf': '1h', 'ltf': '15m', 'src_wl': True, 'src_sprw': True, 'src_scan': True,
             'min_score': 65, 'tg': True, 'trade': False, 'learn_gate': True, 'max_coins': 150,
             'paper': True, 'paper_min_score': 50, 'paper_min_rr': 1.0,
@@ -1379,6 +1431,8 @@ class QmEngine:
         self._gone: Dict = {}         # 'SYM|key' → час: патерн відпрацьовано / знято — більше НЕ ведемо
         self._sup_ltf = 0
         self._entered: Dict = {}      # 'SYM|key' → час входу за VOB (один вхід на патерн)
+        self._arch: Dict = {}         # 21.12: SYM → [патерни] (архів для графіка)
+        self._arch_dirty = False
         self._v5: Dict = {}           # 'SYM|key' → останній стан перевірки VOB 5m (показ)
         self._rng5: Dict = {}         # 20.12: SYM → (low, high) останніх свічок 5m (момент ретесту)
         self._vwait: Dict = {}        # 10.12: 'SYM|key' → з якого моменту чекаємо НОВИЙ VOB 5m
@@ -1415,6 +1469,15 @@ class QmEngine:
         except Exception:
             pass
 
+        try:
+            ar = db.get_setting(DB_ARCHIVE, None) if db else None
+            if isinstance(ar, str):
+                ar = json.loads(ar)
+            if isinstance(ar, dict):
+                self._arch = arch_prune(ar, time.time())
+        except Exception:
+            pass
+
     # налаштування / стан
     def settings(self) -> Dict:
         return dict(self._settings)
@@ -1446,6 +1509,12 @@ class QmEngine:
                         'vwait': dict(sorted(self._vwait.items(), key=lambda kv: kv[1])[-GONE_MAX:])}
             self.db.set_setting(DB_STATE, blob)
             self._dirty = False
+            if self._arch_dirty:
+                with self._lock:
+                    self._arch = arch_prune(self._arch, time.time())
+                    ab = {S: list(v) for S, v in self._arch.items()}
+                self.db.set_setting(DB_ARCHIVE, ab)
+                self._arch_dirty = False
         except Exception as e:
             self._stat['last_err'] = f'збереження: {e}'[:200]
 
@@ -1627,10 +1696,39 @@ class QmEngine:
                 d['btc'] = (self._btc_bias if side == 'LONG' else -self._btc_bias) if S != 'BTCUSDT' else 0
         self._apply(S, src, res, now, lb or mb, mb)
 
+    def _arch_put(self, S: str, d: Dict, now: float, ended=None, entry=None) -> None:
+        """Під локом: оновити запис патерну в архіві монети (21.12)."""
+        rows = self._arch.setdefault(S, [])
+        k = (d or {}).get('key')
+        side = (d or {}).get('side')
+        idx = next((i for i, r in enumerate(rows) if r.get('key') == k and r.get('side') == side), None)
+        rec = arch_record(d, now, rows[idx] if idx is not None else None, ended=ended, entry=entry)
+        if not rec:
+            return
+        if idx is None:
+            rows.append(rec)
+            if len(rows) > ARCH_PER * 2:
+                del rows[:-ARCH_PER]
+        elif rec == rows[idx]:
+            return
+        else:
+            rows[idx] = rec
+        self._arch_dirty = True
+        self._dirty = True
+
+    def archive(self, S: str) -> List[Dict]:
+        """🔱 Архів патернів монети (21.12) — для кнопки QM на графіку. Лише читання."""
+        S = str(S or '').upper()
+        with self._lock:
+            rows = [dict(r) for r in self._arch.get(S) or []]
+        return sorted(rows, key=lambda r: float(r.get('first') or 0))
+
     def _end(self, p: Dict, now: float) -> None:
         """Патерн завершено (під локом): у журнал причин зняття + пам'ять мозку."""
         rec = dict(p, ended=now)
         self._done.append(rec)
+        if p.get('S'):
+            self._arch_put(p['S'], p, now, ended=now)
         self._done = self._done[-DONE_MAX:]
         self._mem_q.append(removal_case(rec))
         self._dirty = True
@@ -1683,6 +1781,7 @@ class QmEngine:
                     events.append((side, d, (old or {}).get('stage') if old and old.get('key') == d['key'] else None))
                     self._dirty = True
                 tr[side] = d
+                self._arch_put(S, dict(d, side=side), now)
             for r in self._shadow:
                 if r.get('S') == S and not r.get('done'):
                     nr = shadow_update(r, follow_bars, now)
@@ -2097,6 +2196,10 @@ class QmEngine:
                                  'times': dict(d.get('times') or {}, entry=now)}
             self._vwait.pop(gk, None)
             self._dirty = True
+            self._arch_put(S, dict(d, side=side), now,
+                           entry={'t': now, 'entry': lv['entry'], 'sl': lv['sl'], 'tp1': lv.get('tp1'),
+                                  'tp1_kind': lv.get('tp1_kind'), 'rr1': lv.get('rr1'),
+                                  'risk_pct': lv.get('risk_pct'), 'trend': lv.get('trend')})
         de = dict(d, stage='signal', entry=lv['entry'], sl=lv['sl'], risk=lv['risk'],
                   risk_pct=lv['risk_pct'], tgt=lv.get('tgt'), rr1=lv.get('rr1'), rr2=lv.get('rr2'),
                   tp2=lv.get('tp2'), sig_t=now, entry_by=mode, vob=chk.get('vob'),

@@ -50,7 +50,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 MEM_TARGET_MB = 1024           # 07.12: база супер мозку — до 1 ГБ (було 300)
 MEM_MAX_MB = 1024              # стеля ємності: вище — прибираємо найменш показові
 HORIZON_SEC = 8 * 3600         # результат точки входу (як 🎓 тінь)
-EXIT_HORIZON_SEC = 4 * 3600
+EXIT_HORIZON_SEC = 24 * 3600     # 21.12: як 🎓 тінь виходу (було 4 год)
 WIN_R = 1.5
 DEF_RISK = 1.0
 SHRINK = 20                    # усушка середнього: × n / (n + SHRINK)

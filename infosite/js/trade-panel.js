@@ -113,12 +113,14 @@
     var bk = books(); if (!bk.length) return;
     if (bk.indexOf(TP.book) < 0) TP.book = bk.indexOf("paper") >= 0 ? "paper" : bk[0];
     TP.side = side === "SHORT" ? "SHORT" : "LONG";
+    if (window.VSV_PRO && window.VSV_PRO.closeTicket) window.VSV_PRO.closeTicket();   // 21.12: одне вікно праворуч
     TP.open = true; panel.hidden = false;
+    if (window.VSV_PRO && window.VSV_PRO.dockSync) window.VSV_PRO.dockSync();
     if (!num(TP.margin)) TP.margin = "";
     TP.price = null; TP.tp = null; TP.sl = null;
     panelPaint(); poll(true); redraw(true);
   }
-  function closePanel() { TP.open = false; if (panel) panel.hidden = true; redraw(true); }
+  function closePanel() { TP.open = false; if (panel) panel.hidden = true; if (window.VSV_PRO && window.VSV_PRO.dockSync) window.VSV_PRO.dockSync(); redraw(true); }
 
   function panelPaint() {
     if (!panel) return;

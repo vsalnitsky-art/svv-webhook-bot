@@ -30,7 +30,7 @@
 from typing import Dict, List, Optional
 
 HORIZON_SEC = 8 * 3600          # тіньовий вхід ведемо 8 год
-EXIT_HORIZON_SEC = 4 * 3600     # тінь після виходу — 4 год
+EXIT_HORIZON_SEC = 24 * 3600    # тінь після виходу — 24 год (21.12; було 4 год)
 WIN_R = 1.5                     # ✅ = +1.5R раніше за −1R
 EXIT_LATE_R = 1.0               # «зарано» = ще +1R у бік угоди після виходу …
 EXIT_BACK_R = 0.5               # … раніше, ніж ½R проти

@@ -1589,7 +1589,7 @@
     var S = String(sym || "").toUpperCase(); if (!S || !pOk("sec_signals")) return Promise.resolve(null);
     var c = QMI[S], now = Date.now();
     if (c && (c.busy || (!force && now - c.at < QMI_TTL))) return c.busy || Promise.resolve(c);
-    var pr = api("/api/info/qm-map?symbol=" + encodeURIComponent(S)).then(function (d) {
+    var pr = api("/api/info/qm-map?hist=1&symbol=" + encodeURIComponent(S)).then(function (d) {
       QMI[S] = { at: Date.now(), maps: (d && d.maps) || [], tf: d && d.tf };
       if (curSym() === S) qmBtnPaint();
       return QMI[S];
@@ -1603,10 +1603,11 @@
     var qmap = (typeof QM !== "undefined" && QM && QM.map) || "";
     var shown = !!(qmap && qmap.split("|")[0] === S);
     var against = (r && (r.trend || r.trend_now) === "against") || (tr && tr.trend === "against");
-    if (r) return { k: "setup", side: r.side, row: r, shown: shown, against: against };
-    if (tr) return { k: "trade", side: tr.side, map: tr, shown: shown, against: against };
-    if (maps.length) return { k: "hist", side: maps[0].side, map: maps[0], shown: shown, against: against };
-    return { k: c && !c.busy ? "none" : "probe", shown: shown, against: false };
+    var n = maps.length + (r && !maps.some(function (m) { return m.key === r.key && m.side === r.side; }) ? 1 : 0);
+    if (r) return { k: "setup", side: r.side, row: r, shown: shown, against: against, n: n };
+    if (tr) return { k: "trade", side: tr.side, map: tr, shown: shown, against: against, n: n };
+    if (maps.length) return { k: "hist", side: maps[maps.length - 1].side, map: maps[0], shown: shown, against: against, n: n };
+    return { k: c && !c.busy ? "none" : "probe", shown: shown, against: false, n: 0 };
   }
   function qmBtn() {
     var S = curSym(), st = qmState(S), L = st.side === "LONG";
@@ -1614,14 +1615,15 @@
     var badge = "", tip;
     if (st.k === "setup") { badge = '<span class="qm-b-st ' + (L ? "l" : "s") + '">' + (L ? "▲ LONG" : "▼ SHORT") + "</span>"; tip = "QM — є сетап Quasimodo: " + (L ? "▲ LONG" : "▼ SHORT") + " (пройшов перевірку VOB бота)"; }
     else if (st.k === "trade") { badge = '<span class="qm-b-st ' + (L ? "l" : "s") + '">● угода</span>'; tip = "QM — по монеті відкрита угода Quasimodo " + (L ? "LONG" : "SHORT"); }
-    else if (st.k === "hist") { badge = '<span class="qm-b-st h">історія</span>'; tip = "QM — є збережена карта патерну / угоди Quasimodo"; }
+    else if (st.k === "hist") { badge = '<span class="qm-b-st h">' + st.n + '</span>'; tip = "QM — в архіві є патерни Quasimodo по монеті: " + st.n; }
     else if (st.k === "probe") { badge = '<span class="qm-b-st h">…</span>'; tip = "QM — перевіряємо патерни по монеті"; }
     else tip = "QM — по цій монеті немає ні сетапу, ні угод Quasimodo";
     if (st.against) {
       badge += '<span class="qm-b-warn" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M8 1.4 15 14H1L8 1.4Z"/><path d="M7 5h2v4.5H7V5Zm0 5.4h2v2H7v-2Z" fill="var(--surface)"/></svg><small>AGAINST TREND</small></span>';
       tip += "\n⚠ Проти тренду VSV-Trend — TP-1 на ½ шляху QML → точка 4";
     }
-    tip += st.k === "none" || st.k === "probe" ? "" : (st.shown ? "\nКлік — прибрати дорожню карту з графіка" : "\nКлік — дорожня карта патерну на графіку");
+    if (st.n > 1 && st.k !== "hist") badge += '<span class="qm-b-st h">' + st.n + '</span>';
+    tip += st.k === "none" || st.k === "probe" ? "" : (st.shown ? "\nКлік — прибрати патерни з графіка" : "\nКлік — уся історія патернів QM монети на графіку");
     var cls = "ly-qm qm-k-" + st.k + (st.shown ? " on" : "") + (st.k === "none" ? " none" : "") + (st.against ? " qm-ag" : "");
     return '<button type="button" data-layer="show_qm" class="' + cls + '" aria-pressed="' + (st.shown ? "true" : "false") + '" title="' + esc(tip) + '">' +
       uiIcon("i-qm", "qm-b-ic") + "<b>QM</b>" + badge + "</button>";
@@ -1635,21 +1637,17 @@
   function qmBtnClick() {
     var S = curSym(), st = qmState(S);
     if (st.shown) { qmMapDraw(null); IW.show_qm = false; qmBtnPaint(); return; }
-    if (st.k === "setup") {
-      var r = st.row, key = r.symbol + "|" + r.side;
-      QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]); IW.show_qm = true;
-      qmMapDraw(r, (QM.meta || {}).tf); qmBtnPaint(); return;
-    }
     var b = document.querySelector('#iw-layers-top [data-layer="show_qm"]');
     if (b) b.classList.add("busy");
-    qmProbe(S, true).then(function () {
-      var s2 = qmState(S);
-      if (s2.k !== "trade" && s2.k !== "hist") { if (b) b.classList.remove("busy"); recToast(recT("По цій монеті немає збереженого патерну QM"), true); qmBtnPaint(); return; }
-      IW.show_qm = true;
-      return window.VSV_QM.openServer(S, s2.side).then(function (ok) {
-        if (!ok) { IW.show_qm = false; recToast(recT("По цій монеті немає збереженого патерну QM"), true); }
-        setTimeout(qmBtnPaint, 120);
-      });
+    /* 21.12: кнопка показує ВСЮ історію патернів монети (архів сервера + живий
+       сетап + угоди); вимкнено за замовчуванням — лише позначка, що архів є. */
+    qmProbe(S, true).then(function (c) {
+      if (b) b.classList.remove("busy");
+      var maps = ((c && c.maps) || []).slice(), r = qmSetupOf(S);
+      if (r && !maps.some(function (m) { return m.key === r.key && m.side === r.side; })) maps.push(r);
+      if (!maps.length) { recToast(recT("По цій монеті немає збереженого патерну QM"), true); qmBtnPaint(); return; }
+      if (curSym() !== S) return;
+      qmMapDrawAll(S, maps, (c && c.tf) || (QM.meta || {}).tf);
     });
   }
   // 🏁 High/Low + вибір TF (24.11, як у HH/HL і SBR).
@@ -4995,9 +4993,24 @@
     if (VP && VP.place && m.pos) { m.pos.symbol = r.symbol; VP.place(m.pos); }
     IW.show_qm = true; qmBtnPaint();
   }
+  /* 21.12: уся історія патернів монети — одна накладка, позиції для патернів із входом */
+  function qmMapDrawAll(sym, maps, tf) {
+    var VT = window.VSV_TOOLS, VP = window.VSV_PRO, items = [], tfs = QM_TF_SEC[tf] || 3600;
+    if (VP && VP.removeTag) VP.removeTag("qm");
+    (maps || []).slice().sort(function (a, b) { return qmMapT(a) - qmMapT(b); }).forEach(function (r) {
+      var m = qmRoadmap(r, tfs); if (!m) return;
+      Array.prototype.push.apply(items, m.items);
+      if (r.ended && r.why_ua && r.mss && r.mss.t) items.push({ type: "text", chip: 1, dir: r.side === "LONG" ? "above" : "below", t1: r.mss.t, p1: r.mss.p, text: "✕ " + r.why_ua, color: "#8a94a6" });
+      if (VP && VP.place && m.pos) { m.pos.symbol = sym; VP.place(m.pos); }
+    });
+    if (VT && VT.setOverlay) VT.setOverlay(sym, items);
+    QM.map = sym + "|ALL"; QM.mapSig = ""; IW.show_qm = true; qmBtnPaint();
+  }
+  function qmMapT(r) { var t = (r && r.times) || {}; return Number(t.mss || t.sweep || (r && r.mss && r.mss.t) || 0); }
   function qmMapRefresh() {
     if (!QM.map) return;
     if (curSym() !== QM.map.split("|")[0]) { qmMapDraw(null); return; }
+    if (QM.map.split("|")[1] === "ALL") return;          // 21.12: історія — без перемальовування рядком
     var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === QM.map; })[0];
     if (r && JSON.stringify([r.stage, r.plan]) !== QM.mapSig) { QM.mapSig = JSON.stringify([r.stage, r.plan]); qmMapDraw(r); }
   }

@@ -49,7 +49,28 @@
   function orderIcon(id, cls) {
     return '<svg class="' + (cls || "order-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>';
   }
+  /* 21.12: як у TradingView — відкрите вікно «Ордер» / «Заявка» стоїть праворуч
+     на всю висоту графіка, а сам графік стискається вліво (padding .iw-box.dock-r;
+     autoSize бібліотеки міряє content-box, тож шкала цін стає лівіше вікна). */
+  function dockSync() {
+    var b = document.getElementById("iw-box"); if (!b) return;
+    var on = !!b.querySelector(".chart-order-ticket:not([hidden]), .tp-panel:not([hidden])");
+    if (b.classList.contains("dock-r") === on) return;
+    b.classList.toggle("dock-r", on);
+    /* бібліотека стежить за border-box контейнера — padding його не змінює, тож
+       перезапускаємо autoSize: новий ResizeObserver одразу віддає content-box */
+    var IW = window.VSV_HOOK && window.VSV_HOOK.IW, c = IW && IW.chart;
+    if (c && c.applyOptions) { try { c.applyOptions({ autoSize: false }); c.applyOptions({ autoSize: true }); } catch (e) {} }
+  }
+  function dockWatch() {
+    var b = document.getElementById("iw-box");
+    if (!b || b._dockObs || typeof MutationObserver === "undefined") return;
+    b._dockObs = new MutationObserver(dockSync);
+    b._dockObs.observe(b, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
+    dockSync();
+  }
   function initOrderTicket() {
+    dockWatch();
     var box = document.getElementById("iw-box"); if (!box) return;
     if (orderTicket && orderTicket.isConnected && orderTicket.parentNode === box) return;
     orderTicket = box.querySelector(".chart-order-ticket");
@@ -165,6 +186,7 @@
     if (!pos) { closeOrderTicket(); return; }
     activePosId = pos.id;
     posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.toggle("is-active", p.id === pos.id); });
+    if (window.VSV_TRADE && window.VSV_TRADE.close) window.VSV_TRADE.close();   // 21.12: одне вікно праворуч
     initOrderTicket();
     orderTicketPaint(window.VSV_HOOK && window.VSV_HOOK.IW);
   }
@@ -1335,7 +1357,7 @@
 
   function init() {
     if (window.VSV_PRO) return;
-    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag, openRefresh: posOpenRefresh };
+    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag, openRefresh: posOpenRefresh, closeTicket: closeOrderTicket, dockSync: dockSync };
     document.addEventListener("keydown", onKey);
     initTips();
 

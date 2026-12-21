@@ -77,6 +77,9 @@ AI_DEFAULTS = {
     'struct_sl_buf_pct': 0.1,  # буфер за зоною VOB 15m, % ціни (OB — буфер Черги-3)
     # 🛑 Угода в мінусі закривається лише жорсткими причинами (ai_brain.LOSS_HARD).
     'loss_hard_only': True,
+    # 🛑 21.12 (вимога): угода в МІНУСІ закривається ЛИШЕ по SL — жоден вердикт
+    # ШІ (і жорсткий теж) її не закриває. SL (OB 15m → 5m) ставиться завжди.
+    'loss_sl_only': True,
     # 📈 ТРЕЙЛ ПРИБУТКУ (07.12): learn — варіант (активація / відстань у R)
     # обирає супер мозок за тінню, поки переваги немає — лише тінь; on — варіант
     # мозку, інакше `trail_variant`; off — лише тінь. Стоп не гірший за беззбиток.
@@ -320,7 +323,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
-              'loss_hard_only', 'vob5_confirm', 'rr_gate', 'dir_vob5'):
+              'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -4471,7 +4474,8 @@ class AiEngine:
         # Вимкнено (деф.) → стоп плану (структура / ATR 15m у межах мін / макс) —
         # ЛИШЕ орієнтир ризику: на угоду не ставиться і її не закриває.
         px0 = _px(vw, rec)
-        st_on = bool(s.get('struct_sl', True))
+        # 🛑 21.12: «у мінусі — лише SL» → SL за структурою (OB 15m → 5m) обовʼязковий
+        st_on = bool(s.get('struct_sl', True)) or bool(s.get('loss_sl_only', True))
         sl_on = bool(s.get('sl_enabled')) or st_on
         ob_stop, ob_label = (self._ai_ob_stop(S, side, px0)
                              if st_on or (sl_on and s.get('sl_source') == 'ob') else (None, ''))
