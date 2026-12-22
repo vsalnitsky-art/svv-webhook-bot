@@ -1,10 +1,14 @@
 """09.12: ⬇ одна гармошка «Вивантаження даних» з усіма експортами +
-💰 тумблер «Funding — Пружина» запамʼятовується (і показується вірно при
+💰 тумблер «Funding — Моніторинг дисбалансу» (було «Funding — Пружина») запамʼятовується (і показується вірно при
 згорнутій гармошці)."""
 import os
 import re
 
-import test_funding_spring as tf
+import importlib.util
+
+_sp = importlib.util.spec_from_file_location('_tx_fw', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection', 'funding_watch.py'))
+fw = importlib.util.module_from_spec(_sp)
+_sp.loader.exec_module(fw)
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 _HTML = open(os.path.join(_ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
@@ -35,25 +39,39 @@ def test_panel_wired():
     print('✓ гармошка підключена')
 
 
-def test_fspr_toggle_not_checked_in_markup_and_read_when_collapsed():
-    _check('id="fspr-enabled" checked' not in _HTML, 'тумблер не має стояти checked у розмітці')
-    _check('fsprLoadEnabled' in _HTML and "state?light=1" in _HTML, 'стан тумблера читається завжди')
+class _DB:
+    def __init__(self):
+        self.d = {}
+
+    def get_setting(self, k, default=None):
+        return self.d.get(k, default)
+
+    def set_setting(self, k, v):
+        self.d[k] = v
+        return True
+
+
+def test_fw_toggle_not_checked_in_markup_and_read_when_collapsed():
+    # 22.12: «Funding — Пружина» замінено «Funding — Моніторинг дисбалансу» — правило те саме
+    _check('id="fw-enabled" checked' not in _HTML, 'тумблер не має стояти checked у розмітці')
+    _check('fwLoadEnabled' in _HTML and "funding-watch/state?light=1" in _HTML, 'стан тумблера читається завжди')
     _check("request.args.get('light')" in _APP, 'легкий стан на сервері')
     print('✓ тумблер показує стан сервера і при згорнутій гармошці')
 
 
-def test_fspr_disabled_survives_restart_and_failed_write_is_reported():
-    db = tf._DB()
-    e = tf._eng(['AAAUSDT'], tf._Net(tf.NOW0), db=db)
+def test_fw_disabled_survives_restart_and_failed_write_is_reported():
+    db = _DB()
+    e = fw.FundingWatch(db)
     r = e.update_settings({'enabled': False})
-    _check(r.get('saved') is True and 'saved' not in db.d[tf.fs.DB_SETTINGS], 'запис і чистий блоб')
-    e2 = tf._eng(['AAAUSDT'], tf._Net(tf.NOW0), db=db)
+    e.stop()
+    _check(r.get('saved') is True and 'saved' not in db.d[fw.DB_SETTINGS], 'запис і чистий блоб')
+    e2 = fw.FundingWatch(db)
     _check(e2.is_enabled() is False, 'після рестарту лишається вимкненим')
 
-    class Bad(tf._DB):
+    class Bad(_DB):
         def set_setting(self, k, v):
             return False
-    e3 = tf._eng(['AAAUSDT'], tf._Net(tf.NOW0), db=Bad())
+    e3 = fw.FundingWatch(Bad())
     _check(e3.update_settings({'enabled': False}).get('saved') is False, 'збій БД видно')
     print('✓ вимкнений тумблер переживає рестарт; збій запису видно')
 

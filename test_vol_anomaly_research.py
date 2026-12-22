@@ -346,7 +346,8 @@ def test_clear_button_deletes_everything():
 
 
 def test_spring_tables_sort_by_charge_by_default():
-    for v in ("_sprSortCol = 'charge'", "_fsprSortCol = 'charge'", "_xsSortCol = 'charge'"):
+    # 22.12: таблиці «Funding — Пружина» більше немає (її замінив монітор дисбалансу)
+    for v in ("_sprSortCol = 'charge'", "_xsSortCol = 'charge'"):
         _check(v in _HTML, f'сортування за замовчуванням: {v}')
 
 

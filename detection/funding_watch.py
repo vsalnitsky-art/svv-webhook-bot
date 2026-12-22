@@ -1,0 +1,892 @@
+"""💰 «Funding — Моніторинг дисбалансу» (вимога 22.12, ЗАМІЩУЄ «Funding — Пружина»).
+
+Ідея (професійна торгівля на Funding Rate, стратегія «Extreme Funding Reversal»):
+екстремальний фандінг сам по собі НЕ сигнал. Він показує переповнену сторону
+(негативний — забагато SHORT, позитивний — забагато LONG). Ми ведемо монету й
+чекаємо, коли ринок ПЕРЕСТАНЕ реагувати на агресію переповненої сторони, і лише
+після підтвердження структурою (MSS на 15m) фіксуємо точку входу ПРОТИ натовпу.
+
+Конвеєр:
+  💰 Funding Rate Scanner (монета з фандінгом ≤ порогу) → цей монітор → монету
+  ведемо до завершення сценарію, навіть коли сканер її вже прибрав (під час
+  сквізу фандінг якраз нормалізується — саме тоді спостереження найважливіше).
+
+Стани (`STAGES`), лише вперед; злам → INVALID:
+  watch  👁  виявлено аномалію фандінгу
+  accum  📥  НАКОПИЧЕННЯ: дисбаланс наростає (фандінг екстремальний / гіршає +
+             OI росте, ціна ще йде за натовпом)
+  pre    ⚡  ПЕРЕД-СИГНАЛ: натовп тисне, а ціна більше не йде за ним (немає
+             нового екстремуму, OI / фандінг / базис починають розвертатись)
+  entry  🎯  ВХІД: підтвердження структурою — MSS (злам останнього свінгу проти
+             натовпу) на ЗАКРИТИХ 15m після мінімуму / максимуму
+  exit   🏁  сценарій завершено (ціль 2R / стоп / дисбаланс знято)
+  invalid ✕  сценарій зламано без входу (дисбаланс зник, час вийшов)
+ENTRY можливий ЛИШЕ з PRE — погіршення фандінгу само по собі вхід не дає.
+
+Дані (без зайвого навантаження на біржу):
+  • ОДИН bulk-запит тікерів Bybit linear раз на `SAMPLE_SEC` на ВСІ монети:
+    фандінг, ціна, OI ($), mark, index (базис перп/спот), обіг 24h, наступна виплата;
+  • історія фандінгу (до 200 розрахунків) — раз на `FHIST_SEC` на монету:
+    процентиль екстремальності і серія розрахунків одного знаку;
+  • Long/Short (частка акаунтів) — раз на `LS_SEC` на монету;
+  • 15m-свічки (`BARS15`) — раз на закриття 15m-бару на монету: структура,
+    обсяг, тиск свічок.
+Чого немає в публічному API пачкою — і що чесно позначено як ОЦІНКУ:
+  ліквідації (оцінка: ціна в бік сквізу + OI падає), CVD (оцінка: тиск свічок
+  = обсяг × положення закриття в діапазоні), стакан (не рахується).
+
+Оцінка (`score`) 0–100 за вагами розмови (фандінг 15 · OI 15 · L/S 10 · ціна/SMC
+20 · обсяг/тиск 15 · ліквідації 10 · базис 10), нормована на доступні блоки.
+Бал НЕ відкриває угоду — це лише інформація (рішення ухвалює стан).
+
+Лише моніторинг і тінь: нічого не відкриває. Вхід → тіньова угода (ціль 2R /
+стоп за екстремумом) → статистика «що дав би вхід» для калібровки.
+"""
+import json
+import math
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Dict, List, Optional, Tuple
+
+STAGES = ('watch', 'accum', 'pre', 'entry', 'exit', 'invalid')
+STAGE_UA = {'watch': '👁 спостереження', 'accum': '📥 накопичення',
+            'pre': '⚡ перед-сигнал', 'entry': '🎯 вхід', 'exit': '🏁 завершено',
+            'invalid': '✕ злам'}
+ACTIVE = ('watch', 'accum', 'pre', 'entry')
+DONE = ('exit', 'invalid')
+
+SAMPLE_SEC = 60            # bulk-тікери
+LS_SEC = 300               # Long/Short на монету
+FHIST_SEC = 4 * 3600       # історія фандінгу на монету
+BAR15 = 900
+BARS15 = 200
+SETTLE_SEC = 8
+TICK_SEC = 5
+WORKERS = 4
+FINE_KEEP_SEC = 6 * 3600   # 1-хв семпли — останні 6 год
+COARSE_SEC = 300           # далі — раз на 5 хв
+MAX_AGE_SEC = 5 * 86400    # монету ведемо щонайбільше 5 діб
+LINGER_SEC = 6 * 3600      # завершену показуємо ще 6 год
+SHADOW_SEC = 24 * 3600     # тінь входу — 24 год
+SHADOW_MAX = 600
+EVENTS_MAX = 40
+MAX_COINS = 80
+DB_KEY = 'funding_watch_v1'
+DB_SETTINGS = 'funding_watch_settings'
+
+# пороги станів (% — у відсотках ставки фандінгу / руху ціни)
+EXTREME_RATE = 0.5         # |фандінг| ≥ 0.5% — екстремум і без історії
+EXTREME_PCTL = 0.10        # або серед 10% найекстремальніших за історію
+OI_BUILD_1H = 2.0          # OI +2% за 1 год (або +5% за 4 год) — набір позицій
+OI_BUILD_4H = 5.0
+FWORSE_1H = 0.05           # фандінг погіршився на ≥0.05 п.п. за 1 год
+PRICE_STALL_1H = 0.3       # ціна за 1 год пішла за натовпом не більше 0.3%
+NO_EXT_BARS = 3            # 3 закриті 15m без нового екстремуму
+NORMAL_SHARE = 0.25        # фандінг знято до ¼ порогу входу → дисбаланс зник
+SL_ATR_BUF = 0.1           # стоп = екстремум ± 0.1·ATR(15m)
+TARGET_R = 2.0
+PIVOT_N = 2
+PRE_TRACK_SEC = 6 * 3600
+MSS_FRESH_SEC = 5 * BAR15   # MSS свіжий: не старший за 4 закриті 15m (інакше — запізно)
+
+WEIGHTS = {'funding': 15, 'oi': 15, 'ls': 10, 'price': 20, 'volume': 15,
+           'liq': 10, 'basis': 10}
+SCORE_BANDS = ((90, 'максимальна відповідність'), (75, 'сильне підтвердження'),
+               (60, 'потенційний сигнал'), (40, 'цікава ситуація'), (0, 'спостереження'))
+
+
+def _f(x, d=None):
+    try:
+        v = float(x)
+        return v if math.isfinite(v) else d
+    except (TypeError, ValueError):
+        return d
+
+
+def _clip(x, lo=0.0, hi=1.0):
+    return max(lo, min(hi, x))
+
+
+def bar_t(b) -> int:
+    t = int(_f((b or {}).get('t'), 0) or 0)
+    return t // 1000 if t > 10 ** 12 else t
+
+
+def closed15(bars, now) -> List[Dict]:
+    out = []
+    for b in bars or []:
+        t = bar_t(b)
+        if t and t + BAR15 <= now:
+            c = _f(b.get('p'), _f(b.get('c')))
+            h, lo, o = _f(b.get('h')), _f(b.get('l')), _f(b.get('o'), c)
+            if None in (c, h, lo):
+                continue
+            out.append({'t': t, 'o': o, 'h': h, 'l': lo, 'c': c, 'v': _f(b.get('v'), 0.0) or 0.0})
+    out.sort(key=lambda x: x['t'])
+    return out
+
+
+def crowd_side(rate_pct) -> Optional[str]:
+    """Переповнена сторона: фандінг < 0 → SHORT (ми шукаємо LONG), > 0 → LONG."""
+    r = _f(rate_pct)
+    if r is None or r == 0:
+        return None
+    return 'SHORT' if r < 0 else 'LONG'
+
+
+def opp_side(crowd: Optional[str]) -> Optional[str]:
+    return {'SHORT': 'LONG', 'LONG': 'SHORT'}.get(crowd)
+
+
+# ── історія семплів ────────────────────────────────────────────────────────
+def thin_samples(samples: List[list], now: float) -> List[list]:
+    """1-хв семпли останні 6 год, старіші — один на 5 хв; старші за 5 діб — геть."""
+    out, last_coarse = [], None
+    for s in samples:
+        t = s[0]
+        if now - t > MAX_AGE_SEC + 3600:
+            continue
+        if now - t <= FINE_KEEP_SEC:
+            out.append(s)
+            continue
+        k = int(t // COARSE_SEC)
+        if k != last_coarse:
+            out.append(s)
+            last_coarse = k
+    return out
+
+
+def _at(samples, t_ago, now, idx):
+    """Значення поля idx у семплі ≈ now − t_ago (найближчий не пізніший)."""
+    best = None
+    for s in samples:
+        if s[0] <= now - t_ago:
+            best = s
+        else:
+            break
+    if best is None:
+        return None
+    return best[idx] if idx < len(best) else None
+
+
+def _chg(cur, old):
+    if cur is None or old in (None, 0):
+        return None
+    return (cur - old) / abs(old) * 100.0
+
+
+def metrics(samples: List[list], now: float) -> Dict:
+    """samples: [t, rate%, price, oi$, mark, index]. Зміни за 15 хв / 1 / 4 год."""
+    if not samples:
+        return {}
+    last = samples[-1]
+    t, rate, px, oi, mark, ix = (list(last) + [None] * 6)[:6]
+    m = {'t': t, 'rate': rate, 'price': px, 'oi': oi, 'mark': mark, 'index': ix,
+         'span': now - samples[0][0]}
+    for lbl, sec in (('15m', 900), ('1h', 3600), ('4h', 14400)):
+        m['p_' + lbl] = _chg(px, _at(samples, sec, now, 2))
+        m['oi_' + lbl] = _chg(oi, _at(samples, sec, now, 3))
+        r0 = _at(samples, sec, now, 1)
+        m['f_' + lbl] = (rate - r0) if (rate is not None and r0 is not None) else None
+    m['basis'] = ((mark - ix) / ix * 100.0) if (mark and ix) else None
+    old_m, old_i = _at(samples, 3600, now, 4), _at(samples, 3600, now, 5)
+    b0 = ((old_m - old_i) / old_i * 100.0) if (old_m and old_i) else None
+    m['basis_1h'] = (m['basis'] - b0) if (m['basis'] is not None and b0 is not None) else None
+    rates = [s[1] for s in samples if s[1] is not None]
+    m['f_min'] = min(rates) if rates else None
+    m['f_max'] = max(rates) if rates else None
+    return m
+
+
+def fund_history_stats(hist: List[float], rate) -> Dict:
+    """Історія розрахунків фандінгу (у %): процентиль поточного значення
+    (частка історії, екстремальніша за нього в його бік) і серія одного знаку."""
+    r = _f(rate)
+    h = [x for x in (hist or []) if x is not None]
+    if r is None or not h:
+        return {'pctl': None, 'streak': 0, 'n': len(h)}
+    if r < 0:
+        pctl = sum(1 for x in h if x <= r) / len(h)
+    else:
+        pctl = sum(1 for x in h if x >= r) / len(h)
+    streak = 0
+    for x in reversed(h):          # h — від старого до нового
+        if (x < 0) == (r < 0) and x != 0:
+            streak += 1
+        else:
+            break
+    return {'pctl': round(pctl, 4), 'streak': streak, 'n': len(h)}
+
+
+def is_extreme(rate, pctl=None) -> bool:
+    r = _f(rate)
+    if r is None:
+        return False
+    if abs(r) >= EXTREME_RATE:
+        return True
+    return pctl is not None and pctl <= EXTREME_PCTL
+
+
+# ── структура 15m ──────────────────────────────────────────────────────────
+def _pivots(bars, key, n=PIVOT_N, high=True):
+    out = []
+    for i in range(n, len(bars) - n):
+        v = bars[i][key]
+        win = [bars[j][key] for j in range(i - n, i + n + 1) if j != i]
+        if (high and all(v > w for w in win)) or (not high and all(v < w for w in win)):
+            out.append(i)
+    return out
+
+
+def structure(bars: List[Dict], side: str, since_t: float = 0) -> Dict:
+    """Структура на ЗАКРИТИХ 15m для входу в бік `side` (проти натовпу).
+
+    LONG (натовп SHORT): екстремум = найнижчий low від `since_t` (або останні 48
+    свічок); `no_ext` — скільки останніх свічок не оновили його; `sweep` —
+    екстремум проколов попередній свінг-low і свічка закрилась назад вище;
+    `mss` — після екстремуму закриття ВИЩЕ останнього свінг-high, що стояв ДО
+    екстремуму (злам низхідної структури). SHORT — дзеркально.
+    """
+    if not bars:
+        return {}
+    long_ = side == 'LONG'
+    if not long_:   # дзеркало: працюємо з LONG-логікою на віддзеркалених цінах
+        mb = [{'t': b['t'], 'o': -b['o'], 'h': -b['l'], 'l': -b['h'], 'c': -b['c'], 'v': b['v']}
+              for b in bars]
+        r = structure(mb, 'LONG', since_t)
+        for k in ('ext', 'mss_level', 'sweep_level'):
+            if r.get(k) is not None:
+                r[k] = -r[k]
+        return r
+    # екстремум шукаємо від ~6 год ДО появи монети в моніторі (сканер бачить фандінг
+    # із запізненням — мінімум міг бути трохи раніше)
+    win = [b for b in bars if b['t'] >= since_t - PRE_TRACK_SEC] if since_t else []
+    if len(win) < 3:
+        win = bars[-48:]
+    lo_i = min(range(len(win)), key=lambda i: win[i]['l'])
+    ext = win[lo_i]
+    gi = bars.index(ext)
+    no_ext = len(bars) - 1 - gi
+    hi_piv = [i for i in _pivots(bars, 'h', high=True) if i < gi]
+    lo_piv = [i for i in _pivots(bars, 'l', high=False) if i < gi]
+    mss_level = bars[hi_piv[-1]]['h'] if hi_piv else None
+    mss, mss_t = False, None
+    if mss_level is not None:
+        for b in bars[gi + 1:]:
+            if b['c'] > mss_level:
+                mss, mss_t = True, b['t']
+                break
+    sweep, sweep_level = False, None
+    if lo_piv:
+        prev_lo = bars[lo_piv[-1]]['l']
+        if ext['l'] < prev_lo and any(b['c'] > prev_lo for b in bars[gi:gi + 4]):
+            sweep, sweep_level = True, prev_lo
+    tr = [b['h'] - b['l'] for b in bars[-14:]]
+    atr = sum(tr) / len(tr) if tr else 0.0
+    return {'ext': ext['l'], 'ext_t': ext['t'], 'no_ext': no_ext, 'mss': mss, 'mss_t': mss_t,
+            'mss_level': mss_level, 'sweep': sweep, 'sweep_level': sweep_level, 'atr': atr}
+
+
+def volume_view(bars: List[Dict], side: str) -> Dict:
+    """Обсяг останньої закритої 15m проти середнього 20 і ТИСК свічок (оцінка
+    CVD): Σ обсяг × (2·(c−l)/(h−l) − 1) за 4 свічки / Σ обсяг; + = покупці."""
+    if len(bars) < 5:
+        return {}
+    v = [b['v'] for b in bars]
+    base = sum(v[-21:-1]) / max(1, len(v[-21:-1]))
+    last = bars[-1]
+    num = den = 0.0
+    for b in bars[-4:]:
+        rng = b['h'] - b['l']
+        pos = (2 * (b['c'] - b['l']) / rng - 1) if rng > 0 else 0.0
+        num += b['v'] * pos
+        den += b['v']
+    press = num / den if den > 0 else 0.0
+    if side == 'SHORT':
+        press = -press
+    return {'vol_x': (last['v'] / base) if base > 0 else None, 'press': round(press, 3)}
+
+
+# ── оцінка і стани ─────────────────────────────────────────────────────────
+def score(m: Dict, fh: Dict, ls: Optional[Dict], st: Dict, vv: Dict, side: str) -> Dict:
+    """Бали 0–100 за блоками (лише доступні блоки, нормовано)."""
+    sgn = 1 if side == 'LONG' else -1        # бік угоди (проти натовпу)
+    parts = {}
+    r = m.get('rate')
+    if r is not None:
+        e = _clip(abs(r) / 1.5)
+        p = fh.get('pctl')
+        if p is not None:
+            e = max(e, _clip((0.2 - p) / 0.2))
+        parts['funding'] = e
+    oi4 = m.get('oi_4h') if m.get('oi_4h') is not None else m.get('oi_1h')
+    if oi4 is not None:
+        parts['oi'] = _clip(oi4 / 10.0)
+    if ls and ls.get('buy') is not None:
+        crowd = (1 - ls['buy']) if side == 'LONG' else ls['buy']
+        parts['ls'] = _clip((crowd - 0.5) / 0.2)
+    if st:
+        parts['price'] = (0.4 * _clip(st.get('no_ext', 0) / NO_EXT_BARS)
+                          + 0.3 * (1.0 if st.get('sweep') else 0.0)
+                          + 0.3 * (1.0 if st.get('mss') else 0.0))
+    if vv:
+        vx = vv.get('vol_x') or 0
+        parts['volume'] = 0.5 * _clip((vx - 1) / 1.5) + 0.5 * _clip(vv.get('press', 0) / 0.5)
+    p15, o15 = m.get('p_15m'), m.get('oi_15m')
+    if p15 is not None and o15 is not None:
+        parts['liq'] = _clip(sgn * p15 / 1.0) * _clip(-o15 / 2.0)
+    b = m.get('basis')
+    if b is not None:
+        db = m.get('basis_1h') or 0.0
+        parts['basis'] = 0.5 * _clip(-sgn * b / 0.3) + 0.5 * _clip(sgn * db / 0.1)
+    tot_w = sum(WEIGHTS[k] for k in parts)
+    val = round(sum(WEIGHTS[k] * v for k, v in parts.items()) / tot_w * 100) if tot_w else 0
+    band = next(lbl for lim, lbl in SCORE_BANDS if val >= lim)
+    return {'score': val, 'band': band, 'parts': {k: round(v, 2) for k, v in parts.items()},
+            'avail': sorted(parts), 'missing': sorted(set(WEIGHTS) - set(parts))}
+
+
+def stage_step(prev: str, m: Dict, fh: Dict, st: Dict, side: str, entry_thr: float,
+               age: float, now: Optional[float] = None) -> Tuple[str, str]:
+    """Наступний стан (лише вперед; злам — invalid). → (стан, причина)."""
+    if prev in DONE or prev == 'entry':
+        return prev, ''
+    r = m.get('rate')
+    sgn = 1 if side == 'LONG' else -1
+    if age > MAX_AGE_SEC:
+        return 'invalid', 'час спостереження вийшов (5 діб) без входу'
+    if r is not None and entry_thr:
+        if (r < 0) != (entry_thr < 0) or abs(r) <= abs(entry_thr) * NORMAL_SHARE:
+            return 'invalid', f'дисбаланс зник без сигналу: фандінг {r:+.3f}%'
+    ext = is_extreme(r, fh.get('pctl'))
+    p1h = m.get('p_1h')
+    oi_up = ((m.get('oi_1h') or 0) >= OI_BUILD_1H) or ((m.get('oi_4h') or 0) >= OI_BUILD_4H)
+    f1 = m.get('f_1h')
+    worse = f1 is not None and (-sgn * f1) <= -FWORSE_1H     # натовп посилюється
+    follows = p1h is not None and (sgn * p1h) <= PRICE_STALL_1H
+    nxt, why = prev, ''
+    if prev == 'watch' and (ext or worse) and oi_up and follows:
+        nxt, why = 'accum', 'дисбаланс наростає: ' + ('фандінг екстремальний' if ext else 'фандінг гіршає') + \
+            f', OI {m.get("oi_1h") or 0:+.1f}%/1г, ціна йде за натовпом'
+    if nxt in ('watch', 'accum') and st:
+        stalled = st.get('no_ext', 0) >= NO_EXT_BARS and (p1h is None or sgn * p1h >= -PRICE_STALL_1H)
+        turn = []
+        # «немає даних» (історії ще < 1 год) ≠ «OI перестав рости»
+        if m.get('oi_1h') is not None and m['oi_1h'] <= 0:
+            turn.append('OI перестав рости')
+        if f1 is not None and sgn * f1 >= FWORSE_1H:
+            turn.append('фандінг послаблюється')
+        if (m.get('basis_1h') or 0) * sgn > 0:
+            turn.append('базис розвертається')
+        if stalled and turn and (ext or nxt == 'accum'):
+            nxt, why = 'pre', f'ціна не оновлює екстремум {st.get("no_ext")} св. 15m · ' + ', '.join(turn)
+    fresh = st.get('mss_t') is not None and (now is None or now - st['mss_t'] <= MSS_FRESH_SEC) \
+        if st else False
+    if nxt == 'pre' and prev == 'pre' and st and st.get('mss') and fresh:
+        nxt, why = 'entry', 'MSS на 15m: закриття за свінгом ' + \
+            (f'{st["mss_level"]:.6g}' if st.get('mss_level') else '') + \
+            (' після зняття ліквідності' if st.get('sweep') else '')
+    return nxt, why
+
+
+def entry_plan(side: str, price: float, st: Dict) -> Optional[Dict]:
+    ext, atr = _f(st.get('ext')), _f(st.get('atr'), 0.0) or 0.0
+    if not price or ext is None:
+        return None
+    sl = ext - SL_ATR_BUF * atr if side == 'LONG' else ext + SL_ATR_BUF * atr
+    risk = (price - sl) if side == 'LONG' else (sl - price)
+    if risk <= 0:
+        return None
+    tp = price + TARGET_R * risk if side == 'LONG' else price - TARGET_R * risk
+    return {'entry': price, 'sl': sl, 'tp': tp, 'risk_pct': risk / price * 100.0}
+
+
+def exit_step(side: str, plan: Dict, price: float, lo: float, hi: float, rate,
+              entry_thr: float) -> Tuple[Optional[str], str]:
+    """Після ВХОДУ: ціль 2R / стоп / дисбаланс знято (фіксація в плюсі)."""
+    if not plan or not price:
+        return None, ''
+    lo = lo if lo is not None else price
+    hi = hi if hi is not None else price
+    if side == 'LONG':
+        if lo <= plan['sl']:
+            return 'sl', 'стоп: ціна повернулась за екстремум'
+        if hi >= plan['tp']:
+            return 'tp', f'ціль {TARGET_R:g}R досягнута — сквіз відпрацьовано'
+        gain = price > plan['entry']
+    else:
+        if hi >= plan['sl']:
+            return 'sl', 'стоп: ціна повернулась за екстремум'
+        if lo <= plan['tp']:
+            return 'tp', f'ціль {TARGET_R:g}R досягнута — сквіз відпрацьовано'
+        gain = price < plan['entry']
+    r = _f(rate)
+    if gain and r is not None and entry_thr and \
+            ((r < 0) != (entry_thr < 0) or abs(r) <= abs(entry_thr) * NORMAL_SHARE):
+        return 'norm', f'дисбаланс знято (фандінг {r:+.3f}%) — фіксація в плюсі'
+    return None, ''
+
+
+def result_r(side: str, plan: Dict, px: float) -> Optional[float]:
+    if not plan or not px:
+        return None
+    risk = abs(plan['entry'] - plan['sl'])
+    if risk <= 0:
+        return None
+    d = (px - plan['entry']) if side == 'LONG' else (plan['entry'] - px)
+    return round(d / risk, 2)
+
+
+def shadow_stats(rows: List[Dict]) -> Dict:
+    done = [r for r in rows if r.get('res')]
+    if not done:
+        return {'n': 0}
+    rs = [r.get('r') or 0.0 for r in done]
+    out = {'n': len(done), 'win': sum(1 for r in done if r['res'] == 'tp'),
+           'loss': sum(1 for r in done if r['res'] == 'sl'),
+           'other': sum(1 for r in done if r['res'] not in ('tp', 'sl')),
+           'avg_r': round(sum(rs) / len(rs), 2),
+           'mfe_r': round(sum(r.get('mfe_r') or 0 for r in done) / len(done), 2)}
+    out['wr'] = round(out['win'] / len(done) * 100)
+    return out
+
+
+# ── рушій ──────────────────────────────────────────────────────────────────
+class FundingWatch:
+    def __init__(self, db=None, get_symbols: Callable = None, tickers: Callable = None,
+                 fetch_bars: Callable = None, fetch_ls: Callable = None,
+                 fetch_fhist: Callable = None, threshold: Callable = None,
+                 log: Callable = None):
+        self._db = db
+        self._get_symbols = get_symbols or (lambda: [])
+        self._tickers = tickers or (lambda: {})
+        self._fetch_bars = fetch_bars or (lambda s: [])
+        self._fetch_ls = fetch_ls or (lambda s: None)
+        self._fetch_fhist = fetch_fhist or (lambda s: [])
+        self._threshold = threshold or (lambda: -1.0)
+        self._log = log or (lambda *a, **k: None)
+        self._lock = threading.RLock()
+        self._coins: Dict[str, Dict] = {}
+        self._shadow: List[Dict] = []
+        self._settings = {'enabled': True}
+        self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
+                       'last_err': '', 'added': 0}
+        self._last_sample = 0.0
+        self._bars_mark = 0
+        self._dirty = False
+        self._persist_at = 0.0
+        self._thread = None
+        self._stop = threading.Event()
+        self._load()
+
+    # ── налаштування / персист ───────────────────────────────────────────
+    def _load(self):
+        if not self._db:
+            return
+        try:
+            s = self._db.get_setting(DB_SETTINGS, None)
+            if isinstance(s, str):
+                s = json.loads(s)
+            if isinstance(s, dict):
+                self._settings.update({k: v for k, v in s.items() if k in ('enabled',)})
+        except Exception:
+            pass
+        try:
+            raw = self._db.get_setting(DB_KEY, None)
+            if isinstance(raw, str):
+                raw = json.loads(raw)
+            if isinstance(raw, dict):
+                now = time.time()
+                for S, c in (raw.get('coins') or {}).items():
+                    if isinstance(c, dict) and now - (c.get('added_at') or 0) <= MAX_AGE_SEC + LINGER_SEC:
+                        c.setdefault('samples', [])
+                        c['bars'] = []
+                        c['restored'] = True
+                        self._coins[S] = c
+                self._shadow = [x for x in (raw.get('shadow') or []) if isinstance(x, dict)][-SHADOW_MAX:]
+        except Exception as e:
+            print(f'[FUND-WATCH] load error: {e}')
+
+    def _persist(self, force=False):
+        if not self._db or (not self._dirty and not force):
+            return
+        now = time.time()
+        if not force and now - self._persist_at < 300:
+            return
+        with self._lock:
+            blob = {'coins': {S: {k: v for k, v in c.items() if k not in ('bars', 'restored')}
+                              for S, c in self._coins.items()},
+                    'shadow': self._shadow[-SHADOW_MAX:], 'ts': now}
+        try:
+            self._db.set_setting(DB_KEY, blob)
+            self._dirty = False
+            self._persist_at = now
+        except Exception as e:
+            print(f'[FUND-WATCH] persist error: {e}')
+
+    def is_enabled(self) -> bool:
+        return bool(self._settings.get('enabled', True))
+
+    def update_settings(self, patch: Dict) -> Dict:
+        if 'enabled' in (patch or {}):
+            self._settings['enabled'] = bool(patch['enabled'])
+        saved = True
+        if self._db:
+            try:
+                if self._db.set_setting(DB_SETTINGS, dict(self._settings)) is False:
+                    saved = False
+            except Exception:
+                saved = False
+        if self.is_enabled():
+            self.start()
+        out = dict(self._settings)
+        out['saved'] = saved
+        return out
+
+    # ── такт ──────────────────────────────────────────────────────────────
+    def tick(self, now: Optional[float] = None) -> None:
+        now = time.time() if now is None else now
+        self._stats['tick_at'] = now
+        if not self.is_enabled():
+            return
+        thr = _f(self._threshold(), -1.0)
+        # 1. нові монети зі сканера (ведемо й тоді, коли сканер їх прибрав)
+        for S in [str(s).upper() for s in (self._get_symbols() or [])]:
+            with self._lock:
+                c = self._coins.get(S)
+                if c is None:
+                    if len([1 for x in self._coins.values() if x['stage'] in ACTIVE]) >= MAX_COINS:
+                        continue
+                    self._coins[S] = {'symbol': S, 'added_at': now, 'stage': 'watch',
+                                      'stage_t': {'watch': now}, 'samples': [], 'events': [],
+                                      'entry_thr': thr, 'ls': None, 'ls_at': 0, 'fhist': [],
+                                      'fhist_at': 0, 'bars': [], 'bars_t': 0}
+                    self._ev(self._coins[S], now, 'watch', 'монета з 💰 Funding Rate Scanner')
+                    self._stats['added'] += 1
+                    self._dirty = True
+        # 2. семпли раз на хвилину (один запит на всі монети)
+        if now - self._last_sample >= SAMPLE_SEC:
+            self._last_sample = now
+            self._sample(now)
+        # 3. 15m-свічки, L/S, історія фандінгу — по монетах, коли настав час
+        self._fetch_extras(now)
+        # 4. стани
+        self._decide(now, thr)
+        # 5. прибирання завершених
+        with self._lock:
+            for S in [S for S, c in self._coins.items()
+                      if c['stage'] in DONE and now - (c.get('done_at') or now) > LINGER_SEC]:
+                del self._coins[S]
+                self._dirty = True
+        self._persist()
+
+    def _sample(self, now):
+        try:
+            tk = self._tickers() or {}
+        except Exception as e:
+            self._err(e)
+            return
+        self._stats['sample_at'] = now
+        with self._lock:
+            for S, c in self._coins.items():
+                t = tk.get(S)
+                if not t:
+                    continue
+                c['samples'].append([now, _f(t.get('rate')), _f(t.get('price')), _f(t.get('oi')),
+                                     _f(t.get('mark')), _f(t.get('index'))])
+                c['samples'] = thin_samples(c['samples'], now)
+                c['vol24h'] = _f(t.get('turnover'))
+                c['next_ms'] = t.get('next_ms')
+                lo, hi = c.get('px_lo'), c.get('px_hi')
+                p = _f(t.get('price'))
+                if p:
+                    c['px_lo'] = p if lo is None else min(lo, p)
+                    c['px_hi'] = p if hi is None else max(hi, p)
+            self._dirty = True
+
+    def _fetch_extras(self, now):
+        mark = int((now - SETTLE_SEC) // BAR15)
+        jobs = []
+        with self._lock:
+            for S, c in self._coins.items():
+                if c['stage'] in DONE:
+                    continue
+                need = []
+                if c.get('bars_mark') != mark:
+                    need.append('bars')
+                if now - (c.get('ls_at') or 0) >= LS_SEC:
+                    need.append('ls')
+                if now - (c.get('fhist_at') or 0) >= FHIST_SEC:
+                    need.append('fhist')
+                if need:
+                    jobs.append((S, need))
+        if not jobs:
+            return
+
+        def _one(job):
+            S, need = job
+            out = {}
+            try:
+                if 'bars' in need:
+                    out['bars'] = closed15(self._fetch_bars(S), now)
+                if 'ls' in need:
+                    out['ls'] = self._fetch_ls(S)
+                if 'fhist' in need:
+                    out['fhist'] = self._fetch_fhist(S)
+            except Exception as e:
+                out['err'] = str(e)
+            return S, need, out
+
+        with ThreadPoolExecutor(max_workers=WORKERS) as ex:
+            res = list(ex.map(_one, jobs))
+        with self._lock:
+            for S, need, out in res:
+                c = self._coins.get(S)
+                if not c:
+                    continue
+                if out.get('err'):
+                    self._err(out['err'])
+                if 'bars' in need and out.get('bars'):
+                    c['bars'] = out['bars']
+                    c['bars_mark'] = mark
+                if 'ls' in need:
+                    c['ls_at'] = now
+                    if out.get('ls'):
+                        c['ls'] = out['ls']
+                if 'fhist' in need:
+                    c['fhist_at'] = now
+                    if out.get('fhist'):
+                        c['fhist'] = [x for x in out['fhist'] if x is not None][-200:]
+            self._stats['bars_at'] = now
+
+    def _decide(self, now, thr):
+        with self._lock:
+            for S, c in self._coins.items():
+                if c['stage'] in DONE or not c['samples']:
+                    continue
+                m = metrics(c['samples'], now)
+                rate = m.get('rate')
+                if c.get('crowd') is None:
+                    c['crowd'] = crowd_side(rate if rate is not None else c.get('entry_thr'))
+                side = opp_side(c.get('crowd'))
+                if side is None:
+                    continue
+                c['side'] = side
+                fh = fund_history_stats(c.get('fhist'), rate)
+                st = structure(c.get('bars') or [], side, c.get('added_at') or 0) if c.get('bars') else {}
+                vv = volume_view(c.get('bars') or [], side)
+                sc = score(m, fh, c.get('ls'), st, vv, side)
+                c['view'] = {'m': m, 'fh': fh, 'st': st, 'vv': vv, 'sc': sc}
+                prev = c['stage']
+                if prev == 'entry':
+                    px = m.get('price')
+                    plo, phi = c.pop('px_lo', px), c.pop('px_hi', px)
+                    tr = c.get('trade') or {}
+                    if px and tr:
+                        rr = result_r(side, tr, px)
+                        tr['mfe_r'] = max(tr.get('mfe_r') or 0.0,
+                                          result_r(side, tr, phi if side == 'LONG' else plo) or 0.0)
+                        tr['r'] = rr
+                        why_k, why = exit_step(side, tr, px, plo, phi, rate, c.get('entry_thr'))
+                        if not why_k and now - (tr.get('t') or now) >= SHADOW_SEC:
+                            why_k, why = 'time', 'тінь 24 год завершена'
+                        if why_k:
+                            exit_px = tr['sl'] if why_k == 'sl' else (tr['tp'] if why_k == 'tp' else px)
+                            tr['res'], tr['r'], tr['exit'] = why_k, result_r(side, tr, exit_px), exit_px
+                            tr['exit_t'] = now
+                            self._set_stage(c, 'exit', now, why + f' · {tr["r"]:+.2f}R')
+                            self._shadow.append(dict(tr, symbol=S, side=side))
+                            self._shadow = self._shadow[-SHADOW_MAX:]
+                    continue
+                c.pop('px_lo', None)
+                c.pop('px_hi', None)
+                nxt, why = stage_step(prev, m, fh, st, side, c.get('entry_thr'), now - c['added_at'], now)
+                if nxt == prev:
+                    continue
+                if nxt == 'entry':
+                    plan = entry_plan(side, m.get('price'), st)
+                    if not plan:
+                        continue
+                    c['trade'] = dict(plan, t=now, score=sc['score'], rate=rate, mfe_r=0.0)
+                    why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
+                self._set_stage(c, nxt, now, why)
+
+    def _ev(self, c, now, stage, why):
+        c.setdefault('events', []).append({'t': now, 'stage': stage, 'why': why})
+        c['events'] = c['events'][-EVENTS_MAX:]
+
+    def _set_stage(self, c, stage, now, why):
+        c['stage'] = stage
+        c.setdefault('stage_t', {})[stage] = now
+        if stage in DONE:
+            c['done_at'] = now
+        self._ev(c, now, stage, why)
+        self._dirty = True
+        try:
+            self._log(c['symbol'], 'fund_stage', f'💰 Funding: {STAGE_UA[stage]} — {why}',
+                      side=c.get('side'), source='FUND', extra={'stage': stage})
+        except Exception:
+            pass
+
+    def _err(self, e):
+        self._stats['errors'] += 1
+        self._stats['last_err'] = str(e)[:160]
+
+    # ── показ ─────────────────────────────────────────────────────────────
+    def state(self, now: Optional[float] = None) -> Dict:
+        now = time.time() if now is None else now
+        rows = []
+        with self._lock:
+            for S, c in self._coins.items():
+                v = c.get('view') or {}
+                m = v.get('m') or {}
+                spark = [[s[0], s[1], s[2], s[3]] for s in c['samples'] if now - s[0] <= 24 * 3600]
+                if len(spark) > 96:
+                    step = len(spark) / 96.0
+                    spark = [spark[int(i * step)] for i in range(96)] + [spark[-1]]
+                rows.append({'symbol': S, 'stage': c['stage'], 'stage_ua': STAGE_UA[c['stage']],
+                             'stage_t': c.get('stage_t') or {}, 'side': c.get('side'),
+                             'crowd': c.get('crowd'), 'added_at': c.get('added_at'),
+                             'entry_thr': c.get('entry_thr'), 'm': m, 'fh': v.get('fh') or {},
+                             'st': v.get('st') or {}, 'vv': v.get('vv') or {},
+                             'sc': v.get('sc') or {}, 'ls': c.get('ls'),
+                             'trade': c.get('trade'), 'events': c.get('events') or [],
+                             'vol24h': c.get('vol24h'), 'next_ms': c.get('next_ms'),
+                             'restored': bool(c.get('restored')), 'spark': spark})
+            sh = list(self._shadow)
+        order = {k: i for i, k in enumerate(('entry', 'pre', 'accum', 'watch', 'exit', 'invalid'))}
+        rows.sort(key=lambda r: (order.get(r['stage'], 9), -(r['sc'].get('score') or 0)))
+        cnt = {k: sum(1 for r in rows if r['stage'] == k) for k in STAGES}
+        return {'ok': True, 'enabled': self.is_enabled(), 'rows': rows, 'counts': cnt,
+                'stats': dict(self._stats), 'shadow': shadow_stats(sh),
+                'shadow_last': sh[-8:][::-1], 'server_now': now, 'stages': STAGE_UA,
+                'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
+
+    def export_rows(self) -> List[Dict]:
+        with self._lock:
+            return [dict(x) for x in self._shadow]
+
+    # ── потік ─────────────────────────────────────────────────────────────
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                self.tick()
+            except Exception as e:
+                self._err(e)
+            self._stop.wait(TICK_SEC)
+
+    def start(self):
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True, name='funding-watch')
+        self._thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._persist(force=True)
+
+
+# ── джерела за замовчуванням (Bybit public) ─────────────────────────────────
+_BYBIT = 'https://api.bybit.com'
+
+
+def _http(path, params):
+    import requests
+    r = requests.get(_BYBIT + path, params=params, timeout=10)
+    d = r.json()
+    if d.get('retCode') != 0:
+        raise RuntimeError(f"{path}: {d.get('retMsg')}")
+    return (d.get('result') or {}).get('list') or []
+
+
+def _default_symbols() -> List[str]:
+    try:
+        from detection.funding_monitor import get_funding_monitor
+        fm = get_funding_monitor()
+        if not fm or not fm.is_enabled() or not getattr(fm, '_running', False):
+            return []
+        return [s.upper() for s in (fm.get_symbols() if hasattr(fm, 'get_symbols') else [])]
+    except Exception:
+        return []
+
+
+def _default_threshold() -> float:
+    try:
+        from detection.funding_monitor import get_funding_monitor
+        fm = get_funding_monitor()
+        return float(getattr(fm, '_entry_threshold', -1.0)) if fm else -1.0
+    except Exception:
+        return -1.0
+
+
+def parse_tickers(lst) -> Dict[str, Dict]:
+    out = {}
+    for t in lst or []:
+        S = str(t.get('symbol') or '').upper()
+        if not S.endswith('USDT'):
+            continue
+        rate = _f(t.get('fundingRate'))
+        out[S] = {'rate': rate * 100.0 if rate is not None else None,
+                  'price': _f(t.get('lastPrice')), 'oi': _f(t.get('openInterestValue')),
+                  'mark': _f(t.get('markPrice')), 'index': _f(t.get('indexPrice')),
+                  'turnover': _f(t.get('turnover24h')),
+                  'next_ms': int(_f(t.get('nextFundingTime'), 0) or 0)}
+    return out
+
+
+def _default_tickers() -> Dict[str, Dict]:
+    return parse_tickers(_http('/v5/market/tickers', {'category': 'linear'}))
+
+
+def _default_bars(S):
+    from detection.market_data import get_market_data
+    return get_market_data().fetch_klines(S, limit=BARS15, interval='15m') or []
+
+
+def _default_ls(S):
+    lst = _http('/v5/market/account-ratio', {'category': 'linear', 'symbol': S,
+                                              'period': '5min', 'limit': 1})
+    if not lst:
+        return None
+    x = lst[0]
+    return {'buy': _f(x.get('buyRatio')), 'sell': _f(x.get('sellRatio')),
+            't': int(_f(x.get('timestamp'), 0) or 0) // 1000}
+
+
+def _default_fhist(S):
+    lst = _http('/v5/market/funding/history', {'category': 'linear', 'symbol': S, 'limit': 200})
+    vals = [(int(_f(x.get('fundingRateTimestamp'), 0) or 0), _f(x.get('fundingRate'))) for x in lst]
+    vals.sort()
+    return [v * 100.0 for _, v in vals if v is not None]
+
+
+def _default_log(*a, **k):
+    try:
+        from detection.activity_log import log_activity
+        log_activity(*a, **k)
+    except Exception:
+        pass
+
+
+_instance: Optional[FundingWatch] = None
+
+
+def init_funding_watch(db=None, **kw) -> FundingWatch:
+    global _instance
+    if _instance is None:
+        _instance = FundingWatch(db, kw.get('get_symbols') or _default_symbols,
+                                 kw.get('tickers') or _default_tickers,
+                                 kw.get('fetch_bars') or _default_bars,
+                                 kw.get('fetch_ls') or _default_ls,
+                                 kw.get('fetch_fhist') or _default_fhist,
+                                 kw.get('threshold') or _default_threshold,
+                                 kw.get('log') or _default_log)
+        if _instance.is_enabled():
+            _instance.start()
+    return _instance
+
+
+def get_funding_watch() -> Optional[FundingWatch]:
+    return _instance

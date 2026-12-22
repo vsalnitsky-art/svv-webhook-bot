@@ -3862,7 +3862,12 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
         px = prices.get(r.get('symbol'))
         act = qm_actuality(r.get('side'), plan, px)
         dec = qm_decision(r)
-        if dec and dec['state'] in ('notrade', 'check'):
+        if r.get('trend_block') or dec is None:
+            # 22.12 (скрін BNB / BTC «проти тренду»): бот по сетапу нічого не вирішив —
+            # не за трендом VSV-Trend / запізно / патерн знято. Раніше такий рядок НЕ
+            # відкидався і показувався з «сетап актуальний», якщо ціна була біля входу.
+            continue
+        if dec['state'] in ('notrade', 'check'):
             # 13.12: бот угоду не розглядає — на сайті не радимо.
             # 14.12 (кейс XRP): «перевіряємо VOB» = вердикту VOB 15m / 5m ще НЕМАЄ;
             # невідомо ≠ «можна» — рядок з'явиться лише після перевірки бота.

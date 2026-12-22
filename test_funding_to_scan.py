@@ -21,7 +21,6 @@ def _load(name):
 
 
 ss = _load('spring_scan')
-fs = _load('funding_spring')
 _HTML = open(os.path.join(_ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
 _APP = open(os.path.join(_ROOT, 'web', 'flask_app.py'), encoding='utf-8').read()
 NOW = (int(time.time()) // 3600) * 3600 + 30
@@ -79,61 +78,6 @@ def test_dropped_coin_is_not_readded_by_a_stale_bar():
     eng.remove('AAAUSDT', now=NOW + 60)
     assert eng.absorb_funding({'AAAUSDT': _rec()}, NOW + 70) == []          # той самий бар
     assert eng.absorb_funding({'AAAUSDT': _rec(bar_t=BAR + 3600)}, NOW + 3700) == ['AAAUSDT']
-
-
-class _Net:
-    def __call__(self, sym, tf, limit):
-        return []
-
-
-def _fspring(handoff, held, enabled=True):
-    f = fs.FundingSpring(None, lambda: ['AAAUSDT', 'BBBUSDT', 'WLUSDT'], _Net(),
-                         lambda syms: {'WLUSDT': _rec()}, lambda: {}, handoff, held)
-    f._settings['enabled'] = enabled
-    with f._lock:
-        f._recs['AAAUSDT'] = {**_rec(), 'src': 'own', 'ts': NOW}
-        f._recs['BBBUSDT'] = {**_rec(state='building', charge=50), 'src': 'own', 'ts': NOW}
-    return f
-
-
-def test_funding_hands_over_only_own_charged_when_enabled():
-    got = []
-    f = _fspring(lambda recs: (got.append(sorted(recs)) or list(recs)), lambda: set())
-    f.tick(NOW)
-    assert got == [['AAAUSDT']], got                     # WATCHLIST і незаряджена — ні
-    assert f._stats['handed'] == 1 and f._stats['handed_last'] == ['AAAUSDT']
-    got.clear()
-    off = _fspring(lambda recs: (got.append(sorted(recs)) or list(recs)), lambda: set(), enabled=False)
-    off.tick(NOW)
-    assert got == []                                     # тумблер вимкнено — нічого
-
-
-def test_handed_coin_is_hidden_from_the_funding_table():
-    f = _fspring(lambda recs: [], lambda: {'AAAUSDT'})
-    st = f.state(NOW)
-    syms = [r['symbol'] for r in st['rows']]
-    assert 'AAAUSDT' not in syms and 'BBBUSDT' in syms
-    assert [h['symbol'] for h in st['handed']] == ['AAAUSDT']
-
-
-def test_end_to_end_through_the_scan_engine():
-    eng, _ = _scan(wl=('WLUSDT',))
-    f = _fspring(eng.absorb_funding, eng.held_symbols)
-    f.tick(NOW)
-    assert eng.row_for('AAAUSDT')['src'] == 'funding'
-    assert 'AAAUSDT' not in [r['symbol'] for r in f.state(NOW)['rows']]
-
-
-def test_page_and_log():
-    assert "function _xsSrcBadge(x)" in _HTML and "_xsSrcBadge(x) + _xsBybitBadge(x)" in _HTML
-    assert "x.vol_usd, x.src, x.mcap_rank]" in _HTML                  # позначка в сигнатурі таблиці
-    assert "function _fsprHandedLine" in _HTML and "handed: d.handed || []" in _HTML
-    assert "xspr_in: ['💰'" in _HTML
-    assert "SOLO_EVENTS = new Set(['ob_new', 'ai_scan', 'xspr_in'])" in _HTML
-    assert "_SOLO = {'ob_new', 'ai_scan', 'xspr_in'}" in _APP
-    src = open(os.path.join(_ROOT, 'detection', 'funding_spring.py'), encoding='utf-8').read()
-    for bad in ('on_signal', 'intercept', '_open(', 'notify_category', 'manual_open'):
-        assert bad not in src, bad                       # funding і далі нічого не відкриває
 
 
 if __name__ == '__main__':

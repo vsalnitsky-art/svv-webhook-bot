@@ -679,15 +679,16 @@ def create_app():
             except Exception as e:
                 print(f"[APP] Failed to start AI engine: {e}")
 
-        if not _auto_started.get('funding_spring'):
-            _auto_started['funding_spring'] = True
+        if not _auto_started.get('funding_watch'):
+            _auto_started['funding_watch'] = True
             try:
-                # 💰🌀 «Пружина» для монет 💰 Funding Rate Scanner (06.11): свій
-                # потік, 1h-бари поза WATCHLIST — раз на закритий бар.
-                from detection.funding_spring import init_funding_spring
-                init_funding_spring(db=get_db())
+                # 💰 «Funding — Моніторинг дисбалансу» (22.12, ЗАМІЩУЄ «Funding —
+                # Пружина»): монети 💰 Funding Rate Scanner ведемо до завершення
+                # сценарію (WATCH → НАКОПИЧЕННЯ → ПЕРЕД-СИГНАЛ → ВХІД → ВИХІД).
+                from detection.funding_watch import init_funding_watch
+                init_funding_watch(db=get_db())
             except Exception as e:
-                print(f"[APP] Failed to start Funding Spring: {e}")
+                print(f"[APP] Failed to start Funding Watch: {e}")
 
         if not _auto_started.get('spring_scan'):
             _auto_started['spring_scan'] = True
@@ -3169,19 +3170,17 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
-    # ═══ 💰🌀 «Funding — Пружина» (06.11): алгоритм «Пружина» для монет
-    # 💰 Funding Rate Scanner. Стара таблиця «💰 Funding — VSV» (шари, скальп,
-    # VOB→Черга-4, авто-відкриття, mute/архів, TG) видалена повністю.
-    @app.route('/api/funding-spring/state')
-    def api_funding_spring_state():
+    # ═══ 💰 «Funding — Моніторинг дисбалансу» (22.12, ЗАМІЩУЄ «Funding — Пружина»).
+    def _fwatch():
+        from detection.funding_watch import get_funding_watch, init_funding_watch
+        return get_funding_watch() or init_funding_watch(db=get_db())
+
+    @app.route('/api/funding-watch/state')
+    def api_funding_watch_state():
         """Лише ЧИТАННЯ памʼяті рушія + де монета зараз (угода / черга)."""
         try:
-            from detection.funding_spring import get_funding_spring
-            eng = get_funding_spring()
-            if not eng:
-                return jsonify({'ok': False, 'reason': 'not initialized', 'rows': []})
+            eng = _fwatch()
             if request.args.get('light'):
-                # 09.12: лише стан тумблера (сторінка читає його й при згорнутій гармошці).
                 return jsonify({'ok': True, 'enabled': eng.is_enabled()})
             st = eng.state()
             sides, queues = {}, {}
@@ -3202,17 +3201,34 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e), 'rows': []})
 
-    @app.route('/api/funding-spring/settings', methods=['POST'])
-    def api_funding_spring_settings():
+    @app.route('/api/funding-watch/settings', methods=['POST'])
+    def api_funding_watch_settings():
         """Тумблер рушія: {enabled}."""
         try:
-            from detection.funding_spring import get_funding_spring
-            eng = get_funding_spring()
-            if not eng:
-                return jsonify({'ok': False, 'reason': 'not initialized'})
             data = request.get_json(silent=True) or {}
-            st = eng.update_settings({k: data[k] for k in ('enabled',) if k in data})
+            st = _fwatch().update_settings({k: data[k] for k in ('enabled',) if k in data})
             return jsonify({'ok': True, 'settings': st, 'saved': bool(st.get('saved', True))})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/funding-watch/export')
+    def api_funding_watch_export():
+        """⬇ Тінь входів монітора (що дав би кожен ВХІД): CSV або JSON."""
+        try:
+            rows = _fwatch().export_rows()
+            if request.args.get('fmt') == 'json':
+                return jsonify({'ok': True, 'rows': rows})
+            import csv
+            import io
+            cols = ['symbol', 'side', 't', 'entry', 'sl', 'tp', 'risk_pct', 'score', 'rate',
+                    'res', 'r', 'mfe_r', 'exit', 'exit_t']
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(cols)
+            for r in rows:
+                w.writerow([r.get(c, '') for c in cols])
+            return Response(buf.getvalue(), mimetype='text/csv', headers={
+                'Content-Disposition': 'attachment; filename=funding_watch_shadow.csv'})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
