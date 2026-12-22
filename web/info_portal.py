@@ -985,6 +985,98 @@ def _kick():
         _thread.start()
 
 
+# ⚡ 22.12: «ШВИДКА СМУГА». Частина, яку щойно попросили і яку ще НІКОЛИ не
+# рахували (увімкнули VOB / OB, відкрили нову монету чи TF), рахує ОКРЕМИЙ потік —
+# одразу, а не після проходу основного потоку по всіх частинах усіх монет (той
+# прохід з оновленнями FVG / обсягу / SBR триває десятки секунд). Ті самі функції
+# й параметри; одна частина ніколи не рахується двома потоками (`_inflight`).
+_inflight = set()
+_fresh_evt = threading.Event()
+_fresh_thread = None
+FRESH_IDLE_SEC = 30.0
+
+
+def fresh_keys(want_map, comp, inflight, now=None):
+    """ЧИСТА: частини, які ще жодного разу не пораховано (без даних і без
+    свіжої помилки), не в роботі; спершу свічки, далі — у порядку запиту."""
+    now = time.time() if now is None else now
+    out = []
+    for k, t in (want_map or {}).items():
+        if k in inflight:
+            continue
+        rec = (comp or {}).get(k) or {}
+        if rec.get('at'):
+            continue
+        if rec.get('err') and now - float(rec.get('err_at') or 0) < RETRY_SEC:
+            continue
+        out.append((0 if k[0] == 'bars' else 1, float(t or 0), k))
+    out.sort(key=lambda x: (x[0], x[1]))
+    return [k for _a, _b, k in out]
+
+
+def _part_run(sc, key):
+    """Порахувати одну частину (ті самі `_compute`); не двома потоками разом."""
+    kind, sym, tf = key
+    with _lock:
+        if key in _inflight:
+            return
+        _inflight.add(key)
+    try:
+        if (_engine_sbr_last(sym, tf) if kind == 'sbrlast'
+                else _bot_part(sc, kind, sym, tf)) is not None:
+            return                        # бот уже веде цю частину
+        if not due(kind, _get(key), time.time()):
+            return
+        try:
+            data, until = _compute(sc, kind, sym, tf)
+            upd = {'data': data, 'at': time.time(), 'until': until, 'err': ''}
+        except Exception as e:
+            upd = {'err': str(e)[:160], 'err_at': time.time()}
+        with _lock:
+            if key in _want:
+                _comp.setdefault(key, {}).update(upd)
+                _coin_drop(sym)
+    finally:
+        with _lock:
+            _inflight.discard(key)
+
+
+def _fresh_worker():
+    global _fresh_thread
+    idle = time.time()
+    while True:
+        try:
+            _fresh_evt.wait(2.0)
+            _fresh_evt.clear()
+            sc = _scanner()
+            if sc is None:
+                time.sleep(2)
+                continue
+            while True:
+                with _lock:
+                    ks = fresh_keys(_want, _comp, _inflight)
+                if not ks:
+                    break
+                idle = time.time()
+                _part_run(sc, ks[0])
+            if time.time() - idle > FRESH_IDLE_SEC:
+                with _lock:
+                    if not _fresh_evt.is_set():
+                        _fresh_thread = None
+                        return
+        except Exception as e:
+            print(f"[INFO] portal fresh lane: {e}")
+            time.sleep(2)
+
+
+def _kick_fresh():
+    global _fresh_thread
+    _fresh_evt.set()
+    if _fresh_thread is None or not _fresh_thread.is_alive():
+        _fresh_thread = threading.Thread(target=_fresh_worker, name='info-portal-fresh', daemon=True)
+        _fresh_thread.start()
+
+
 def want(key):
     """Сторінка попросила частину → поставити в роботу (без чекання)."""
     with _lock:
@@ -992,6 +1084,8 @@ def want(key):
             return False
         _want[key] = time.time()
         _kick()
+        if not (_comp.get(key) or {}).get('at'):
+            _kick_fresh()                 # ⚡ ще не рахували → швидка смуга
     return True
 
 
@@ -1198,21 +1292,7 @@ def _worker():
                 time.sleep(5)
                 continue
             def _run(key):
-                kind, sym, tf = key
-                if (_engine_sbr_last(sym, tf) if kind == 'sbrlast'
-                        else _bot_part(sc, kind, sym, tf)) is not None:
-                    return                        # бот уже веде цю частину
-                if not due(kind, _get(key), time.time()):
-                    return
-                try:
-                    data, until = _compute(sc, kind, sym, tf)
-                    upd = {'data': data, 'at': time.time(), 'until': until, 'err': ''}
-                except Exception as e:
-                    upd = {'err': str(e)[:160], 'err_at': time.time()}
-                with _lock:
-                    if key in _want:
-                        _comp.setdefault(key, {}).update(upd)
-                        _coin_drop(sym)
+                _part_run(sc, key)
 
             for key in keys:
                 if key[0] != 'bars':
@@ -3083,6 +3163,41 @@ def spring_banners(sc, eng, now):
     return _sb().compute(sc, eng, now)
 
 
+BAN_TTL = 3.0               # 22.12: легкі банери (VSV Forecast + VSV · СИНХРОН)
+_ban_cache = {}
+
+
+def _banners_payload_build(now=None):
+    """22.12: ЛИШЕ банери — ті самі `spring_banners` і `mm4_view`, що в
+    `recommended`, але без важкого збору сигналів. Сторінка бере їх ПЕРШИМИ,
+    тож банери не чекають таблиці сигналів."""
+    now = time.time() if now is None else now
+    hit = _ban_cache.get('p')
+    if hit and now - hit[0] < BAN_TTL:
+        return hit[1]
+    sc = _scanner()
+    eng = None
+    try:
+        from detection.spring_scan import get_spring_scan
+        eng = get_spring_scan()
+    except Exception:
+        eng = None
+    try:
+        banners = spring_banners(sc, eng, now)
+    except Exception:
+        banners = []
+    mm4 = None
+    try:
+        from detection.fuel_filter import get_fuel_filter
+        _ff = get_fuel_filter()
+        mm4 = _ff.mm4_view() if (_ff is not None and hasattr(_ff, 'mm4_view')) else None
+    except Exception:
+        mm4 = None
+    p = {'ok': True, 'banners': banners, 'mm4': mm4, 'ts': now}
+    _ban_cache['p'] = (now, p)
+    return p
+
+
 def _recommended_payload_build(now=None):
     now = time.time() if now is None else now
     hit = _rec_cache.get('p')
@@ -4868,7 +4983,8 @@ _flight_lock = threading.Lock()
 # (`_once` → SnapMiss, коли знімка немає або він застарів → запит іде боту).
 # Перевірка прав і обробка відповіді (strip_coin, ohlc_since, fund_filter) —
 # та сама в обох процесах.
-SHARED_PATHS = ('/api/info/coin', '/api/info/recommended', '/api/info/qm', '/api/info/rdy',
+SHARED_PATHS = ('/api/info/coin', '/api/info/recommended', '/api/info/banners',
+                '/api/info/qm', '/api/info/rdy',
                 '/api/info/pump', '/api/info/funding', '/api/info/qm-map',
                 '/api/info/decision')
 
@@ -4909,6 +5025,15 @@ def register_shared_routes(app, _me, _perms, _no):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(recommended_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/banners')
+    def api_info_banners():
+        """22.12: лише банери (легко) — сторінка малює їх, не чекаючи сигналів."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(banners_payload())
         r.headers['Cache-Control'] = 'no-store'
         return r
 
@@ -4989,7 +5114,7 @@ class SnapMiss(Exception):
 # знімок один раз на всіх. Алгоритми не змінюються.
 # WARM_EVERY ≥ кеш бота цього виду (інакше виклик повернув би той самий об'єкт) і
 # ≈ частота опитування сторінки (частіше рахувати немає сенсу).
-WARM_EVERY = {'rec': 5.0, 'qm': 5.0, 'rdy': 5.0, 'pump': 5.0, 'fund': 5.0,
+WARM_EVERY = {'rec': 5.0, 'ban': 5.0, 'qm': 5.0, 'rdy': 5.0, 'pump': 5.0, 'fund': 5.0,
               'dec': 30.0, 'coin': 4.0, 'qmmap': 5.0}
 WARM_SLACK = 2.0               # запас на сам перерахунок і запис у Redis
 WARM_IDLE = 60.0               # ніхто не дивиться довше → перестаємо оновлювати
@@ -5009,7 +5134,7 @@ _touch_t = {}                  # веб-сервер: key → час остан�
 def _snap_max_age(kind):
     """Свіжість знімка для веб-сервера: кеш бота цього виду, а коли знімок тримає
     свіжим фонове оновлення — його період + запас на перерахунок і запис."""
-    ttl = {'rec': REC_TTL, 'qm': QM_TTL, 'rdy': RDY_TTL, 'pump': PUMP_TTL,
+    ttl = {'rec': REC_TTL, 'ban': BAN_TTL, 'qm': QM_TTL, 'rdy': RDY_TTL, 'pump': PUMP_TTL,
            'fund': FUND_TTL, 'dec': DEC_TTL, 'coin': COIN_TTL,
            'qmmap': QM_MAP_TTL}.get(kind)
     if ttl is None:
@@ -5187,7 +5312,7 @@ def _once_run(key, fn):
 # TM) НЕ публікуємо. Пишемо лише НОВИЙ об'єкт (кеш повертає той самий об'єкт,
 # тож повторні запити Redis не навантажують). Термін у Redis — лише межа
 # прибирання; свіжість читач перевіряє за часом знімка.
-SNAP_TTL = {'rec': 60, 'qm': 60, 'rdy': 60, 'pump': 60, 'fund': 60,
+SNAP_TTL = {'rec': 60, 'ban': 60, 'qm': 60, 'rdy': 60, 'pump': 60, 'fund': 60,
             'dec': 120, 'coin': 60, 'qmmap': 60}
 _snap_last = {}
 _snap_mod = None
@@ -5234,6 +5359,10 @@ def _snap_publish(key, res):
 
 def recommended_payload(now=None):
     return _once(('rec',), lambda: _recommended_payload_build(now))
+
+
+def banners_payload(now=None):
+    return _once(('ban',), lambda: _banners_payload_build(now))
 
 
 def qm_payload(now=None):

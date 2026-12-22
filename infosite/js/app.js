@@ -2953,6 +2953,27 @@
   /* 🧠 13.12: вердикт Decision по монеті — у шапці графіка, у два рядки
      (той самий `compute_decision`, що банер Decision бота; кеш сервера 30с). */
   var DEC = { sym: "", d: null, at: 0, busy: false };
+  /* 22.12: останні вердикти — у браузері (≤20 монет, ≤10 хв). На старті й при
+     виборі монети рядок Decision показується ОДРАЗУ, а сервер оновлює його за мить;
+     поки вердикту немає — заглушка тієї самої висоти (шапка графіка не «стрибає»). */
+  var DEC_CACHE = "vsv_dec_v1", DEC_CACHE_MAX_MS = 10 * 60000, DEC_CACHE_N = 20;
+  function decCacheGet(sym) {
+    try {
+      var m = JSON.parse(localStorage.getItem(DEC_CACHE) || "{}"), r = m && m[sym];
+      if (r && r.d && r.d.ok && Date.now() - Number(r.at || 0) < DEC_CACHE_MAX_MS) return r.d;
+    } catch (x) {}
+    return null;
+  }
+  function decCachePut(sym, d) {
+    if (!d || !d.ok) return;
+    try {
+      var m = JSON.parse(localStorage.getItem(DEC_CACHE) || "{}") || {};
+      m[sym] = { at: Date.now(), d: d };
+      var ks = Object.keys(m).sort(function (a, b) { return Number(m[b].at) - Number(m[a].at); });
+      ks.slice(DEC_CACHE_N).forEach(function (k) { delete m[k]; });
+      localStorage.setItem(DEC_CACHE, JSON.stringify(m));
+    } catch (x) {}
+  }
   /* 13.12: другий рядок — фактори «за» окремими пунктами ✓ і застереження «попри …» ⚠,
      без суцільного речення, що обрізалось «…». Повний текст — у підказці. */
   /* 14.12: вердикт Decision — ФРАЗАМИ (кожна окремим вузлом): перекладач сторінки
@@ -3005,9 +3026,20 @@
       (p.risk.zone ? decSeg(p.risk.zone, decSideCls(p.risk.zone) + " z") : "") + "</span>";
     return h;
   }
+  function decSkel() {
+    return '<span class="iw-dec dec-flat dec-skel" aria-hidden="true"><span class="iw-dec-l1"><b class="iw-dec-h">Decision</b>' +
+      '<span class="iw-dec-v">···</span></span><span class="iw-dec-l2"><span class="iw-dec-pro"><span class="iw-dec-seg m">рахується вердикт…</span></span></span></span>';
+  }
   function decHead(sym) {
+    if (!sym || isStock(sym) || !pOk("sec_terminal")) return "";
     var d = DEC.sym === sym ? DEC.d : null;
-    if (!d || !d.ok || !pOk("sec_terminal")) return "";
+    if (!d) {
+      var c = decCacheGet(sym);
+      if (c) { DEC.sym = sym; DEC.d = c; DEC.at = 0; d = c; }
+    }
+    if (!(DEC.sym === sym && DEC.at) && !DEC.busy && Date.now() - (DEC.failAt || 0) > 10000) setTimeout(decTick, 0);   // одразу, не чекаючи інтервалу
+    if (!d) return decSkel();
+    if (!d.ok) return "";
     var rec = String(d.recommended || "NEUTRAL"), cls = rec === "LONG" ? "long" : rec === "SHORT" ? "short" : "flat";
     var pr = d.parts ? null : decParts(d.rationale), l2 = "";
     if (d.parts) l2 = decPartsHTML(d.parts);
@@ -3030,12 +3062,13 @@
   function decTick() {
     var sym = curSym();
     if (!sym || isStock(sym) || DEC.busy || !pOk("sec_terminal") || document.hidden) return;
-    if (DEC.sym === sym && Date.now() - DEC.at < 30000) return;
+    if (DEC.sym === sym && DEC.at && Date.now() - DEC.at < 30000) return;
     DEC.busy = true;
     api("/api/info/decision?symbol=" + encodeURIComponent(sym)).then(function (d) {
       if (curSym() !== sym) return;
-      DEC.sym = sym; DEC.d = d; DEC.at = Date.now(); renderHead();
-    }).catch(function () {}).then(function () { DEC.busy = false; });
+      DEC.sym = sym; DEC.d = d; DEC.at = Date.now(); decCachePut(sym, d);
+      if (DEC.sig !== JSON.stringify(d)) { DEC.sig = JSON.stringify(d); renderHead(); }
+    }).catch(function () { DEC.failAt = Date.now(); }).then(function () { DEC.busy = false; });
   }
   setInterval(decTick, 3000);
   /* 14.12: кнопка POC (+ дні і TF) — у ШАПЦІ графіка, одразу за Premium/Discount.
@@ -4641,7 +4674,7 @@
   }
   // ⚖ Банер «SMC Forecast» (вимога 11.11): куди накручено пружину — 🔭 скан біржі
   // і 🌀 WATCHLIST, у відсотках і з таймером «відколи тримається напрямок».
-  var SPB = { skew: 0 };
+  var SPB = { skew: 0, side: {}, booted: false };
   // Локальні векторні знаки бірж; зовнішні запити під час роботи не потрібні.
   var SPB_ICON = {
     binance: '<img class="exchange-logo binance-logo" src="img/binance.svg" alt="" aria-hidden="true">',
@@ -4701,20 +4734,62 @@
     return head + '<span class="spb-grp">' + spbTension(b) + '<span class="spb-st ' + st[1] + '">' + st[0] + "</span></span></div>" +
       '<div class="spb-bar' + (dir ? "" : " mute") + '" title="' + esc(tip) + '" style="background:' + grad + '">' + labels + "</div>";
   }
+  /* 22.12: заглушка сторони банера — та сама розмітка й висота, що в живої. */
+  function spbSkel(key) {
+    var ex = key === "wl" ? "bybit" : "binance";
+    return '<div class="spb-h">' + (SPB_ICON[ex] || "") + '<span class="spb-lab">' + (ex === "bybit" ? "Bybit" : "Binance") + "</span>" +
+      '<span class="spb-grp"><span class="spb-st flat spb-skel-st">···</span></span></div><div class="spb-bar spb-skel" aria-hidden="true"></div>';
+  }
+  /* 22.12: останні банери — у браузері, щоб на старті показати їх ОДРАЗУ (сервер
+     підтвердить / оновить за мить). Лише для того, хто їх уже бачив (є право). */
+  var SPB_CACHE = "vsv_spb_v1", SPB_CACHE_MAX_MS = 30 * 60000;
+  function spbCachePut(d) {
+    try { localStorage.setItem(SPB_CACHE, JSON.stringify({ at: Date.now(), banners: d.banners || [], mm4: d.mm4 || null, ts: d.ts })); } catch (x) {}
+  }
+  function spbCacheGet() {
+    try {
+      var c = JSON.parse(localStorage.getItem(SPB_CACHE) || "null");
+      if (c && c.banners && c.banners.length && Date.now() - Number(c.at || 0) < SPB_CACHE_MAX_MS) return c;
+    } catch (x) {}
+    return null;
+  }
+  function spbBoot() {
+    if (SPB.booted) return; SPB.booted = true;
+    var c = spbCacheGet();
+    if (c) { c.ok = true; c.cached = true; spbRender(c); }
+  }
+  var banBusy = false;
+  function loadBanners() {
+    if (banBusy || !pOk("sec_signals")) return Promise.resolve(null);
+    banBusy = true;
+    return api("/api/info/banners").then(function (d) {
+      if (d && d.ok) { spbRender(d); spbCachePut(d); }
+      return d;
+    }).catch(function (e) {
+      if (e && e.status === 403) { try { localStorage.removeItem(SPB_CACHE); } catch (x) {} SPB.side = {}; var c = $("#spb-card"); if (c) c.style.display = "none"; mm4Render(null); }
+      return null;
+    }).then(function (d) { banBusy = false; return d; });
+  }
   function spbRender(d) {
     var card = $("#spb-card");
     /* The bot integrates the terminal without the InfoSite spring banner.
        Its two-row menu metrics still consume the same server payload. */
     if (!card) { mm4Render(d && d.mm4); return; }
     var bs = (d && d.banners) || [];
-    if (!bs.length) { card.style.display = "none"; return; }
-    if (d.ts) SPB.skew = Date.now() / 1000 - Number(d.ts);
+    if (!bs.length) { if (!SPB.side.scan && !SPB.side.wl) card.style.display = "none"; return; }
+    if (d.ts && !d.cached) SPB.skew = Date.now() / 1000 - Number(d.ts);
     card.style.display = "";
     mm4Render(d.mm4);
     var by = {}; bs.forEach(function (b) { by[b.key] = b; });
+    /* 22.12: сторона без даних більше НЕ стає порожнім місцем — лишається її
+       останній відомий вигляд, а до першої відповіді стоїть заглушка тієї самої
+       висоти (банер не «стрибає»). Перемальовуємо лише змінену сторону. */
     [["scan", "#spb-scan"], ["wl", "#spb-wl"]].forEach(function (k) {
       var el = $(k[1]); if (!el) return;
-      el.innerHTML = by[k[0]] ? spbSide(by[k[0]]) : ""; el.style.visibility = by[k[0]] ? "" : "hidden";
+      var html = by[k[0]] ? spbSide(by[k[0]]) : (SPB.side[k[0]] || spbSkel(k[0]));
+      if (by[k[0]]) SPB.side[k[0]] = html;
+      if (el.getAttribute("data-h") !== html) { el.innerHTML = html; el.setAttribute("data-h", html); }
+      el.style.visibility = "";
     });
     // ⏱ ОДИН таймер (вимога 11.11): відколи тримається спільний напрямок обох пружин.
     var tm = $("#spb-tm"), a = by.all || {};
@@ -4769,8 +4844,8 @@
     var card = $("#rec-card"); if (!card || recBusy || !pOk("sec_signals")) return Promise.resolve(null);
     recBusy = true;
     return api("/api/info/recommended").then(function (d) {
-      if (!d || !d.ok) { card.style.display = "none"; spbRender(null); return d; }
-      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; sigCountPaint(); recRender(); recSetupSync(REC.rows); spbRender(d); recAnRefresh(); return d;
+      if (!d || !d.ok) { card.style.display = "none"; return d; }
+      card.style.display = ""; REC.rows = d.rows || []; REC.meta = d; sigCountPaint(); recRender(); recSetupSync(REC.rows); spbRender(d); spbCachePut(d); recAnRefresh(); return d;
     }).catch(function () { return null; }).then(function (d) { recBusy = false; return d; });
   }
   document.addEventListener("click", function (e) {
@@ -5619,6 +5694,7 @@
       var first = !started;
       startSync();
       if (first) syncAccount();
+      spbBoot(); loadBanners();
       return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy()])
         .then(waitInitialCoin)
         .then(revealApp);

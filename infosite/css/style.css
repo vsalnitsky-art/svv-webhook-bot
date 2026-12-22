@@ -2083,3 +2083,9 @@ body.pp-none .pm-pp{display:none!important}
 .pmp-bar i{display:block;height:100%}.pmp-bar.pre i{background:#fbbf24}.pmp-bar.exh i{background:#f87171}
 .pmp-chip{display:inline-block;margin:1px 4px 1px 0;padding:1px 6px;border:1px solid var(--line);border-radius:4px;font-size:10.5px;color:var(--text);white-space:normal}
 .pmp-tbl td{white-space:normal}
+/* 22.12: заглушки банерів VSV Forecast і рядка Decision — та сама висота, що в живих (без «стрибків» при завантаженні) */
+@keyframes vsvSkel{0%{background-position:-200px 0}100%{background-position:calc(200px + 100%) 0}}
+.spb-bar.spb-skel{animation:vsvSkel 1.3s linear infinite;background:linear-gradient(90deg,color-mix(in srgb,var(--line) 70%,transparent) 0,color-mix(in srgb,var(--txt-dim) 22%,transparent) 50%,color-mix(in srgb,var(--line) 70%,transparent) 100%) no-repeat;background-size:200px 100%;background-color:color-mix(in srgb,var(--line) 55%,transparent);border-color:var(--line);box-shadow:none}
+.spb-bar.spb-skel:after{display:none}
+.spb-skel-st{opacity:.6}
+.iw-dec.dec-skel{opacity:.55}.iw-dec.dec-skel .iw-dec-h{color:var(--muted,#94a3b8)}

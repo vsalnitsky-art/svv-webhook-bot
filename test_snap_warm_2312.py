@@ -51,7 +51,7 @@ class Warm(unittest.TestCase):
         self.assertNotIn(('qm',), due)
 
     def test_every_is_not_shorter_than_bot_cache(self):
-        ttl = {'rec': ip.REC_TTL, 'qm': ip.QM_TTL, 'rdy': ip.RDY_TTL, 'pump': ip.PUMP_TTL,
+        ttl = {'rec': ip.REC_TTL, 'ban': ip.BAN_TTL, 'qm': ip.QM_TTL, 'rdy': ip.RDY_TTL, 'pump': ip.PUMP_TTL,
                'fund': ip.FUND_TTL, 'dec': ip.DEC_TTL, 'coin': ip.COIN_TTL, 'qmmap': ip.QM_MAP_TTL}
         self.assertEqual(set(ttl), set(ip.WARM_EVERY))
         self.assertEqual(set(ip.WARM_EVERY), set(ip.SNAP_TTL))
