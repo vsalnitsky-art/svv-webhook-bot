@@ -7232,7 +7232,11 @@ const _QM_DONE = ['tp1', 'tgt', 'stop'];        // відпрацьовано / 
 function _qmVisible(r) {
     // 08.12: відпрацьовані сетапи (TP1 / ціль пройдено / за SL) у таблиці НЕ показуються;
     // мертві патерни рушій сам знімає з відстеження (причина — у журналі нижче).
-    return !(r.act && _QM_DONE.indexOf(r.act.state) >= 0);
+    if (r.act && _QM_DONE.indexOf(r.act.state) >= 0) return false;
+    // 22.12: сетап НЕ за трендом 🧮 VSV-Trend (проти / без напрямку) не використовуємо
+    // і не показуємо (рушій веде його лише в тіні — тренд може розвернутись).
+    if (r.trend_block) return false;
+    return true;
 }
 function _qmTabOk(r, t) {
     const live = ['mss', 'retest', 'signal'].indexOf(r.stage) >= 0;

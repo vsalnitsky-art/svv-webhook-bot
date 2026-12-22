@@ -61,6 +61,7 @@
   var tableScrollUIEnabled = !!(window.CSS && CSS.supports && CSS.supports("selector(::-webkit-scrollbar)"));
   var tableScrollItems = [];
   var tableScrollFrame = 0;
+  var TABLE_RAIL_MIN = 16;
 
   function paintTableScrollItem(item) {
     var wrap = item.wrap, head = wrap.querySelector("table > thead");
@@ -72,7 +73,10 @@
     var height = wrap.clientHeight - headHeight - horizontalBar;
     var bottom = top + height;
     var max = Math.max(0, wrap.scrollHeight - wrap.clientHeight);
-    if (max <= 1 || headHeight <= 0 || height < 24 || bottom <= 0 || top >= window.innerHeight || rect.width < 30) {
+    /* 22.12: мікро-переповнення (0…4px — пульсуючі значки / кільця рядка, transform
+       рахується в scrollable overflow) смугу НЕ показує — інакше вона блимала на
+       кожному кадрі анімації. Показуємо лише справжню прокрутку (≥ TABLE_RAIL_MIN). */
+    if (max < TABLE_RAIL_MIN || headHeight <= 0 || height < 24 || bottom <= 0 || top >= window.innerHeight || rect.width < 30) {
       item.rail.hidden = true;
       return;
     }

@@ -1831,6 +1831,14 @@ class QmEngine:
         if rec is not None:
             rec['gate'] = d['gate']
             rec.setdefault('trend', d.get('trend'))
+        tb, _tw = trend_block(side, d.get('trend_dir'), s)
+        if tb:
+            # 22.12: сетап НЕ за трендом — не використовуємо і НЕ інформуємо: ні 🧾 Лог,
+            # ні Telegram, ні тест; лише тінь (статистика «що дало б проти тренду»).
+            if rec is not None:
+                rec['acted'] = 'trend'
+            self._stat['trend_silent'] = self._stat.get('trend_silent', 0) + 1
+            return
         text = signal_text(S, d, src) + ('' if g_ok else f"\n⛔ Угоди не буде: {g_why}")
         plain = text.replace('<b>', '').replace('</b>', '').replace('<code>', '').replace('</code>', '')
         self._log_act(S, 'signal', plain.replace('\n', ' · ') + ('' if strong else f" · нижче порогу {s['min_score']}"),
@@ -1891,8 +1899,7 @@ class QmEngine:
             if rec is not None:
                 rec['gate_paper'] = 'ok' if g_ok else g_why
             tb, tw = trend_block(side, d.get('trend_dir'), s)
-            if tb:                  # 16.12: проти тренду — не відкриваємо і тест
-                self._log_act(S, 'rejected', f'🧪 QM: тестову угоду не відкрито — {tw}', side)
+            if tb:                  # 16.12: проти тренду — не відкриваємо і тест (22.12: без рядка в лозі)
                 if rec is not None:
                     rec['paper'] = 'trend'
                 self._stat['paper_trend'] = self._stat.get('paper_trend', 0) + 1
