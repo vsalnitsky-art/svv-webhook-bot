@@ -13144,3 +13144,34 @@ OB 15m, і ніяким іншим варіантом.»
   окремі веб-процеси, спільне сховище знімків (Redis) і push замість опитування.
 Тест: `test_multiuser_2312.py` (7); `test_info_portal` (`COIN_WAIT_TTL = 0`),
 `test_vsv_setup_tg_0212` (відправка через чергу) оновлено.
+
+## 🗄 ЕТАП 1 ПЕРЕХОДУ НА ОКРЕМИЙ ВЕБ-СЕРВЕР: ЗНІМКИ В REDIS (23.12)
+План етапів 1–2 (сторінка-артефакт «План переходу на Redis»): бот рахує, Redis
+тримає готові знімки, окремий веб-сервер віддає їх інфосайту; торгова логіка не
+змінюється. Кожен крок закінчується робочим станом, перемикання — рядком nginx.
+**Сервер (дані користувача 23.12):** служба `bot.service` (`/etc/systemd/system/`,
+WorkingDirectory `/opt/svv-webhook-bot`, `EnvironmentFile=.env`, gunicorn
+`--workers 1 --threads 4 -b 127.0.0.1:10000`, від root) · nginx
+`/etc/nginx/sites-available/vsv-trade` (bot.vsv-trade.com.ua → 127.0.0.1:10000;
+vsv-trade.com.ua — статика `/opt/svv-webhook-bot/infosite`) · 3.8 ГБ RAM (бот
+~1.2 ГБ, вільно ~2.1 ГБ), **2 ядра**, диск 37 ГБ вільно · `botupdate` = alias у
+`/root/.bashrc`: `git pull` + `pip install -r requirements.txt` + `systemctl
+restart bot` · Redis на 23.12 НЕ встановлено. Postgres на тому самому сервері.
+- **Крок 1.2 — `storage/snapshot_store.py`:** `put(key, obj, ttl)` кладе знімок у
+  чергу (повтори ключа зливаються), окремий потік `snapshot-store` пише пачкою
+  (pipeline) `vsv:snap:<ключ>` = `{t, v}`; `get(key, max_age)` → (t, v) | None;
+  `status()`. Немає пакета `redis` / `REDIS_URL` / Redis лежить → тихо нічого
+  (збій → пауза `BACKOFF_SEC` 30с). Таймаут з'єднання 0.5с. `requirements` +=
+  `redis>=5.0.0`.
+- **Крок 1.3 — публікація:** `info_portal._once` після розрахунку кличе
+  `_snap_publish(key, res)`: лише СПІЛЬНІ види `SNAP_TTL` (rec · qm · rdy · pump ·
+  fund · dec · coin · qmmap), ключ знімка = ключ single-flight; `'paper'`
+  (особиста книга TM) — НІКОЛИ. Пишеться лише НОВИЙ об'єкт (`_snap_last`, кеш
+  повертає той самий об'єкт → повторні запити Redis не чіпають). Термін у Redis —
+  лише межа прибирання, свіжість читач перевіряє за `t`. Модуль вантажиться без
+  пакета `storage` (`_snapshot_store`, бо `storage/__init__` тягне sqlalchemy).
+- ⚠️ Знімки — копії того, що вже віддається браузеру після перевірки прав;
+  права / `strip_coin` веб-сервер (етап 2) застосовує сам, як і бот.
+- Redis на сервері: `bind 127.0.0.1 ::1`, `requirepass`, `maxmemory 128mb`
+  `allkeys-lru`, без збереження на диск (`save ""`) — знімки тимчасові.
+Тест: `test_snapshot_store_2312.py` (7).

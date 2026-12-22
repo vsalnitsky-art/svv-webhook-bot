@@ -28,6 +28,8 @@ WATCHLIST із своїм списком монет і графік…» + «Г�
 `User.prefs['info']`, тобто в БД ОКРЕМО на кожного користувача.
 """
 import json
+import os
+import sys
 import threading
 import time
 from html import escape as _html_escape
@@ -4946,10 +4948,61 @@ def _once(key, fn):
             lk = _flight[key] = threading.Lock()
     got = lk.acquire(timeout=FLIGHT_WAIT)
     try:
-        return fn()
+        res = fn()
     finally:
         if got:
             lk.release()
+    _snap_publish(key, res)
+    return res
+
+
+# 🗄 23.12 (етап 1): готові СПІЛЬНІ відповіді → Redis для окремого веб-сервера.
+# Ключ знімка = ключ single-flight; особисті дані ('paper' — книга конкретного
+# TM) НЕ публікуємо. Пишемо лише НОВИЙ об'єкт (кеш повертає той самий об'єкт,
+# тож повторні запити Redis не навантажують). Термін у Redis — лише межа
+# прибирання; свіжість читач перевіряє за часом знімка.
+SNAP_TTL = {'rec': 60, 'qm': 60, 'rdy': 60, 'pump': 60, 'fund': 60,
+            'dec': 120, 'coin': 60, 'qmmap': 60}
+_snap_last = {}
+_snap_mod = None
+
+
+def _snapshot_store():
+    global _snap_mod
+    if _snap_mod is None:
+        m = sys.modules.get('storage.snapshot_store')
+        if m is None:
+            try:
+                import importlib.util as _iu
+                _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                  'storage', 'snapshot_store.py')
+                _sp = _iu.spec_from_file_location('storage.snapshot_store', _p)
+                m = _iu.module_from_spec(_sp)
+                _sp.loader.exec_module(m)
+                sys.modules['storage.snapshot_store'] = m
+            except Exception:
+                m = False
+        _snap_mod = m
+    return _snap_mod or None
+
+
+def _snap_publish(key, res):
+    try:
+        kind = key[0] if isinstance(key, tuple) and key else None
+        ttl = SNAP_TTL.get(kind)
+        if ttl is None or res is None:
+            return
+        ss = _snapshot_store()
+        if ss is None or not ss.configured():
+            return
+        if _snap_last.get(key) is res:
+            return
+        if len(_snap_last) > 5000:
+            _snap_last.clear()
+        _snap_last[key] = res
+        ss.put(key, res, ttl=ttl)
+    except Exception:
+        pass
 
 
 def recommended_payload(now=None):
