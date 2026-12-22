@@ -2,6 +2,7 @@
 + QM «проти тренду» на інфосайті + орбіта кільця SCORE не роздуває таблиці."""
 import importlib.util
 import os
+import time
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -79,8 +80,8 @@ def test_full_path_watch_pre_entry_exit():
     c = e._coins['ABCUSDT']
     assert c['side'] == 'LONG' and c['crowd'] == 'SHORT'
     assert c['stage'] == 'entry', c['stage']
-    st = [x['stage'] for x in c['events']]
-    assert st[0] == 'watch' and 'pre' in st and st[-1] == 'entry'      # ENTRY лише через PRE
+    st = [x['stage'] for x in c['events'] if x['stage'] != 'scan']   # 📡 'scan' — монета зі сканера (22.12 b)
+    assert c['events'][0]['stage'] == 'scan' and st[0] == 'watch' and 'pre' in st and st[-1] == 'entry'      # ENTRY лише через PRE
     tr = c['trade']
     assert tr['sl'] < tr['entry'] < tr['tp'] and abs((tr['tp'] - tr['entry']) / (tr['entry'] - tr['sl']) - 2) < 1e-6
     for p in (100.5, 102, 104, 107, 108.5):
@@ -230,6 +231,103 @@ def test_charts_live_in_the_dropdown_and_rows_patch_in_place():
     assert '_fwPatch(' in r and 'added_at' in r               # оновлення на місці, стабільний порядок
     assert 'id="fw-signals"' in _HTML
     print('✓ графіки у випадаючому рядку, рядки оновлюються на місці')
+
+
+# ── 22.12 (третя правка): стежимо від сканера, у моніторинг — від |фандінг| ≥ 1% ──
+class _MemDB:
+    def __init__(self):
+        self.d = {}
+
+    def get_setting(self, k, default=None):
+        return self.d.get(k, default)
+
+    def set_setting(self, k, v):
+        import json as _j
+        self.d[k] = _j.loads(_j.dumps(v))   # як справжня БД: лише JSON
+        return True
+
+
+def test_pre_tracking_and_promotion_at_threshold():
+    mk = _Mkt()
+    mk.rate = -0.6
+    e = mk.eng()
+    _run(e, mk, 5)
+    c = e._coins['ABCUSDT']
+    assert not c['promoted'] and len(c['samples']) == 5        # дані вже збираються
+    st = e.state(mk.now)
+    assert st['rows'] == [] and st['pre_n'] == 1 and st['show_min_pct'] == 1.0
+    assert not c.get('bars') and 'view' not in c                # до моніторингу — без 15m і без етапів
+    mk.rate = -0.99
+    _run(e, mk, 2)
+    assert not c['promoted']
+    mk.rate = -1.0                                               # рівно −1% → у моніторинг
+    _run(e, mk, 1)
+    assert c['promoted'] and c['promoted_at'] and c['stage'] == 'watch'
+    assert c['f0'] == -0.6 and c['fmax'] == -1.0
+    rows = e.state(mk.now)['rows']
+    assert len(rows) == 1 and rows[0]['f0'] == -0.6 and rows[0]['fmax'] == -1.0 and 'next_ms' in rows[0]
+    assert any('у моніторинг' in x for x in mk.logs)
+    # поріг змінюється налаштуванням
+    assert fw.promote_ok(-0.7, 0.5) and not fw.promote_ok(-0.4, 0.5) and fw.promote_ok(1.2, 1.0)
+    e2 = mk.eng()
+    e2.update_settings({'show_min_pct': 0.5})
+    assert e2.show_min() == 0.5
+    print('✓ стежимо від сканера, у моніторинг — від |фандінг| ≥ порогу')
+
+
+def test_fund_track_start_current_max():
+    c = {}
+    for t, r in ((1, -0.6), (2, -1.4), (3, -1.1), (4, None)):
+        fw.fund_track(c, r, t)
+    assert c['f0'] == -0.6 and c['f0_t'] == 1 and c['fmax'] == -1.4 and c['fmax_t'] == 2
+    print('✓ фандінг: старт · максимум')
+
+
+def test_restart_keeps_everything_and_refetches_bars():
+    db = _MemDB()
+    mk = _Mkt()
+    e = mk.eng(db)
+    _run(e, mk, 4)
+    c = e._coins['ABCUSDT']
+    assert c['promoted'] and c.get('bars_mark') is not None
+    e._persist(force=True)
+    blob = db.d[fw.DB_KEY]
+    assert 'bars' not in blob['coins']['ABCUSDT']                # свічки не пишемо
+    assert isinstance(blob['coins']['ABCUSDT']['samples'][0][0], int)   # час — точно, без округлення
+    e2 = mk.eng(db)
+    c2 = e2._coins['ABCUSDT']
+    assert c2['restored'] and c2['promoted'] and c2['f0'] == c['f0'] and c2['fmax'] == c['fmax']
+    assert len(c2['samples']) == 4 and 'bars_mark' not in c2     # 15m дотягнемо першим тактом
+    assert e2._stats['restored'] == 1
+    mk.now += 60
+    e2._last_sample = 0
+    e2.tick(mk.now)
+    assert c2.get('bars') and 'restored' not in c2               # ↻ знято першим семплом
+    # монета ще не в моніторингу теж переживає рестарт
+    mk2 = _Mkt()
+    mk2.rate = -0.5
+    db2 = _MemDB()
+    e3 = mk2.eng(db2)
+    _run(e3, mk2, 3)
+    e3._persist(force=True)
+    e4 = mk2.eng(db2)
+    assert not e4._coins['ABCUSDT']['promoted'] and len(e4._coins['ABCUSDT']['samples']) == 3
+    assert fw.PERSIST_SEC <= 120
+    src = open(os.path.join(_ROOT, 'detection', 'funding_watch.py'), encoding='utf-8').read()
+    assert 'atexit.register' in src
+    print('✓ рестарт не починає все спочатку')
+
+
+def test_ui_funding_gradient_and_countdown():
+    r = _HTML[_HTML.index('function _fwFundCell'):_HTML.index('function _fwRowHTML')]
+    assert 'fw-fund-bar' in r and 'старт' in r and 'макс' in r and 'r.f0' in r and 'r.fmax' in r
+    assert 'ff-fundnext' in r                                     # відлік до виплати — той самий тікер
+    row = _HTML[_HTML.index('function _fwRowHTML'):_HTML.index('function fwRender')]
+    assert '_fwFundCell(r)' in row and '_fwNextCell(r.next_ms)' in row
+    assert '⏳ До виплати' in _HTML and 'colspan="14"' in _HTML
+    assert '.fw-fund-bar>i{' in _HTML and 'linear-gradient' in _HTML[_HTML.index('.fw-fund-bar>i{'):][:200]
+    assert 'fwSaveShowMin' in _HTML and 'show_min_pct' in _HTML
+    print('✓ фандінг із градієнтом (старт · зараз · макс) і відлік до виплати')
 
 
 if __name__ == '__main__':

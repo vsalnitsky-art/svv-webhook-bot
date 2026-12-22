@@ -72,6 +72,11 @@ SHADOW_SEC = 24 * 3600     # тінь входу — 24 год
 SHADOW_MAX = 600
 EVENTS_MAX = 40
 MAX_COINS = 80
+SHOW_MIN_PCT = 1.0         # у таблицю моніторингу — коли |фандінг| ≥ 1% (до того лише збираємо дані)
+PRE_MAX = 250              # стеля монет «збираємо дані, ще не в моніторингу»
+PRE_DROP_SEC = 6 * 3600    # монета зникла зі сканера й не дійшла до порогу → забуваємо через 6 год
+PERSIST_SEC = 120          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
+PRE_KEEP_SEC = 24 * 3600   # до моніторингу: історія 24 год (1-хв — остання година, далі раз на 5 хв)
 DB_KEY = 'funding_watch_v1'
 DB_SETTINGS = 'funding_watch_settings'
 
@@ -125,6 +130,45 @@ def closed15(bars, now) -> List[Dict]:
             out.append({'t': t, 'o': o, 'h': h, 'l': lo, 'c': c, 'v': _f(b.get('v'), 0.0) or 0.0})
     out.sort(key=lambda x: x['t'])
     return out
+
+
+def thin_pre(samples: List[list], now: float) -> List[list]:
+    """Історія монети ДО моніторингу: 1-хв семпли за останню годину, далі раз на 5 хв, ≤ 24 год."""
+    out, last_coarse = [], None
+    for smp in samples:
+        t = smp[0]
+        if now - t > PRE_KEEP_SEC:
+            continue
+        if now - t <= 3600:
+            out.append(smp)
+            continue
+        k = int(t // COARSE_SEC)
+        if k != last_coarse:
+            out.append(smp)
+            last_coarse = k
+    return out
+
+
+def _rnd(x):
+    return float('%.6g' % x) if isinstance(x, float) else x
+
+
+def fund_track(c: Dict, rate, now: float) -> None:
+    """Фандінг монети: на СТАРТІ (перша ставка, яку бачили), МАКСИМУМ (найекстремальніша
+    за модулем) і час кожного. Пишеться в запис монети → переживає рестарт."""
+    r = _f(rate)
+    if r is None:
+        return
+    if c.get('f0') is None:
+        c['f0'], c['f0_t'] = r, now
+    if c.get('fmax') is None or abs(r) > abs(c['fmax']):
+        c['fmax'], c['fmax_t'] = r, now
+
+
+def promote_ok(rate, show_min: float) -> bool:
+    """Монета переходить у таблицю моніторингу, коли |фандінг| ≥ порогу (деф. 1%)."""
+    r = _f(rate)
+    return r is not None and abs(r) >= max(0.0, _f(show_min, SHOW_MIN_PCT))
 
 
 def crowd_side(rate_pct) -> Optional[str]:
@@ -501,7 +545,7 @@ class FundingWatch:
         self._lock = threading.RLock()
         self._coins: Dict[str, Dict] = {}
         self._shadow: List[Dict] = []
-        self._settings = {'enabled': True}
+        self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -521,7 +565,7 @@ class FundingWatch:
             if isinstance(s, str):
                 s = json.loads(s)
             if isinstance(s, dict):
-                self._settings.update({k: v for k, v in s.items() if k in ('enabled',)})
+                self._settings.update({k: v for k, v in s.items() if k in ('enabled', 'show_min_pct')})
         except Exception:
             pass
         try:
@@ -531,11 +575,27 @@ class FundingWatch:
             if isinstance(raw, dict):
                 now = time.time()
                 for S, c in (raw.get('coins') or {}).items():
-                    if isinstance(c, dict) and now - (c.get('added_at') or 0) <= MAX_AGE_SEC + LINGER_SEC:
-                        c.setdefault('samples', [])
-                        c['bars'] = []
-                        c['restored'] = True
-                        self._coins[S] = c
+                    if not isinstance(c, dict):
+                        continue
+                    # старий запис (до 22.12 b) — уже в моніторингу
+                    c.setdefault('promoted', True)
+                    if c.get('promoted'):
+                        c.setdefault('promoted_at', c.get('added_at'))
+                        if now - (c.get('promoted_at') or 0) > MAX_AGE_SEC + LINGER_SEC:
+                            continue
+                    elif now - (c.get('seen_at') or c.get('added_at') or 0) > PRE_DROP_SEC:
+                        continue
+                    c.setdefault('samples', [])
+                    c.setdefault('events', [])
+                    c['bars'] = []
+                    c.pop('bars_mark', None)     # свічки не зберігаються → дотягнемо одразу
+                    c['restored'] = True
+                    if c.get('f0') is None:
+                        for smp in c['samples']:
+                            fund_track(c, smp[1] if len(smp) > 1 else None, smp[0])
+                    self._coins[S] = c
+                self._stats['restored'] = len(self._coins)
+                self._stats['restored_ts'] = _f(raw.get('ts'))
                 self._shadow = [x for x in (raw.get('shadow') or []) if isinstance(x, dict)][-SHADOW_MAX:]
         except Exception as e:
             print(f'[FUND-WATCH] load error: {e}')
@@ -544,11 +604,15 @@ class FundingWatch:
         if not self._db or (not self._dirty and not force):
             return
         now = time.time()
-        if not force and now - self._persist_at < 300:
+        if not force and now - self._persist_at < PERSIST_SEC:
             return
         with self._lock:
-            blob = {'coins': {S: {k: v for k, v in c.items() if k not in ('bars', 'restored')}
-                              for S, c in self._coins.items()},
+            coins = {}
+            for S, c in self._coins.items():
+                d = {k: v for k, v in c.items() if k not in ('bars', 'restored', 'samples')}
+                d['samples'] = [[int(smp[0])] + [_rnd(x) for x in smp[1:]] for smp in c.get('samples') or [] if smp]
+                coins[S] = d
+            blob = {'coins': coins,
                     'shadow': self._shadow[-SHADOW_MAX:], 'ts': now}
         try:
             self._db.set_setting(DB_KEY, blob)
@@ -560,9 +624,16 @@ class FundingWatch:
     def is_enabled(self) -> bool:
         return bool(self._settings.get('enabled', True))
 
+    def show_min(self) -> float:
+        return max(0.0, _f(self._settings.get('show_min_pct'), SHOW_MIN_PCT))
+
     def update_settings(self, patch: Dict) -> Dict:
         if 'enabled' in (patch or {}):
             self._settings['enabled'] = bool(patch['enabled'])
+        if 'show_min_pct' in (patch or {}):
+            v = _f(patch['show_min_pct'])
+            if v is not None:
+                self._settings['show_min_pct'] = round(min(10.0, max(0.0, v)), 3)
         saved = True
         if self._db:
             try:
@@ -583,20 +654,29 @@ class FundingWatch:
         if not self.is_enabled():
             return
         thr = _f(self._threshold(), -1.0)
-        # 1. нові монети зі сканера (ведемо й тоді, коли сканер їх прибрав)
-        for S in [str(s).upper() for s in (self._get_symbols() or [])]:
-            with self._lock:
+        # 1. монети зі сканера — СЛІДКУЄМО від першої появи (дані збираємо одразу);
+        #    у таблицю моніторингу — коли |фандінг| ≥ порогу (`show_min_pct`, деф. 1%).
+        #    Монету в моніторингу ведемо й тоді, коли сканер її прибрав.
+        scan = [str(s).upper() for s in (self._get_symbols() or [])]
+        with self._lock:
+            for S in scan:
                 c = self._coins.get(S)
                 if c is None:
-                    if len([1 for x in self._coins.values() if x['stage'] in ACTIVE]) >= MAX_COINS:
+                    if sum(1 for x in self._coins.values() if not x.get('promoted')) >= PRE_MAX:
                         continue
-                    self._coins[S] = {'symbol': S, 'added_at': now, 'stage': 'watch',
-                                      'stage_t': {'watch': now}, 'samples': [], 'events': [],
-                                      'entry_thr': thr, 'ls': None, 'ls_at': 0, 'fhist': [],
-                                      'fhist_at': 0, 'bars': [], 'bars_t': 0}
-                    self._ev(self._coins[S], now, 'watch', 'монета з 💰 Funding Rate Scanner')
+                    c = self._coins[S] = {'symbol': S, 'added_at': now, 'stage': 'watch',
+                                          'stage_t': {}, 'samples': [], 'events': [],
+                                          'entry_thr': thr, 'ls': None, 'ls_at': 0, 'fhist': [],
+                                          'fhist_at': 0, 'bars': [], 'bars_t': 0,
+                                          'promoted': False}
+                    self._ev(c, now, 'scan', 'монета з 💰 Funding Rate Scanner — збираємо дані')
                     self._stats['added'] += 1
                     self._dirty = True
+                c['seen_at'] = now
+            for S in [S for S, c in self._coins.items()
+                      if not c.get('promoted') and now - (c.get('seen_at') or c['added_at']) > PRE_DROP_SEC]:
+                del self._coins[S]
+                self._dirty = True
         # 2. семпли раз на хвилину (один запит на всі монети)
         if now - self._last_sample >= SAMPLE_SEC:
             self._last_sample = now
@@ -627,7 +707,11 @@ class FundingWatch:
                     continue
                 c['samples'].append([now, _f(t.get('rate')), _f(t.get('price')), _f(t.get('oi')),
                                      _f(t.get('mark')), _f(t.get('index'))])
-                c['samples'] = thin_samples(c['samples'], now)
+                c['samples'] = (thin_samples(c['samples'], now) if c.get('promoted')
+                                else thin_pre(c['samples'], now))
+                c.pop('restored', None)
+                fund_track(c, t.get('rate'), now)
+                self._promote(c, t.get('rate'), now)
                 c['vol24h'] = _f(t.get('turnover'))
                 c['next_ms'] = t.get('next_ms')
                 lo, hi = c.get('px_lo'), c.get('px_hi')
@@ -637,12 +721,23 @@ class FundingWatch:
                     c['px_hi'] = p if hi is None else max(hi, p)
             self._dirty = True
 
+    def _promote(self, c: Dict, rate, now: float) -> None:
+        if c.get('promoted') or not promote_ok(rate, self.show_min()):
+            return
+        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE) >= MAX_COINS:
+            return
+        c['promoted'], c['promoted_at'] = True, now
+        c['stage'], c['stage_t'] = 'watch', {'watch': now}
+        self._set_stage(c, 'watch', now, f'фандінг {_f(rate):+.3f}% ≥ {self.show_min():g}% — у моніторинг'
+                        + (f' (у сканері з {time.strftime("%d.%m %H:%M", time.gmtime(c["added_at"]))} UTC)'
+                           if now - c['added_at'] > 120 else ''))
+
     def _fetch_extras(self, now):
         mark = int((now - SETTLE_SEC) // BAR15)
         jobs = []
         with self._lock:
             for S, c in self._coins.items():
-                if c['stage'] in DONE:
+                if c['stage'] in DONE or not c.get('promoted'):
                     continue
                 need = []
                 if c.get('bars_mark') != mark:
@@ -695,7 +790,7 @@ class FundingWatch:
     def _decide(self, now, thr):
         with self._lock:
             for S, c in self._coins.items():
-                if c['stage'] in DONE or not c['samples']:
+                if c['stage'] in DONE or not c['samples'] or not c.get('promoted'):
                     continue
                 m = metrics(c['samples'], now)
                 rate = m.get('rate')
@@ -733,7 +828,8 @@ class FundingWatch:
                     continue
                 c.pop('px_lo', None)
                 c.pop('px_hi', None)
-                nxt, why = stage_step(prev, m, fh, st, side, c.get('entry_thr'), now - c['added_at'], now)
+                nxt, why = stage_step(prev, m, fh, st, side, c.get('entry_thr'),
+                                      now - (c.get('promoted_at') or c['added_at']), now)
                 if nxt == prev:
                     continue
                 if nxt == 'entry':
@@ -773,8 +869,15 @@ class FundingWatch:
     def state(self, now: Optional[float] = None) -> Dict:
         now = time.time() if now is None else now
         rows = []
+        pre = []
         with self._lock:
             for S, c in self._coins.items():
+                if not c.get('promoted'):
+                    last = c['samples'][-1] if c['samples'] else None
+                    pre.append({'symbol': S, 'rate': last[1] if last else None,
+                                'f0': c.get('f0'), 'fmax': c.get('fmax'),
+                                'added_at': c.get('added_at'), 'next_ms': c.get('next_ms')})
+                    continue
                 v = c.get('view') or {}
                 m = v.get('m') or {}
                 spark = [[s[0], s[1], s[2], s[3]] for s in c['samples'] if now - s[0] <= 24 * 3600]
@@ -789,6 +892,9 @@ class FundingWatch:
                              'sc': v.get('sc') or {}, 'ls': c.get('ls'),
                              'trade': c.get('trade'), 'events': c.get('events') or [],
                              'vol24h': c.get('vol24h'), 'next_ms': c.get('next_ms'),
+                             'f0': c.get('f0'), 'f0_t': c.get('f0_t'), 'fmax': c.get('fmax'),
+                             'fmax_t': c.get('fmax_t'), 'promoted_at': c.get('promoted_at'),
+                             'rate_now': (c['samples'][-1][1] if c['samples'] else None),
                              'restored': bool(c.get('restored')), 'spark': spark})
             sh = list(self._shadow)
             sigs = [dict(c['trade'], symbol=S, side=c.get('side'), open=True)
@@ -799,7 +905,9 @@ class FundingWatch:
         order = {k: i for i, k in enumerate(('entry', 'pre', 'accum', 'watch', 'exit', 'invalid'))}
         rows.sort(key=lambda r: (order.get(r['stage'], 9), -(r['sc'].get('score') or 0)))
         cnt = {k: sum(1 for r in rows if r['stage'] == k) for k in STAGES}
+        pre.sort(key=lambda x: -abs(x.get('rate') or 0))
         return {'ok': True, 'enabled': self.is_enabled(), 'rows': rows, 'counts': cnt,
+                'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
@@ -933,6 +1041,11 @@ def init_funding_watch(db=None, **kw) -> FundingWatch:
                                  kw.get('log') or _default_log)
         if _instance.is_enabled():
             _instance.start()
+        try:
+            import atexit
+            atexit.register(lambda: _instance._persist(force=True))
+        except Exception:
+            pass
     return _instance
 
 
