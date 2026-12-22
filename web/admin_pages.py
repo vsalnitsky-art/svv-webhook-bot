@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=331',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=332',
     'i18n.js?v=275'))
 
 
@@ -546,6 +546,10 @@ async function savefw(){
   const b=document.getElementById('nfw');if(!b)return;
   const d=await post('/api/me/watchlist',{fund_show:b.checked});
   toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
+async function savepump(){
+  const b=document.getElementById('npump');if(!b)return;
+  const d=await post('/api/me/notify',{notify_pump:b.checked});
+  toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
 async function savepc(){
   const b=document.getElementById('npc');if(!b)return;
   const d=await post('/api/me/notify',{notify_paper_close:b.checked});
@@ -731,6 +735,13 @@ def render_cabinet(c, info_url):
                '<div id="grps" class="note">⏳ …</div><div id="grpb" class="btns"></div>'
                '<div id="grpm" class="cab-msg"></div></section>')
     if c.get('fund_ok'):
+        # 🎢 23.12: Пампометр — етапи «перед пампом» / «виснаження» особисто в Telegram
+        ntf += ('<section class="card" id="pump"><div class="card-h">🎢 Пампометр<span class="r">Telegram</span></div>'
+                '<div class="cab-row"><div class="t"><b>🟡 Перед пампом · 🚀 старт · 🔥 виснаження</b>'
+                '<small>Особисте повідомлення, коли монета входить у ці етапи.</small></div>'
+                f'<label class="sw"><input type="checkbox" id="npump" {"checked" if c.get("ntf_pump") else ""} onchange="savepump()"><span class="tr"></span></label></div>'
+                + ('' if c.get('tg_linked') else '<p class="note" style="margin:8px 0 0">Спершу привʼяжіть Telegram у профілі.</p>')
+                + '</section>')
         # 💰 23.12: показ таблиці «Funding — моніторинг дисбалансу» на головній
         ntf += ('<section class="card" id="fund"><div class="card-h">💰 Funding — моніторинг<span class="r">головна сторінка</span></div>'
                 '<div class="cab-row"><div class="t"><b>Показувати таблицю на головній</b>'

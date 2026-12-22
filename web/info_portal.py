@@ -1752,7 +1752,7 @@ def user_info(prefs, uni, dfl=None):
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
-SIG_KINDS = ('vsv', 'qm', 'rdy')
+SIG_KINDS = ('vsv', 'qm', 'rdy', 'pump')
 
 
 def sig_show_norm(v):
@@ -4098,6 +4098,31 @@ def rdy_payload(now=None):
     return data
 
 
+# ─── 🎢 23.12: Пампометр на головній інфосайту ───
+PUMP_TTL = 5.0
+_pump_cache = {'at': 0.0, 'data': None}
+
+
+def pump_payload(now=None):
+    """Знімок рушія Пампометра (лише читання памʼяті, кеш 5с)."""
+    now = time.time() if now is None else now
+    c = _pump_cache
+    if c['data'] is not None and now - c['at'] < PUMP_TTL:
+        return c['data']
+    data = {'ok': True, 'rows': [], 'enabled': False, 'ts': now}
+    try:
+        from detection.pump_phase import get_pump_radar
+        eng = get_pump_radar()
+        if eng is not None:
+            st = eng.state(now)
+            data.update({'rows': st.get('rows') or [], 'enabled': st.get('enabled'),
+                         'shadow': st.get('shadow'), 'pass_at': (st.get('stats') or {}).get('at')})
+    except Exception as e:
+        data['error'] = str(e)[:160]
+    c['at'], c['data'] = now, data
+    return data
+
+
 # ─── 💰 23.12: «Funding — моніторинг дисбалансу» на головній інфосайту ───
 FUND_TTL = 5.0
 _fund_cache = {'at': 0.0, 'data': None}
@@ -4697,6 +4722,15 @@ def register_info_portal(app):
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(rdy_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/pump')
+    def api_info_pump():
+        """🎢 Пампометр — етапи пампу монет (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(pump_payload())
         r.headers['Cache-Control'] = 'no-store'
         return r
 

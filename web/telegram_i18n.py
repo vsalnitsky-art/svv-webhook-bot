@@ -339,7 +339,40 @@ _VSV_SETUP_EXTRA = {
            'vsv_setup_e1': 'Giro: clímax + absorción', 'vsv_setup_e2': 'Ruptura tras compresión',
            'vsv_setup_e3': 'Continuación tras retroceso', 'vsv_setup_e4': 'ruptura falsa'},
 }
-for _translations in (_ANOMALY_EXTRA, _ANOMALY_DIRECTION_EXTRA, _VSV_SETUP_EXTRA):
+# 🎢 Пампометр (23.12): фрази особистих повідомлень мовою отримувача.
+_PUMP_EXTRA = {
+    'uk': {'pump_pre': 'ПЕРЕД ПАМПОМ', 'pump_ign': 'СТАРТ ПАМПУ', 'pump_exh': 'ВИСНАЖЕННЯ — ПІК ПАМПУ',
+           'pump_px': 'Ціна', 'pump_ready': 'Готовність до пампу', 'pump_exhs': 'Виснаження',
+           'pump_soon': 'Стиснення + набір позиції — рух може початись найближчим часом',
+           'pump_brk': 'Пробій 24-год коробки з обсягом', 'pump_risk': 'Ознаки кінця руху — ризик розвороту вниз',
+           'pump_note': 'Не торгова рекомендація — попередження про етап руху.'},
+    'en': {'pump_pre': 'BEFORE THE PUMP', 'pump_ign': 'PUMP START', 'pump_exh': 'EXHAUSTION — PUMP PEAK',
+           'pump_px': 'Price', 'pump_ready': 'Pump readiness', 'pump_exhs': 'Exhaustion',
+           'pump_soon': 'Compression + position building — the move may start soon',
+           'pump_brk': '24h range breakout with volume', 'pump_risk': 'Signs the move is ending — risk of a reversal down',
+           'pump_note': 'Not a trading recommendation — a warning about the stage of the move.'},
+    'ru': {'pump_pre': 'ПЕРЕД ПАМПОМ', 'pump_ign': 'СТАРТ ПАМПА', 'pump_exh': 'ИСТОЩЕНИЕ — ПИК ПАМПА',
+           'pump_px': 'Цена', 'pump_ready': 'Готовность к пампу', 'pump_exhs': 'Истощение',
+           'pump_soon': 'Сжатие + набор позиции — движение может начаться в ближайшее время',
+           'pump_brk': 'Пробой 24-часового диапазона с объёмом', 'pump_risk': 'Признаки конца движения — риск разворота вниз',
+           'pump_note': 'Не торговая рекомендация — предупреждение об этапе движения.'},
+    'pl': {'pump_pre': 'PRZED POMPĄ', 'pump_ign': 'START POMPY', 'pump_exh': 'WYCZERPANIE — SZCZYT POMPY',
+           'pump_px': 'Cena', 'pump_ready': 'Gotowość do pompy', 'pump_exhs': 'Wyczerpanie',
+           'pump_soon': 'Kompresja + budowa pozycji — ruch może wkrótce się zacząć',
+           'pump_brk': 'Wybicie z 24-godzinnego zakresu z wolumenem', 'pump_risk': 'Oznaki końca ruchu — ryzyko odwrócenia w dół',
+           'pump_note': 'To nie rekomendacja handlowa — ostrzeżenie o etapie ruchu.'},
+    'de': {'pump_pre': 'VOR DEM PUMP', 'pump_ign': 'PUMP-START', 'pump_exh': 'ERSCHÖPFUNG — PUMP-HOCH',
+           'pump_px': 'Preis', 'pump_ready': 'Pump-Bereitschaft', 'pump_exhs': 'Erschöpfung',
+           'pump_soon': 'Kompression + Positionsaufbau — die Bewegung kann bald beginnen',
+           'pump_brk': 'Ausbruch aus der 24h-Spanne mit Volumen', 'pump_risk': 'Anzeichen für das Ende der Bewegung — Risiko einer Umkehr nach unten',
+           'pump_note': 'Keine Handelsempfehlung — eine Warnung zur Phase der Bewegung.'},
+    'es': {'pump_pre': 'ANTES DEL PUMP', 'pump_ign': 'INICIO DEL PUMP', 'pump_exh': 'AGOTAMIENTO — PICO DEL PUMP',
+           'pump_px': 'Precio', 'pump_ready': 'Preparación para el pump', 'pump_exhs': 'Agotamiento',
+           'pump_soon': 'Compresión + acumulación — el movimiento puede empezar pronto',
+           'pump_brk': 'Ruptura del rango de 24 h con volumen', 'pump_risk': 'Señales de fin del movimiento — riesgo de giro a la baja',
+           'pump_note': 'No es una recomendación de trading — es un aviso sobre la etapa del movimiento.'},
+}
+for _translations in (_ANOMALY_EXTRA, _ANOMALY_DIRECTION_EXTRA, _VSV_SETUP_EXTRA, _PUMP_EXTRA):
     for _lang, _values in _translations.items():
         _EXTRA.setdefault(_lang, {}).update(_values)
 

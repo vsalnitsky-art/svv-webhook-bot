@@ -2074,3 +2074,12 @@ body.pp-none .pm-pp{display:none!important}
 .ut-real-head{flex-wrap:wrap;gap:14px;align-items:center}
 .ut-real-sec{display:inline-flex;align-items:center;gap:5px}
 .ut-real-sec svg{width:13px;height:13px;color:#22c55e}
+/* 🎢 23.12: Пампометр */
+.pmp-badge{background:linear-gradient(92deg,#fb923c 20%,#fde68a 50%,#fb923c 80%)!important;background-size:220% 100%!important;-webkit-background-clip:text!important;background-clip:text!important}
+.pmp-steps .qm-step{font-size:12px;font-family:inherit}
+.pmp-steps .qm-step.cur{border-color:#fb923c;box-shadow:0 0 0 1px rgba(251,146,60,.45)}
+.pmp-stage{font-weight:600}.pmp-stage.warn{color:#fbbf24}
+.pmp-bar{display:inline-block;width:44px;height:6px;border-radius:3px;background:var(--bg2);overflow:hidden;vertical-align:middle}
+.pmp-bar i{display:block;height:100%}.pmp-bar.pre i{background:#fbbf24}.pmp-bar.exh i{background:#f87171}
+.pmp-chip{display:inline-block;margin:1px 4px 1px 0;padding:1px 6px;border:1px solid var(--line);border-radius:4px;font-size:10.5px;color:var(--text);white-space:normal}
+.pmp-tbl td{white-space:normal}

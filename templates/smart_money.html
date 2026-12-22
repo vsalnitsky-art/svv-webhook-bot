@@ -5036,6 +5036,34 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <!-- ===== 💰 FUNDING — МОНІТОРИНГ ДИСБАЛАНСУ (22.12, ЗАМІЩУЄ «Funding — Пружина»).
          Монети 💰 Funding Rate Scanner ведемо від аномалії до входу проти
          переповненої сторони: 👁 → 📥 → ⚡ → 🎯 → 🏁. Лише моніторинг і тінь. -->
+    <!-- 🎢 ПАМПОМЕТР (23.12): етапи пампу монет — перед пампом → старт → памп → виснаження → розворот -->
+    <div class="tm-panel" id="pump-panel" style="margin-top:14px;padding:12px 16px;border:1px solid rgba(251,146,60,0.28);border-radius:8px;background:rgba(251,146,60,0.04)">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;gap:10px;flex-wrap:wrap">
+            <div style="font-size:0.74rem;font-weight:700;color:#fb923c;cursor:pointer;user-select:none" onclick="togglePanel('pump')"><span id="pump-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🎢 Пампометр <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— етапи пампу: 🟡 перед пампом · 🚀 старт · 📈 памп · 🔥 виснаження · 📉 розворот</span></div>
+            <div style="display:flex;align-items:center;gap:10px;font-size:0.7rem;color:#8b93a7">
+                <label title="Мін. готовність «перед пампом» для сигналу">🟡 ≥ <input type="number" id="pump-min-pre" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
+                <label title="Мін. виснаження для сигналу">🔥 ≥ <input type="number" id="pump-min-exh" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
+                <label title="Повідомляти і про 🚀 старт пампу"><input type="checkbox" id="pump-ign" onchange="pumpSave()"> 🚀</label>
+                <label title="Брати ще монети 🔭 скану біржі (крім WATCHLIST)"><input type="checkbox" id="pump-scan" onchange="pumpSave()"> 🔭</label>
+                <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="Увімк/вимк Пампометр. Нічого не відкриває — лише етапи, тінь і особисті повідомлення (тумблер у кабінеті користувача).">
+                    <input type="checkbox" id="pump-enabled" onchange="pumpSave()">
+                    <span class="slider"></span>
+                </label>
+            </div>
+        </div>
+        <div id="pump-body">
+            <div id="pump-status" style="font-size:0.7rem;color:#8b93a7;margin:2px 0 6px"></div>
+            <div class="tm-vhscroll" style="max-height:420px">
+            <table class="tm-table" id="pump-table" style="width:100%;table-layout:fixed">
+                <colgroup><col style="width:12%"><col style="width:20%"><col style="width:9%"><col style="width:9%"><col style="width:10%"><col style="width:10%"><col style="width:30%"></colgroup>
+                <thead><tr><th>Монета</th><th>Етап</th><th>🟡 перед</th><th>🔥 виснаж.</th><th>Рух від бази</th><th>Ціна</th><th>Ознаки</th></tr></thead>
+                <tbody id="pump-tbody"><tr><td colspan="7" style="color:#8b93a7">Завантаження…</td></tr></tbody>
+            </table>
+            </div>
+            <div id="pump-shadow" style="font-size:0.7rem;color:#8b93a7;margin-top:6px"></div>
+        </div>
+    </div>
+
     <div class="tm-panel" id="funding-mmm-panel" style="margin-top:14px;padding:12px 16px;border:1px solid rgba(52,211,153,0.25);border-radius:8px;background:rgba(52,211,153,0.04)">
         <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;gap:10px;flex-wrap:wrap">
             <div style="font-size:0.74rem;font-weight:700;color:#34d399;cursor:pointer;user-select:none" onclick="togglePanel('fund')" title="Клік — згорнути/розгорнути. Поки згорнуто, сторінка не опитує ці дані."><span id="fund-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 💰 Funding — Моніторинг дисбалансу <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— монети 💰 Funding Rate Scanner від аномалії до входу проти натовпу</span></div>
@@ -5184,6 +5212,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         </div>
         <div class="aip-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2a2a">
             <label class="sm-checkbox" title="🛑 SL за структурою (07.12, деф. УВІМК): стоп ставиться на КОЖНУ угоду ШІ за тим, чим підтверджено розряд. «📦 VOB 15m у бік розряду» → за дальньою межею зони блоку VOB 15m (LONG — під низом, SHORT — над верхом) + буфер; «1H закриття» та інші → за OB 1H → 15m → 5m + буфер. Далі межі «не ближче / не далі». Стоп виконує бот (на біржу не виставляється). Паралельно — тінь стопів нижче."><input type="checkbox" id="aip-struct-sl" onchange="aipSave()"> 🛑 SL за структурою</label>
+            <label class="sm-checkbox" title="🛑 23.12: SL угоди ШІ — ЛИШЕ останній OB 15m у бік угоди (LONG — бичачий під ціною, SHORT — ведмежий над ціною) + буфер. Немає такого OB або він далі за «не далі N %» → угоду НЕ відкриваємо. Жодних 5m / VOB / % / зсувів «не ближче». Нагляд: у відкритій угоді ШІ стоп бота з іншого джерела бот замінює рівнем OB 15m; ручний рівень і беззбиток не чіпає. Увімкнено — перекриває «SL за структурою» і «SL з»."><input type="checkbox" id="aip-sl-ob15" onchange="aipSave()"> 🛑 SL лише OB 15m</label>
             <label title="Буфер за зоною VOB 15m, % ціни. Для OB діє буфер з налаштувань Черги-3.">буфер VOB <input type="number" id="aip-struct-buf" min="0" max="2" step="0.05" style="width:52px" onchange="aipSave()"> %</label>
             <label class="sm-checkbox" title="🛑 Угода в МІНУСІ закривається лише важливими причинами: стоп, 🪤 хибний старт, 🧱 злам структури 15m, 💸 віддача всього прибутку, 🔥→🧽 підтверджена кульмінація проти, ✅ усі групи за вихід. Мʼякі причини (аномалії + підтвердження, розворот, сценарій, час, протилежний VOB) у мінусі лише чекають — тінь веде, що дало б закриття саме там. У плюсі все як раніше."><input type="checkbox" id="aip-loss-hard" onchange="aipSave()"> у мінусі — лише важливі причини</label>
             <label class="sm-checkbox" title="🛑 21.12: угода ШІ в МІНУСІ закривається ЛИШЕ по SL — жоден вердикт ШІ (навіть жорсткий: хибний старт, злам структури, усі групи) її не закриває. SL ставиться завжди: OB 15m → OB 5m (+ буфер), немає — стоп плану, далі % від входу; угоді без SL бот поставить його сам. У плюсі все як раніше (фіксація прибутку, трейл, кульмінація, вихід ШІ). Моменти, де ШІ закрив би угоду, пишуться в тінь — для порівняння. За замовчуванням ВИМКНЕНО (22.12): ШІ веде угоди в мінусі."><input type="checkbox" id="aip-loss-sl" onchange="aipSave()"> у мінусі — лише по SL</label>
@@ -7660,7 +7689,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 0.8); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 0.8); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
@@ -7724,8 +7753,10 @@ function aipApply(d) {
 }
 // 🛑 «SL з» вимкнено → джерело стопа ні на що не впливає (гасимо).
 function _aipSlSync() {
-    const st = !!(document.getElementById('aip-struct-sl') || {}).checked;
-    const on = !!(document.getElementById('aip-sl-on') || {}).checked && !st;
+    const ob15 = !!(document.getElementById('aip-sl-ob15') || {}).checked;
+    const st = !!(document.getElementById('aip-struct-sl') || {}).checked && !ob15;
+    const on = !!(document.getElementById('aip-sl-on') || {}).checked && !st && !ob15;
+    ['aip-struct-sl', 'aip-sl-on'].forEach(id => { const x = document.getElementById(id); if (x && x.parentNode) x.parentNode.style.opacity = ob15 ? '0.45' : ''; });
     const e = document.getElementById('aip-sl-src');
     const bf = document.getElementById('aip-struct-buf');
     if (bf) { bf.disabled = !st; bf.style.opacity = st ? '' : '0.4'; }
@@ -7946,7 +7977,7 @@ async function aipSave() {
         book: (g('aip-book') || {}).value || 'auto', max_open: n('aip-max-open', 5),
         max_per_30m: n('aip-max-30', 3), flip_cooldown_min: n('aip-flip', 180), hold_pot: n('aip-hold', 40),
         sl_fallback_pct: n('aip-slfb', 2), sl_source: (g('aip-sl-src') || {}).value || 'ob',
-        sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked,
+        sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked, sl_ob15_only: !!(g('aip-sl-ob15') || {}).checked,
         loss_hard_only: !!(g('aip-loss-hard') || {}).checked,
         loss_sl_only: !!(g('aip-loss-sl') || {}).checked,
         rr_gate: !!(g('aip-rr-gate') || {}).checked,
@@ -8119,6 +8150,64 @@ function vanomExport(kind) {
 
 // ⬇ ВИВАНТАЖЕННЯ ДАНИХ (09.12) — ЄДИНИЙ перелік усіх експортів бота.
 // p: які параметри діють ('days' — період, 'book' — книга угод).
+
+// ═══ 🎢 ПАМПОМЕТР (23.12) ═══
+const _PUMP_ST = [['pre', '🟡', 'перед пампом'], ['ignite', '🚀', 'старт'], ['pump', '📈', 'памп'], ['exhaust', '🔥', 'виснаження'], ['drop', '📉', 'розворот']];
+let _pumpSettingsAt = 0;
+function _pumpStages(r) {
+    const ord = _PUMP_ST.map(x => x[0]), cur = ord.indexOf(r.stage);
+    const dots = _PUMP_ST.map(([k, ic, nm], i) => {
+        const t = (r.times || {})[k], on = i <= cur;
+        const tip = nm + (t ? ' · ' + _pcHM(t) : '');
+        return `<span title="${tip}" style="opacity:${on ? 1 : 0.25};margin-right:2px">${ic}</span>`;
+    }).join('');
+    const nm = (_PUMP_ST.find(x => x[0] === r.stage) || [, , r.stage])[2];
+    const col = r.stage === 'exhaust' ? '#f87171' : r.stage === 'pre' ? '#fbbf24' : r.stage === 'drop' ? '#94a3b8' : '#4ade80';
+    return dots + `<br><small style="color:${col};font-weight:600">${nm}</small>`;
+}
+function _pumpBar(v, col) {
+    if (v == null) return '<span style="color:#8b93a7">—</span>';
+    return `<span style="display:inline-block;width:38px;height:6px;background:#252a32;border-radius:3px;vertical-align:middle;overflow:hidden"><i style="display:block;height:100%;width:${Math.max(0, Math.min(100, v))}%;background:${col}"></i></span> <b style="font-family:monospace">${v}</b>`;
+}
+function _pumpParts(r) {
+    const ps = (r.stage === 'exhaust' || r.stage === 'pump' || r.stage === 'drop') ? r.exh_parts : r.pre_parts;
+    return (ps || []).filter(p => p[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
+        .map(p => `<span title="+${p[1]}" style="display:inline-block;margin:1px 4px 1px 0;padding:0 5px;border:1px solid #333a45;border-radius:4px;font-size:0.66rem;color:#cbd5e1">${p[2]}</span>`).join('') || '<span style="color:#8b93a7">—</span>';
+}
+function pumpRender(d) {
+    const tb = document.getElementById('pump-tbody'); if (!tb) return;
+    const rows = d.rows || [];
+    tb.innerHTML = rows.length ? rows.map(r => {
+        const mv = r.move == null ? '—' : (r.move > 0 ? '+' : '') + Number(r.move).toFixed(1) + '%';
+        const gv = r.give ? ` <small style="color:#f87171">віддано ${(r.give * 100).toFixed(0)}%</small>` : '';
+        return `<tr><td>${tvSym(r.symbol)}</td><td>${_pumpStages(r)}</td><td>${_pumpBar(r.pre, '#fbbf24')}</td><td>${_pumpBar(r.exh, '#f87171')}</td>` +
+            `<td style="font-family:monospace">${mv}${gv}</td><td style="font-family:monospace">${r.price != null ? fmtPriceJS(r.price) : '—'}</td><td>${_pumpParts(r)}</td></tr>`;
+    }).join('') : `<tr><td colspan="7" style="color:#8b93a7">${d.enabled === false ? 'Пампометр вимкнено' : 'Зараз монет у етапах пампу немає'}</td></tr>`;
+    const st = d.stats || {}, s = d.settings || {};
+    const el = document.getElementById('pump-status');
+    if (el) el.innerHTML = st.at ? `прохід #${st.pass} · ${_pcHM(st.at)} · монет ${st.coins} · надіслано в TG ${st.sent || 0}` + (Object.keys(st.errors || {}).length ? ` · <span style="color:#fbbf24">⚠ збій ${Object.keys(st.errors).length}</span>` : '') : 'перший прохід — на закритті найближчої 15m-свічки';
+    const sh = d.shadow || {}, nm = {pre: '🟡 перед пампом', ignite: '🚀 старт', exhaust: '🔥 виснаження'};
+    const se = document.getElementById('pump-shadow');
+    if (se) se.innerHTML = '🌑 Тінь: ' + Object.keys(nm).map(k => { const x = sh[k] || {}; return `${nm[k]} ${x.n || 0}` + (x.win_pct != null ? ` (вдалих ${x.win_pct}%)` : '') + (x.open ? ` · йде ${x.open}` : ''); }).join(' · ') + ' · <a href="/api/pump/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>';
+    if (Date.now() - _pumpSettingsAt > 4000) {
+        const set = (id, k, chk) => { const e = document.getElementById(id); if (e && document.activeElement !== e) { if (chk) e.checked = !!s[k]; else e.value = s[k]; } };
+        set('pump-enabled', 'enabled', 1); set('pump-ign', 'ignite_tg', 1); set('pump-scan', 'scan_coins', 1);
+        set('pump-min-pre', 'min_pre'); set('pump-min-exh', 'min_exh');
+    }
+}
+async function pumpLoad() {
+    try { const d = await (await fetch('/api/pump/state')).json(); if (d && d.ok) pumpRender(d); } catch (e) {}
+}
+async function pumpSave() {
+    _pumpSettingsAt = Date.now();
+    const g = id => document.getElementById(id);
+    const body = {enabled: g('pump-enabled').checked, ignite_tg: g('pump-ign').checked, scan_coins: g('pump-scan').checked,
+                  min_pre: Number(g('pump-min-pre').value) || 65, min_exh: Number(g('pump-min-exh').value) || 65};
+    try { const r = await fetch('/api/pump/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+          const d = await r.json(); if (!r.ok || !d.ok) alert('Не збережено: ' + (d.reason || r.status)); } catch (e) { alert('Немає звʼязку з сервером'); }
+}
+setInterval(() => { if (!document.hidden && !_qCollapsed('pump')) pumpLoad(); }, 20000);
+setTimeout(pumpLoad, 1500);
 const _EXPORTS = [
  {g: '💼 Угоди', t: '🧭 Банери на відкритті угод', p: ['days', 'book'], f: {csv: b => '/api/tm/banner-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/banner-export?days=' + b.days + '&book=' + b.book},
   d: 'Рядок на кожну закриту угоду: результат (рух %, $) і стан КОЖНОГО банера в момент відкриття (LONG / SHORT / рівновага / вимкнено) + чи був він за угодою. Щоб знайти банер або групу банерів, за яких угоди найуспішніші. Дані — з угод, відкритих після 13.12.'},
@@ -8148,6 +8237,8 @@ const _EXPORTS = [
   d: 'Епізоди заряду (напрямок Пружини → куди реально пішла ціна) і вистріли (рух 4/24 год після). Чи справджується LONG/SHORT, який показує Пружина.'},
  {g: '💰 Funding', t: '💰 Тінь входів «Funding — Моніторинг дисбалансу»', p: [], f: {csv: () => '/api/funding-watch/export?fmt=csv', json: () => '/api/funding-watch/export?fmt=json'},
   d: 'Кожен ВХІД монітора фандінгу (після ⚡ перед-сигналу і MSS на 15m): ціна входу, стоп за екстремумом, ціль 2R, бал, фандінг на вході і результат (ціль / стоп / дисбаланс знято / 24 год) у R. Щоб перевірити, чи працює стратегія «Extreme Funding Reversal».'},
+ {g: '🎢 Пампометр', t: '🎢 Сигнали Пампометра з тінню', p: [], f: {csv: () => '/api/pump/export?fmt=csv', json: () => '/api/pump/export?fmt=json'},
+  d: 'Кожен сигнал етапу (🟡 перед пампом, 🚀 старт, 🔥 виснаження): час, монета, бал, ціна, рух від бази і результат тіні (перед/старт: +5% раніше −3% за 24 год; виснаження: −3% раніше +3% за 12 год).'},
  {g: '🌀 Пружина / 🔱 QM', t: '🔱 Сигнали Quasimodo', p: [], f: {csv: () => '/api/quasimodo/export?fmt=csv', json: () => '/api/quasimodo/export?fmt=json'},
   d: 'Тіньовий журнал кожного сигналу QM: монета, джерело, Score і розклад, рівні, ворота, результат (+2R / −1R / без руху, TP1). Для оцінки самої стратегії QM.'},
 ];
@@ -8258,6 +8349,7 @@ function togglePanel(pid) {
     // стан одразу, а не чекаємо до 30с наступного полла.
     if (open && pid === 'exports') { try { expRender(); } catch (e) {} }
     if (open && pid === 'fund') { try { fwLoad(true); } catch (e) {} }
+    if (open && pid === 'pump') { try { pumpLoad(); } catch (e) {} }
     if (open && pid === 'xspr') { try { xsprLoad(true); } catch (e) {} }
     if (open && pid === 'vanom') { try { vanomLoad(); } catch (e) {} }
     if (open && pid === 'qm') { try { qmLoad(); } catch (e) {} }
@@ -8288,7 +8380,7 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'fund', 'tm', 'bnst', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.

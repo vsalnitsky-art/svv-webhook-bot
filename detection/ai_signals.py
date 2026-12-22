@@ -74,6 +74,9 @@ AI_DEFAULTS = {
     # буфер, інакше (1H закриття / 15m / 5m) → за OB 1H → 15m → 5m + буфер.
     # Межі — sl_min_pct / sl_max_pct. Діє незалежно від `sl_enabled`.
     'struct_sl': True,
+    # 🛑 23.12 (вимога): SL угоди ШІ — ЛИШЕ останній OB 15m у бік угоди.
+    # Немає такого OB → угоду НЕ відкриваємо; жодних 5m / VOB / % / мін-макс зсувів.
+    'sl_ob15_only': True,
     'struct_sl_buf_pct': 0.1,  # буфер за зоною VOB 15m, % ціни (OB — буфер Черги-3)
     # 🛑 Угода в мінусі закривається лише жорсткими причинами (ai_brain.LOSS_HARD).
     'loss_hard_only': True,
@@ -336,7 +339,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
-              'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5'):
+              'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
+              'sl_ob15_only'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -768,6 +772,29 @@ def _find_vob15(ds: Optional[Dict]) -> Optional[Dict]:
 
 
 AI_OB_STOP_TFS = ('15m', '5m')   # 14.12: стоп ШІ — OB 15m, немає → OB 5m
+OB15_LABEL = 'OB 15m'            # 23.12: єдиний дозволений підпис стопу в режимі sl_ob15_only
+
+
+def ob15_plan(side: str, price, plan: Optional[Dict], ob_stop, s: Optional[Dict] = None):
+    """🛑 23.12: план угоди ШІ зі стопом РІВНО за останнім OB 15m. ЧИСТА.
+    → (план | None, причина відмови). Рівень НЕ зсувається ні мінімумом, ні стелею:
+    OB далі за `sl_max_pct` (якщо > 0) → угоди немає (а не «підтягнутий» стоп)."""
+    s = s or {}
+    try:
+        px, lvl = float(price), float(ob_stop) if ob_stop else 0.0
+    except (TypeError, ValueError):
+        return None, '🛑 немає ціни для стопу OB 15m'
+    sd = str(side).upper()
+    if not lvl or px <= 0 or (sd == 'LONG' and not lvl < px) or (sd == 'SHORT' and not lvl > px):
+        return None, '🛑 немає OB 15m у бік угоди — SL ставимо лише за ним, угоду не відкриваємо'
+    dist = abs(px - lvl) / px * 100.0
+    hi = float(s.get('sl_max_pct') or 0.0)
+    if hi > 0 and dist > hi:
+        return None, f'🛑 OB 15m далі за стелю стопу: −{dist:.2f}% > {hi}% — угоду не відкриваємо'
+    p = ai_stop_for(sd, px, plan, lvl, OB15_LABEL + ' + буфер',
+                    dict(s, sl_source='ob', sl_min_pct=0, sl_max_pct=0))
+    p['stop_src'] = 'ob15'
+    return p, ''
 
 
 def ob_stop_level(zones: Optional[Dict], side: str, price, buf: float = 0.0):
@@ -4427,7 +4454,7 @@ class AiEngine:
         self._ai_block[k] = [why, now]
         self._ai_log(S, 'rejected', f'🤖 ШІ {side}: {why}', side=side)
 
-    def _ai_ob_stop(self, S: str, side: str, price) -> tuple:
+    def _ai_ob_stop(self, S: str, side: str, price, tfs=None) -> tuple:
         """🛑 Стоп ШІ за OB (14.12): OB 15m → OB 5m — ТОЙ САМИЙ детектор OB, що
         малює блоки на графіку (`ob_detector`, Pine), над ЗАКРИТИМИ свічками кешу
         рушія; буфер `queue3_vob_sl_buffer_pct`. Раніше — ланцюг 1H OB → 15m VOB →
@@ -4457,7 +4484,7 @@ class AiEngine:
             return None, ''
         now = self._clock()
         sec = {'5m': 300, '15m': 900}
-        for tf in AI_OB_STOP_TFS:
+        for tf in (tfs or AI_OB_STOP_TFS):
             try:
                 rows = list(self._pro_fetch_bars(S, tf, now) or [])
                 while rows and (_bar_sec(rows[-1]) or 0) + sec[tf] > now:
@@ -4576,12 +4603,23 @@ class AiEngine:
         # ЛИШЕ орієнтир ризику: на угоду не ставиться і її не закриває.
         px0 = _px(vw, rec)
         # 🛑 21.12: «у мінусі — лише SL» → SL за структурою (OB 15m → 5m) обовʼязковий
+        ob15 = bool(s.get('sl_ob15_only', True))
         st_on = bool(s.get('struct_sl', True)) or bool(s.get('loss_sl_only', False))
-        sl_on = bool(s.get('sl_enabled')) or st_on
-        ob_stop, ob_label = (self._ai_ob_stop(S, side, px0)
-                             if st_on or (sl_on and s.get('sl_source') == 'ob') else (None, ''))
+        sl_on = bool(s.get('sl_enabled')) or st_on or ob15
+        if ob15:
+            ob_stop, ob_label = self._ai_ob_stop(S, side, px0, tfs=('15m',))
+        else:
+            ob_stop, ob_label = (self._ai_ob_stop(S, side, px0)
+                                 if st_on or (sl_on and s.get('sl_source') == 'ob') else (None, ''))
         sst = None
-        if st_on:
+        if ob15:
+            # 🛑 23.12: SL — ЛИШЕ останній OB 15m, жодних інших варіантів
+            plan0, why = ob15_plan(side, px0, brain.get('plan') or {}, ob_stop, s)
+            if plan0 is None:
+                self._ai_block_note(S, side, why, now)
+                self._ai_block_ev(ep, side, why, now)
+                return
+        elif st_on:
             # 🛑 07.12: стоп за структурою — VOB 15m-зона / OB 1H за способом підтвердження
             if discharge is None:
                 try:

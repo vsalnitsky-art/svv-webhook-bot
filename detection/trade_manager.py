@@ -6861,8 +6861,19 @@ class TradeManager:
         px = self._get_current_price(sym)
         if not px:
             return {'ok': False, 'reason': f'{sym}: немає ціни'}
-        stop, slbl = self.ai_stop_level(sd, px, plan, sl_fallback_pct)
-        if not place_sl:          # 🛑 «SL з» ШІ вимкнено (23.11): Manual SL не ставимо
+        strict = (plan or {}).get('stop_src') == 'ob15'
+        if strict:
+            # 🛑 23.12: SL — ЛИШЕ останній OB 15m; ціна вже за рівнем → не відкриваємо
+            try:
+                st = float((plan or {}).get('stop'))
+            except (TypeError, ValueError):
+                st = 0.0
+            if not st or not ((sd == 'LONG' and st < px) or (sd == 'SHORT' and st > px)):
+                return {'ok': False, 'reason': f'{sym}: ціна вже за рівнем OB 15m — угоду не відкриваємо'}
+            stop, slbl = st, 'ШІ · ' + str((plan or {}).get('stop_label') or 'OB 15m + буфер')
+        else:
+            stop, slbl = self.ai_stop_level(sd, px, plan, sl_fallback_pct)
+        if not place_sl and not strict:          # 🛑 «SL з» ШІ вимкнено (23.11): Manual SL не ставимо
             stop, slbl = None, ''
         forced = book if book in ('real', 'paper') else None
         res = self.manual_open(sym, sd, bypass_gates=True, opened_by='ai',
@@ -6899,6 +6910,8 @@ class TradeManager:
                 if pos.get('manual_sl'):
                     pos['manual_sl_src'] = self.SRC_AUTO
                     pos['manual_sl_by'] = slbl
+                    if strict:
+                        pos['ai_sl_ob15'] = float(stop)
                     # 🏷 09.12: TF джерела стопу (VOB 15m → 15M, OB 1H → 1H, % → %)
                     pos['manual_sl_tf'] = sl_tf_tag(slbl)
         try:
@@ -6909,17 +6922,89 @@ class TradeManager:
 
     AI_SL_GUARD_GAP = 300.0
 
+    @staticmethod
+    def ai_sl_ob15_ok(pos: Dict) -> bool:
+        """🛑 23.12: чи стоп угоди ШІ — саме з OB 15m (або вже зсунутий у беззбиток /
+        поставлений людиною). ЧИСТА."""
+        if not pos.get('manual_sl'):
+            return False
+        if pos.get('sl_breakeven') or pos.get('manual_sl_src') == TradeManager.SRC_USER:
+            return True
+        return 'OB 15m' in str(pos.get('manual_sl_by') or '')
+
+    def _ai_sl_ob15_guard(self, symbol, pos, current_price, is_shadow, ai_signals) -> None:
+        """🛑 23.12 (вимога): «щоб в угоді SL був саме визначений із останнього OB
+        15m, і ніяким іншим варіантом». Немає стопу або стоп бота з іншого джерела →
+        ставимо рівень останнього OB 15m у бік угоди (від поточної ціни — інакше
+        він не захищає). OB 15m немає → НІЧОГО не вигадуємо (рядок у лозі раз на
+        причину), повтор раз на 5 хв. Людський рівень і беззбиток не чіпаємо."""
+        if self.ai_sl_ob15_ok(pos):
+            return
+        k = self._exit_key(symbol, is_shadow)
+        g = getattr(self, '_ai_sl_guard_at', None)
+        if g is None:
+            g = self._ai_sl_guard_at = {}
+        now = time.time()
+        if now - float(g.get(k) or 0) < self.AI_SL_GUARD_GAP:
+            return
+        g[k] = now
+        side = str(pos.get('side') or '').upper()
+        try:
+            px = float(current_price or 0)
+        except (TypeError, ValueError):
+            return
+        if side not in ('LONG', 'SHORT') or px <= 0:
+            return
+        lvl = None
+        try:
+            eng = ai_signals.get_ai_engine()
+            if eng is not None and hasattr(eng, '_ai_ob_stop'):
+                lvl, _ = eng._ai_ob_stop(symbol, side, px, tfs=('15m',))
+        except Exception:
+            lvl = None
+        old, old_by = pos.get('manual_sl'), pos.get('manual_sl_by')
+        if not lvl:
+            why = 'немає OB 15m у бік угоди'
+            if pos.get('ai_sl_ob15_miss') != why:
+                pos['ai_sl_ob15_miss'] = why
+                try:
+                    from detection.activity_log import log_activity
+                    log_activity(symbol, 'ai_exit_note', f"🛑 ШІ: SL за OB 15m не поставлено — {why}"
+                                 + (f" (стоїть {pos.get('manual_sl_by')})" if old else '') + ' · повтор раз на 5 хв',
+                                 side=side, source='AI')
+                except Exception:
+                    pass
+            return
+        r = self.update_manual_sl_tp(symbol, manual_sl=float(lvl), is_shadow=is_shadow, origin='auto',
+                                     origin_label='ШІ · OB 15m + буфер')
+        if (r or {}).get('ok'):
+            pos.pop('ai_sl_off', None)
+            pos.pop('ai_sl_ob15_miss', None)
+            pos['ai_sl_ob15'] = float(lvl)
+            try:
+                from detection.activity_log import log_activity
+                log_activity(symbol, 'ai_exit_note',
+                             f"🛑 ШІ: SL → останній OB 15m {float(lvl):.6g}"
+                             + (f" (замість «{old_by or 'іншого джерела'}» {old})" if old else ' (угода була без SL)'),
+                             side=side, source='AI')
+            except Exception:
+                pass
+
     def _ai_sl_guard(self, symbol: str, pos: Dict, current_price, is_shadow: bool) -> None:
         """🛑 21.12: «у мінусі — лише SL» → угода ШІ МУСИТЬ мати Manual SL. Немає
         (стара угода, SL ШІ вимикали) → ставимо: OB 15m → 5m (той самий
         `_ai_ob_stop`, що при сигналі), далі стоп плану, далі % від входу. Рівень,
         знятий людиною, не повертаємо. Спроба — не частіше раз на 5 хв."""
-        if pos.get('manual_sl') or self._sl_cleared_by_user(pos):
+        if self._sl_cleared_by_user(pos):
             return
         try:
             from detection import ai_signals
             ai_s = ai_signals.ai_settings_now() or {}
         except Exception:
+            return
+        if ai_s.get('sl_ob15_only', True):
+            return self._ai_sl_ob15_guard(symbol, pos, current_price, is_shadow, ai_signals)
+        if pos.get('manual_sl'):
             return
         if not ai_s.get('loss_sl_only', False):
             return

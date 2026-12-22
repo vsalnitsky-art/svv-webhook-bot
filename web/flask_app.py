@@ -690,6 +690,15 @@ def create_app():
             except Exception as e:
                 print(f"[APP] Failed to start Funding Watch: {e}")
 
+        if not _auto_started.get('pump_radar'):
+            _auto_started['pump_radar'] = True
+            try:
+                # 🎢 Пампометр (23.12): етапи перед пампом → старт → памп → виснаження → розворот
+                from detection.pump_phase import init_pump_radar
+                init_pump_radar(db=get_db())
+            except Exception as e:
+                print(f"[APP] Failed to start Pump Radar: {e}")
+
         if not _auto_started.get('spring_scan'):
             _auto_started['spring_scan'] = True
             try:
@@ -3167,6 +3176,46 @@ def register_api_routes(app):
             if _raw is not None:
                 _sections = {p.strip().lower() for p in _raw.split(',') if p.strip()}
             return jsonify(ff.get_state(sections=_sections))
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    # ═══ 🎢 Пампометр (23.12): етапи пампу монет.
+    def _pump():
+        from detection.pump_phase import get_pump_radar, init_pump_radar
+        return get_pump_radar() or init_pump_radar(db=get_db())
+
+    @app.route('/api/pump/state')
+    def api_pump_state():
+        try:
+            return jsonify(_pump().state())
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e), 'rows': []})
+
+    @app.route('/api/pump/settings', methods=['POST'])
+    def api_pump_settings():
+        try:
+            data = request.get_json(silent=True) or {}
+            return jsonify({'ok': True, 'settings': _pump().update_settings(data)})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/pump/export')
+    def api_pump_export():
+        """⬇ Журнал сигналів Пампометра з результатом тіні: CSV або JSON."""
+        try:
+            import csv, io, time as _t
+            log = list(_pump()._log)
+            if request.args.get('fmt') == 'json':
+                return jsonify({'ok': True, 'rows': log})
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(['time_utc', 'symbol', 'stage', 'score', 'price', 'move_pct', 'result'])
+            for x in log:
+                w.writerow([_t.strftime('%Y-%m-%d %H:%M', _t.gmtime(x.get('t') or 0)), x.get('symbol'),
+                            x.get('stage'), x.get('score'), x.get('price'), x.get('move'), x.get('res') or ''])
+            from flask import Response
+            return Response(buf.getvalue(), mimetype='text/csv',
+                            headers={'Content-Disposition': 'attachment; filename=pump_signals.csv'})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 

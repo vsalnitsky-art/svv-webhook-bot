@@ -806,6 +806,31 @@ def info_qm_tg_subscribers():
         s.close()
 
 
+def info_pump_subscribers():
+    """🎢 Пампометр (23.12): [chat_id] — АКТИВНІ користувачі з Telegram, правом
+    🛡 `sec_signals` (адмін — завжди) і тумблером кабінету `prefs['notify_pump']`."""
+    s = get_session()
+    try:
+        out = []
+        for u in s.query(User).filter(User.telegram_chat_id.isnot(None)).all():
+            if not _is_active(u):
+                continue
+            try:
+                prefs = json.loads(u.prefs or '{}')
+            except Exception:
+                prefs = {}
+            if not prefs.get('notify_pump'):
+                continue
+            if not (u.is_admin or _up().effective(u.is_admin, prefs.get('perms')).get('sec_signals')):
+                continue
+            out.append(str(u.telegram_chat_id))
+        return out
+    except Exception:
+        return []
+    finally:
+        s.close()
+
+
 def info_vsv_setup_prune(gone):
     """🔕 Автовимкнення (вимога 07.12): прибрати монети `gone` (вийшли з таблиці
     VSV SIGNALS — рух відпрацьовано) з `prefs['info']['vsv_setup']` УСІХ
@@ -2299,6 +2324,8 @@ def register_auth_routes(app):
             'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
             'ntf_paper': bool(_prefs.get('notify_paper_close', True)),
+            # 🎢 23.12: Пампометр → Telegram особисто (деф. вимк.)
+            'ntf_pump': bool(_prefs.get('notify_pump')),
             # 💰 23.12: дубль таблиці Funding-моніторингу на головній інфосайту (деф. вимк.)
             'fund_show': bool(((_prefs.get('info') or {}).get('fund_show')) or False),
             'fund_ok': bool(u.is_admin or _pm.get('sec_signals')),
@@ -2353,7 +2380,7 @@ def register_auth_routes(app):
         u = current_user()
         prefs = _load_prefs(u)
         keys = ('notify_btc', 'notify_funding', 'notify_opportunity',
-                'notify_spike', 'notify_trades', 'notify_paper_close')
+                'notify_spike', 'notify_trades', 'notify_paper_close', 'notify_pump')
         _dflt = {'notify_paper_close': True}     # 🧪 21.12: деф. увімкнено
         if request.method == 'POST':
             d = request.get_json(silent=True) or {}
