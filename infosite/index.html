@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=372">
+  <link rel="stylesheet" href="css/style.css?v=373">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -337,6 +337,27 @@
     </section>
       </div>
     </div>
+    <section class="card fnd-card pm-sec_signals" id="fnd-card" style="display:none">
+      <div class="pp-head">
+        <span class="rec-badge fnd-badge"><span>FUNDING</span></span>
+        <span class="fnd-title">Моніторинг дисбалансу фандінгу</span>
+        <button type="button" class="rec-info-btn" id="fnd-info-btn" aria-expanded="false" aria-controls="fnd-info" title="Як читати таблицю"><span>Що це?</span></button>
+        <span class="pp-note muted" id="fnd-note"></span>
+        <button type="button" class="fnd-unhide" id="fnd-unhide" style="display:none" title="Повернути в таблицю всі прибрані вами монети"></button>
+      </div>
+      <div class="rec-info" id="fnd-info" hidden>
+        <p>Монети з екстремальним фандінгом, які веде бот: натовп переповнений в один бік і платить за утримання позицій. Бот стежить за ними до завершення сценарію — проти натовпу (сквіз після зупинки ціни і зламу структури на 15m) або, якщо дисбаланс зник без сквізу, — продовження за натовпом після відкату.</p>
+        <ul>
+          <li>Етап — де зараз сценарій: спостереження → накопичення дисбалансу → перед-сигнал → вхід → завершено.</li>
+          <li>Фандінг — ставка зараз і максимум, який бачили. ⏳ — час до наступної виплати.</li>
+          <li>OI і Ціна — зміна за 1 год / 4 год. Поки історії менше — зміна від першого запису з тривалістю.</li>
+          <li>Вхід (тінь) — точка, де бот увійшов би, і результат у R. Угод бот за цим сценарієм не відкриває.</li>
+          <li>✕ — прибрати монету лише для себе: у боті вона лишається.</li>
+        </ul>
+        <p class="rec-warn">⚠ Екстремальний фандінг сам по собі — не сигнал. Це інформація для власного аналізу, а не торгова рекомендація.</p>
+      </div>
+      <div class="rec-wrap qm-wrap"><table class="pp-tbl fnd-tbl" id="fnd-tbl"><colgroup><col style="width:15%"><col style="width:12%"><col style="width:13%"><col style="width:9%"><col style="width:9%"><col style="width:9%"><col style="width:7%"><col style="width:12%"><col style="width:10%"><col style="width:4%"></colgroup><thead><tr><th>Монета</th><th>Етап</th><th>Фандінг</th><th class="r">⏳ До виплати</th><th class="r">OI 1г / 4г</th><th class="r">Ціна 1г / 4г</th><th class="r">Бал</th><th>Вхід (тінь)</th><th class="r">У моніторингу</th><th></th></tr></thead><tbody id="fnd-body"><tr><td colspan="10" class="muted">Завантаження…</td></tr></tbody></table></div>
+    </section>
     <div id="pp-anchor">
     <section class="card pp-card pm-pp" id="pp-card" style="display:none">
       <div class="pp-head">
@@ -379,15 +400,15 @@
     (function(){var k="vsv-info-theme",s=null;try{s=localStorage.getItem(k)}catch(e){}document.documentElement.setAttribute("data-theme",s||"dark");document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#theme-btn"))return;var c=document.documentElement.getAttribute("data-theme")||"dark",n=c==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(x){}})})();
   </script>
   <script src="js/vendor/lightweight-charts.js"></script>
-  <script src="js/demo.js?v=21"></script>
+  <script src="js/demo.js?v=22"></script>
   <script src="js/config.js?v=77"></script>
   <script src="js/version-sync.js?v=2"></script>
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=327"></script>
+  <script src="js/i18n-ui.js?v=328"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=378"></script>
+  <script src="js/app.js?v=379"></script>
   <script src="js/chart-pro.js?v=230"></script>
   <script src="js/chart-tools.js?v=285"></script>
   <script src="js/sessions.js?v=3"></script>

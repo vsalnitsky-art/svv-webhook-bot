@@ -1744,7 +1744,11 @@ def user_info(prefs, uni, dfl=None):
             # 🔱 особисто: QM «готовий до входу» → Telegram (вимога 07.12, деф. вимк.)
             'qm_tg': bool(info.get('qm_tg', False)),
             # 👁 які блоки сигналів показувати на інфосайті (вимога 07.12)
-            'sig_show': sig_show_norm(info.get('sig_show'))}
+            'sig_show': sig_show_norm(info.get('sig_show')),
+            # 💰 23.12: дубль таблиці Funding-моніторингу на головній (деф. вимк.)
+            'fund_show': bool(info.get('fund_show', False)),
+            # 💰 23.12: монети, які користувач прибрав із неї для себе
+            'fund_hide': fund_hide_norm(info.get('fund_hide'))}
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
@@ -1759,6 +1763,20 @@ def sig_show_norm(v):
 
 ANOM_FMTS = ('short', 'full')
 VSV_SETUP_MAX = 60           # 🛰 стеля монет із «СЕТАП → Telegram» у користувача
+
+
+FUND_HIDE_MAX = 300
+
+
+def fund_hide_norm(v):
+    """ЧИСТА (23.12): монети 💰 Funding-моніторингу, які КОРИСТУВАЧ прибрав СОБІ
+    (на сервері монета лишається). Без дублів, валідні назви, ≤ FUND_HIDE_MAX."""
+    out = []
+    for x in (v if isinstance(v, (list, tuple)) else []):
+        S = norm_symbol(x)
+        if valid_symbol(S) and S not in out:
+            out.append(S)
+    return out[-FUND_HIDE_MAX:]
 
 
 def vsv_setup_norm(v):
@@ -1876,6 +1894,16 @@ def apply_change(cur, body, uni):
         cs = sig_show_norm(cur.get('sig_show'))
         cs.update({k: bool(v) for k, v in body['sig_show'].items() if k in SIG_KINDS})
         out['sig_show'] = cs
+    if 'fund_show' in body:
+        out['fund_show'] = bool(body.get('fund_show'))
+    fh = fund_hide_norm(cur.get('fund_hide'))
+    if isinstance(body.get('fund_hide'), dict):  # {symbol, on}  (on = прибрати собі)
+        S = norm_symbol(body['fund_hide'].get('symbol'))
+        if valid_symbol(S):
+            fh = [x for x in fh if x != S] + ([S] if body['fund_hide'].get('on') else [])
+    if body.get('fund_unhide_all'):
+        fh = []
+    out['fund_hide'] = fund_hide_norm(fh)
     out['wl'], out['sel'] = wl, sel
     out['swl'] = swl_norm(swl)
     return out, err
@@ -3980,6 +4008,59 @@ def rdy_payload(now=None):
     return data
 
 
+# ─── 💰 23.12: «Funding — моніторинг дисбалансу» на головній інфосайту ───
+FUND_TTL = 5.0
+_fund_cache = {'at': 0.0, 'data': None}
+_FUND_M_KEYS = ('rate', 'price', 'oi_1h', 'oi_4h', 'p_1h', 'p_4h', 'oi_0', 'p_0', 'span', 'basis')
+
+
+def fund_rows(rows):
+    """ЧИСТА: рядки рушія `funding_watch.state()` → стислий вигляд для інфосайту
+    (ті самі числа, що таблиця бота; хронологія, графіки й службові поля — ні)."""
+    out = []
+    for r in rows or []:
+        if not isinstance(r, dict) or not r.get('symbol'):
+            continue
+        m = r.get('m') or {}
+        tr = r.get('trade') or None
+        out.append({'symbol': r['symbol'], 'stage': r.get('stage'), 'stage_ua': r.get('stage_ua'),
+                    'stage_t': r.get('stage_t') or {}, 'side': r.get('side'), 'crowd': r.get('crowd'),
+                    'rate': m.get('rate') if m.get('rate') is not None else r.get('rate_now'),
+                    'f0': r.get('f0'), 'fmax': r.get('fmax'), 'next_ms': r.get('next_ms'),
+                    'm': {k: m.get(k) for k in _FUND_M_KEYS},
+                    'score': (r.get('sc') or {}).get('score'), 'band': (r.get('sc') or {}).get('band'),
+                    'trade': ({k: tr.get(k) for k in ('entry', 'sl', 'tp', 'r', 'res', 't')} if tr else None),
+                    'post': bool(r.get('post')), 'repeat': r.get('repeat') or 0,
+                    'since': r.get('promoted_at') or r.get('added_at')})
+    return out
+
+
+def fund_filter(rows, hide):
+    """ЧИСТА: прибрати монети, які користувач сховав собі."""
+    h = set(hide or [])
+    return [r for r in rows or [] if r.get('symbol') not in h]
+
+
+def fund_payload(now=None):
+    now = time.time() if now is None else now
+    c = _fund_cache
+    if c['data'] is not None and now - c['at'] < FUND_TTL:
+        return c['data']
+    data = {'ok': True, 'rows': [], 'enabled': False, 'ts': now}
+    try:
+        from detection.funding_watch import get_funding_watch
+        eng = get_funding_watch()
+        if eng is not None:
+            st = eng.state(now)
+            data.update({'rows': fund_rows(st.get('rows')), 'enabled': bool(st.get('enabled')),
+                         'stages': st.get('stages') or {}, 'show_min_pct': st.get('show_min_pct'),
+                         'pre_n': st.get('pre_n') or 0, 'server_now': now})
+    except Exception as e:
+        data['error'] = str(e)[:160]
+    c['at'], c['data'] = now, data
+    return data
+
+
 # ─── 🔱 13.12: КАРТА QM ДЛЯ ГРАФІКА — з активних патернів і з угод (`pos['qm']`) ───
 QM_MAP_DAYS = 7
 QM_MAP_MAX = 6
@@ -4476,6 +4557,22 @@ def register_info_portal(app):
         r.headers['Cache-Control'] = 'no-store'
         return r
 
+    @app.route('/api/info/funding')
+    def api_info_funding():
+        """💰 23.12: дубль таблиці «Funding — моніторинг» для головної інфосайту.
+        Лише ЧИТАННЯ памʼяті рушія; монети, сховані користувачем, — без них."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        from web.auth import _load_prefs
+        u = _me()
+        hide = fund_hide_norm(((_load_prefs(u) if u else {}).get('info') or {}).get('fund_hide'))
+        d = dict(fund_payload())
+        d['rows'] = fund_filter(d.get('rows'), hide)
+        d['hidden'] = hide
+        r = jsonify(d)
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
     @app.route('/api/info/qm-map')
     def api_info_qm_map():
         """🔱 Карта QM монети для графіка (13.12): патерни рушія + угоди (адмін)."""
@@ -4530,7 +4627,8 @@ def register_info_portal(app):
         if request.method == 'POST':
             body = dict(request.get_json(silent=True) or {})
             # 🛡 підписка без права не вмикається (і не зберігається)
-            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals'), ('qm_tg', 'sec_signals')):
+            for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals'), ('qm_tg', 'sec_signals'),
+                          ('fund_show', 'sec_signals'), ('fund_hide', 'sec_signals')):
                 if k in body and not pm.get(pk):
                     body.pop(k)
                     err = err or 'Адміністратор не надав доступ до цих сповіщень'

@@ -2245,6 +2245,9 @@ def register_auth_routes(app):
             'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
             'ntf_paper': bool(_prefs.get('notify_paper_close', True)),
+            # 💰 23.12: дубль таблиці Funding-моніторингу на головній інфосайту (деф. вимк.)
+            'fund_show': bool(((_prefs.get('info') or {}).get('fund_show')) or False),
+            'fund_ok': bool(u.is_admin or _pm.get('sec_signals')),
             'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')
                           or _pm.get('term_paper') or _pm.get('term_real')),
             # 🔐 15.12: ключі API — ЛИШЕ в кабінеті і ЛИШЕ для реальних угод

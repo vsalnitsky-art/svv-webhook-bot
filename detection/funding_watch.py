@@ -256,6 +256,12 @@ def metrics(samples: List[list], now: float) -> Dict:
         m['oi_' + lbl] = _chg(oi, _at(samples, sec, now, 3))
         r0 = _at(samples, sec, now, 1)
         m['f_' + lbl] = (rate - r0) if (rate is not None and r0 is not None) else None
+    # 23.12: вікно 1 / 4 год ще не накрите історією (монета щойно в моніторі,
+    # або семплів бракує) → зміна від ПЕРШОГО семпла з підписом тривалості,
+    # замість порожньої комірки.
+    f0 = samples[0]
+    m['p_0'] = _chg(px, f0[2] if len(f0) > 2 else None)
+    m['oi_0'] = _chg(oi, f0[3] if len(f0) > 3 else None)
     m['basis'] = ((mark - ix) / ix * 100.0) if (mark and ix) else None
     old_m, old_i = _at(samples, 3600, now, 4), _at(samples, 3600, now, 5)
     b0 = ((old_m - old_i) / old_i * 100.0) if (old_m and old_i) else None
@@ -963,20 +969,37 @@ class FundingWatch:
             self._stats['bars_at'] = now
 
     def _decide(self, now, thr):
+        # 23.12: помилка ОДНІЄЇ монети більше не зупиняє решту — раніше виняток
+        # переривав увесь прохід, і монети після неї лишались без показників
+        # (порожні OI / Ціна в таблиці), а етапи не рухались.
         with self._lock:
-            for S, c in self._coins.items():
+            bad = {}
+            for S, c in list(self._coins.items()):
                 if c['stage'] in DONE or not c['samples'] or not c.get('promoted'):
                     continue
+                try:
+                    self._decide_one(S, c, now)
+                except Exception as e:
+                    bad[S] = f'{type(e).__name__}: {e}'[:160]
+                    self._err(f'{S}: {e}')
+            self._stats['coin_errors'] = bad
+
+    def _decide_one(self, S, c, now):
+        if True:
+            if True:
                 m = metrics(c['samples'], now)
                 rate = m.get('rate')
                 if c.get('crowd') is None:
                     c['crowd'] = crowd_side(rate if rate is not None else c.get('entry_thr'))
                 if c['stage'] in POST:
+                    v = c.get('view') or {}
+                    c['view'] = dict(v, m=m)          # 23.12: OI / ціна живі й після зламу
                     self._post_decide(c, m, now, rate)
-                    continue
+                    return
                 side = opp_side(c.get('crowd'))
                 if side is None:
-                    continue
+                    c['view'] = dict(c.get('view') or {}, m=m)
+                    return
                 c['side'] = side
                 fh = fund_history_stats(c.get('fhist'), rate)
                 st = structure(c.get('bars') or [], side, c.get('added_at') or 0) if c.get('bars') else {}
@@ -1003,16 +1026,16 @@ class FundingWatch:
                             self._set_stage(c, 'exit', now, why + f' · {tr["r"]:+.2f}R')
                             self._shadow.append(dict(tr, symbol=S, side=side))
                             self._shadow = self._shadow[-SHADOW_MAX:]
-                    continue
+                    return
                 c.pop('px_lo', None)
                 c.pop('px_hi', None)
                 nxt, why = stage_step(prev, m, fh, st, side, c.get('entry_thr'),
                                       now - (c.get('promoted_at') or c['added_at']), now)
                 if nxt == prev:
-                    continue
+                    return
                 if nxt == 'invalid' and why.startswith('дисбаланс зник'):
                     if self._post_start(c, m, now, why):
-                        continue
+                        return
                 if nxt == 'entry' and side not in self.sides('main_sides'):
                     # 22.12: основний сценарій — лише дозволений бік; монета чекає далі на ⚡
                     if c.get('side_block') != side:
@@ -1020,11 +1043,11 @@ class FundingWatch:
                         self._ev(c, now, 'pre', f'сигнал {side} пропущено — основний сценарій лише '
                                  + ('/'.join(self.sides('main_sides')) or 'вимкнено'))
                         self._dirty = True
-                    continue
+                    return
                 if nxt == 'entry':
                     plan = entry_plan(side, m.get('price'), st)
                     if not plan:
-                        continue
+                        return
                     _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
                     snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, sc,
                                            plan, c.get('added_at'), c.get('stage_t'), _oi)

@@ -1677,6 +1677,7 @@
   }
   function applyMine(d) {
     if (!d) return;
+    try { fndApplyMine(d); } catch (e) {}
     IW.wl = d.wl || []; IW.max = d.max || IW.max;
     if (Array.isArray(d.swl)) IW.swl = d.swl.slice();
     if (d.swl_max) IW.smax = d.swl_max;
@@ -5213,6 +5214,106 @@
   });
   document.addEventListener("vsv:language", function () { if (RDY.rows.length) rdyRender(); });
 
+  /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
+     Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
+     монету ЛИШЕ для цього користувача (`fund_hide`), у боті вона лишається. */
+  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "" };
+  var FND_STAGES = { watch: "👁 спостереження", accum: "📥 накопичення", pre: "⚡ перед-сигнал",
+    entry: "🎯 вхід", brk: "📉 після зламу", pull: "↩ відкат", pentry: "⚡ вхід продовження",
+    exit: "🏁 завершено", invalid: "✕ злам" };
+  function fndN(x) { return x != null && isFinite(Number(x)) ? Number(x) : null; }
+  function fndPct(v, d) {
+    var n = fndN(v); if (n == null) return '<span class="muted">—</span>';
+    return '<span class="' + (n > 0 ? "pos" : n < 0 ? "neg" : "muted") + '">' + (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%</span>";
+  }
+  /* ЧИСТА: зміна за вікно; вікно ще не накрите історією → зміна від першого запису з тривалістю. */
+  function fndWin(v, v0, span, need, d) {
+    if (fndN(v) != null) return fndPct(v, d);
+    var sp = fndN(span);
+    if (fndN(v0) != null && sp != null && sp >= 300 && sp < need)
+      return '<span class="fnd-dim">' + fndPct(v0, d) + " <small>" + Math.round(sp / 60) + " хв</small></span>";
+    return '<span class="muted">—</span>';
+  }
+  function fndRate(v) { var n = fndN(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(3) + "%"; }
+  function fndLeft(ms) {
+    var s = Math.max(0, Math.floor((Number(ms) - Date.now()) / 1000));
+    var p = function (n) { return String(n).padStart(2, "0"); };
+    return p(Math.floor(s / 3600)) + ":" + p(Math.floor(s % 3600 / 60)) + ":" + p(s % 60);
+  }
+  function fndRow(r) {
+    var m = r.m || {}, sd = r.side === "LONG", tr = r.trade;
+    var rr = tr && fndN(tr.r) != null ? Number(tr.r) : null;
+    var stage = FND_STAGES[r.stage] || r.stage_ua || r.stage || "";
+    return '<tr class="fnd-row st-' + esc(r.stage || "") + " " + (sd ? "qm-long" : "qm-short") + '" data-sym="' + esc(r.symbol) + '" title="Подвійний клік — відкрити на графіку">' +
+      '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
+        (r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "—")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
+      '<td><span class="fnd-stage">' + esc(stage) + "</span>" + (r.repeat ? ' <small class="warn">🔁' + r.repeat + "</small>" : "") + "</td>" +
+      '<td><b class="' + ((fndN(r.rate) || 0) < 0 ? "neg" : "pos") + '">' + fndRate(r.rate) + '</b><br><small class="muted"><span>макс.</span> ' + fndRate(r.fmax) + "</small></td>" +
+      '<td class="r"><span class="fnd-next" data-next="' + (Number(r.next_ms) || 0) + '">' + (r.next_ms ? fndLeft(r.next_ms) : "—") + "</span></td>" +
+      '<td class="r">' + fndWin(m.oi_1h, m.oi_0, m.span, 3600, 1) + "<br><small>" + fndWin(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1) + "</small></td>" +
+      '<td class="r">' + fndWin(m.p_1h, m.p_0, m.span, 3600) + "<br><small>" + fndWin(m.p_4h, m.p_1h != null ? m.p_0 : null, m.span, 14400) + "</small></td>" +
+      '<td class="r num">' + (fndN(r.score) != null ? Math.round(r.score) : "—") + "</td>" +
+      "<td>" + (tr ? qmFp(tr.entry) + '<br><small class="' + (rr == null ? "muted" : rr >= 0 ? "pos" : "neg") + '">' + (rr == null ? "—" : (rr >= 0 ? "+" : "") + rr.toFixed(2) + "R") + "</small>" : '<span class="muted">—</span>') + "</td>" +
+      '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "—") + "</td>" +
+      '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)">✕</button></td></tr>';
+  }
+  function fndRender() {
+    var card = $("#fnd-card"), tb = $("#fnd-body"); if (!card || !tb) return;
+    var on = FND.show && pOk("sec_signals") && FND.meta;
+    card.style.display = on ? "" : "none";
+    if (!on) return;
+    var m = FND.meta || {}, rows = FND.rows || [];
+    var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat]; })) + "|" + (m.enabled === false);
+    if (sig !== FND.sig) {
+      FND.sig = sig;
+      vsvPreserveScroll(tb, function () {
+        tb.innerHTML = rows.length ? rows.map(fndRow).join("") :
+          '<tr><td colspan="10" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : "Зараз немає монет з екстремальним фандінгом") + "</td></tr>";
+      });
+    }
+    var note = $("#fnd-note");
+    if (note) note.innerHTML = "<span>" + esc("монет") + "</span> " + rows.length + (m.ts ? " · <span>" + esc("оновлено") + "</span> " + esc(locHM(m.ts)) : "");
+    var uh = $("#fnd-unhide"), n = (FND.hide || []).length;
+    if (uh) { uh.style.display = n ? "" : "none"; uh.innerHTML = n ? "<span>" + esc("приховано") + "</span> " + n + " · <span>" + esc("показати всі") + "</span>" : ""; }
+  }
+  function loadFund() {
+    if (!FND.show || !pOk("sec_signals")) { FND.meta = null; fndRender(); return Promise.resolve(null); }
+    if (FND.busy) return Promise.resolve(null);
+    FND.busy = true;
+    return api("/api/info/funding").then(function (d) {
+      if (d && d.ok) { FND.rows = d.rows || []; FND.meta = d; if (Array.isArray(d.hidden)) FND.hide = d.hidden; }
+      fndRender(); return d;
+    }).catch(function () { return null; }).then(function (d) { FND.busy = false; return d; });
+  }
+  function fndApplyMine(d) {
+    if (!d) return;
+    var was = FND.show;
+    FND.show = !!d.fund_show;
+    if (Array.isArray(d.fund_hide)) FND.hide = d.fund_hide.slice();
+    if (FND.show && !was) loadFund(); else if (!FND.show) fndRender();
+  }
+  setInterval(function () { document.querySelectorAll(".fnd-next[data-next]").forEach(function (el) { var v = Number(el.getAttribute("data-next")); if (v > 0) el.textContent = fndLeft(v); }); }, 1000);
+  setInterval(function () { if (!document.hidden && FND.show) loadFund(); }, 15000);
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest) return;
+    var ib = e.target.closest("#fnd-info-btn");
+    if (ib) { var box = $("#fnd-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
+    var del = e.target.closest("[data-fndhide]");
+    if (del) {
+      var S = del.getAttribute("data-fndhide");
+      FND.rows = FND.rows.filter(function (r) { return r.symbol !== S; }); FND.sig = ""; fndRender();
+      saveMine({ fund_hide: { symbol: S, on: true } }).then(function () { loadFund(); });
+      return;
+    }
+    if (e.target.closest("#fnd-unhide")) { saveMine({ fund_unhide_all: true }).then(function () { FND.sig = ""; loadFund(); }); }
+  });
+  document.addEventListener("dblclick", function (e) {
+    var tr = e.target.closest ? e.target.closest("#fnd-body tr[data-sym]") : null; if (!tr) return;
+    if (e.target.closest("a,button")) return;
+    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
+  });
+  document.addEventListener("vsv:language", function () { FND.sig = ""; fndRender(); });
+
   /* 🏷 07.12: права смуга, куди підписи карти не заходять — профіль
      ліквідності (коли увімкнений) + шкала цін. */
   window.VSV_LIQ_W = function () {
@@ -5233,6 +5334,7 @@
     if (!ok) { var pc = $("#pp-card"); if (pc) pc.style.display = "none"; }
     if (!ok) { var rc = $("#rec-card"); if (rc) rc.style.display = "none"; }
     if (!ok) { var dc = $("#rdy-card"); if (dc) dc.style.display = "none"; }
+    if (!ok) { var fc = $("#fnd-card"); if (fc) fc.style.display = "none"; }
     if (!ok) { var sb = $("#spb-card"); if (sb) sb.style.display = "none"; }
     var tb = $(".topbar"); if (tb) tb.style.display = ok ? "" : "none";
   }

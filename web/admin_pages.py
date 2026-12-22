@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=327',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=328',
     'i18n.js?v=275'))
 
 
@@ -542,6 +542,10 @@ async function saventf(){
   const nb=document.getElementById('nbtc'),nf=document.getElementById('nfnd');if(!nb||!nf)return;
   const d=await post('/api/me/notify',{notify_btc:nb.checked,notify_funding:nf.checked});
   toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
+async function savefw(){
+  const b=document.getElementById('nfw');if(!b)return;
+  const d=await post('/api/me/watchlist',{fund_show:b.checked});
+  toast(d.ok?'Збережено':(d.error||'Помилка'),!!d.ok);}
 async function savepc(){
   const b=document.getElementById('npc');if(!b)return;
   const d=await post('/api/me/notify',{notify_paper_close:b.checked});
@@ -701,6 +705,14 @@ def render_cabinet(c, info_url):
                '<section class="card" id="grp"><div class="card-h">👥 Telegram-група спільноти</div>'
                '<div id="grps" class="note">⏳ …</div><div id="grpb" class="btns"></div>'
                '<div id="grpm" class="cab-msg"></div></section>')
+    if c.get('fund_ok'):
+        # 💰 23.12: показ таблиці «Funding — моніторинг дисбалансу» на головній
+        ntf += ('<section class="card" id="fund"><div class="card-h">💰 Funding — моніторинг<span class="r">головна сторінка</span></div>'
+                '<div class="cab-row"><div class="t"><b>Показувати таблицю на головній</b>'
+                '<small>Монети з екстремальним фандінгом, які веде бот: етап сценарію, фандінг, OI, ціна, бал. '
+                'Непотрібні монети можна прибрати лише для себе — кнопкою ✕ у таблиці.</small></div>'
+                f'<label class="sw"><input type="checkbox" id="nfw" {"checked" if c.get("fund_show") else ""} onchange="savefw()"><span class="tr"></span></label></div>'
+                '</section>')
     trade = ''
     if c.get('trade'):
         trade = ('<section class="card" id="trade"><div class="card-h">'

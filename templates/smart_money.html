@@ -1547,6 +1547,9 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 #fw-table tr.fw-row.st-pentry > td:first-child { box-shadow: inset 3px 0 0 #f87171; }
 #fw-table tr.fw-row.st-brk > td:first-child, #fw-table tr.fw-row.st-pull > td:first-child { box-shadow: inset 3px 0 0 #a78bfa; }
 #fw-table td { vertical-align: top; white-space: nowrap; }
+/* 23.12: сталі ширини колонок — зміна вмісту одного рядка не перекроює таблицю */
+#fw-table { table-layout: fixed; min-width: 1500px; width: 100%; font-variant-numeric: tabular-nums; }
+#fw-table tr.fw-row > td, #fw-table th { overflow: hidden; text-overflow: ellipsis; }
 /* 🧪 Швидкий рядок paper-рахунку: $ — бурштин, % — блакитний, плече — фіолетовий */
 .tmpq { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:10px 0 6px; padding:7px 10px;
   border:1px dashed rgba(167,139,250,0.35); border-radius:8px; background:rgba(167,139,250,0.05);
@@ -5051,6 +5054,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <div id="fw-pipe" class="fw-pipe"></div>
             <div class="tm-hscroll" style="max-height:520px;overflow:auto">
             <table class="tm-table" id="fw-table">
+                <colgroup><col style="width:150px"><col style="width:150px"><col style="width:170px"><col style="width:90px"><col style="width:80px"><col style="width:80px"><col style="width:80px"><col style="width:60px"><col style="width:150px"><col style="width:70px"><col style="width:70px"><col style="width:120px"><col style="width:70px"><col style="width:60px"><col style="width:36px"></colgroup>
                 <thead><tr>
                     <th>Монета</th>
                     <th title="Шлях монети: 👁 спостереження → 📥 накопичення дисбалансу → ⚡ перед-сигнал (ціна перестала йти за натовпом) → 🎯 вхід (MSS на 15m) → 🏁 завершено. ✕ — сценарій зламано без входу.">Етап</th>
@@ -19906,8 +19910,10 @@ function _fwStatusPaint() {
     const ok = _fwMeta.running && st.tick_at && (_nowS() - st.tick_at) < 60;
     el.innerHTML = `<div class="spr-row"><span class="spr-dot ${ok ? 'live' : 'idle'}"></span><span>${ok ? '🟢 моніторинг працює' : '⏸ рушій не відповідає'}`
         + ` · тікери ${st.sample_at ? `<span class="ff-timer" data-since="${Math.floor(st.sample_at)}"></span> тому` : '—'} · 15m ${st.bars_at ? `<span class="ff-timer" data-since="${Math.floor(st.bars_at)}"></span> тому` : 'ще не тягнулись'}`
-        + `${st.errors ? ` · <span style="color:#f87171" title="${(st.last_err || '').replace(/"/g, '')}">помилок ${st.errors}</span>` : ''}</span></div>`
+        + `${st.errors ? ` · <span style="color:#f87171" title="${(st.last_err || '').replace(/"/g, '')}">помилок ${st.errors}</span>` : ''}`
+        + `${Object.keys(st.coin_errors || {}).length ? ` · <span style="color:#f87171" title="${Object.entries(st.coin_errors).map(([k, v]) => k + ': ' + v).join(' · ').replace(/"/g, '')}">⚠ збій монет: ${Object.keys(st.coin_errors).join(', ')}</span>` : ''}</span></div>`
         + _fwPreLine();
+    _fwFillLive(el);
 }
 // 👁 Монети зі сканера, по яких уже збираємо дані, але |фандінг| ще нижче порогу моніторингу.
 function _fwPreLine() {
@@ -19972,6 +19978,26 @@ function _fwPipePaint() {
         + `<button class="fw-tab ${_fwStage === k ? 'on' : ''}" onclick="fwSetStage('${k}')">${l} <b>${n}</b></button>`).join('');
 }
 function _fwHash(t) { let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; }
+// 23.12: живі тексти (таймери, відлік до виплати) заповнюємо ОДРАЗУ після
+// перемальовування — інакше комірка на мить порожня, і рядок «смикається».
+function _fwFillLive(root) {
+    if (!root) return;
+    const nowS = typeof _nowS === 'function' ? _nowS() : Date.now() / 1000;
+    root.querySelectorAll('.ff-timer[data-since]').forEach(el => {
+        const since = parseInt(el.getAttribute('data-since'), 10);
+        if (!isNaN(since) && typeof fmtTimer === 'function') el.textContent = fmtTimer(nowS - since);
+    });
+    if (typeof fmtFundLeft === 'function') root.querySelectorAll('.ff-fundnext[data-next]').forEach(el => { el.textContent = '⏳ ' + fmtFundLeft(Number(el.getAttribute('data-next'))); });
+}
+// 23.12: зміна за вікно 1 / 4 год; вікно ще не накрите історією → зміна від
+// першого семпла (приглушено, «за N хв»), а не порожня комірка.
+function _fwWin(v, v0, span, need, d) {
+    if (_fwN(v) != null) return _fwPct(v, d);
+    const sp = _fwN(span);
+    if (_fwN(v0) != null && sp != null && sp >= 300 && sp < need)
+        return `<span style="opacity:0.6" title="Історії ще ${Math.round(sp / 60)} хв — зміна від першого запису">${_fwPct(v0, d)}<small> ${Math.round(sp / 60)}хв</small></span>`;
+    return `<span style="color:#6b7280" title="${sp != null && sp < need ? 'Збираємо історію: ' + Math.round(sp / 60) + ' хв з ' + Math.round(need / 60) : 'Немає даних'}">—</span>`;
+}
 function _fwPatch(tr, html) {
     if (!tr) return;
     const tmp = document.createElement('tbody'); tmp.innerHTML = html;
@@ -19979,6 +20005,7 @@ function _fwPatch(tr, html) {
     const h = nw.innerHTML.length + ':' + _fwHash(nw.innerHTML);
     if (tr.dataset.h === h) return;   // нічого не змінилось → DOM не чіпаємо
     tr.className = nw.className; tr.innerHTML = nw.innerHTML; tr.dataset.h = h;
+    _fwFillLive(tr);
 }
 // 💰 Фандінг: старт · зараз · максимум + градієнтна смуга (0 → максимум за модулем).
 function _fwFmtRate(v) { return v == null || !isFinite(Number(v)) ? '—' : (Number(v) > 0 ? '+' : '') + Number(v).toFixed(3) + '%'; }
@@ -20015,8 +20042,8 @@ function _fwRowHTML(r) {
             + `<td>${_fwPipe(r)}</td>`
             + `<td>${_fwFundCell(r)}</td>`
             + `<td>${_fwNextCell(r.next_ms)}</td>`
-            + `<td style="text-align:right;font-family:monospace">${_fwPct(m.oi_1h, 1)}<div style="font-size:0.66rem">${_fwPct(m.oi_4h, 1)}</div></td>`
-            + `<td style="text-align:right;font-family:monospace">${_fwPct(m.p_1h)}<div style="font-size:0.66rem">${_fwPct(m.p_4h)}</div></td>`
+            + `<td style="text-align:right;font-family:monospace">${_fwWin(m.oi_1h, m.oi_0, m.span, 3600, 1)}<div style="font-size:0.66rem">${_fwWin(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1)}</div></td>`
+            + `<td style="text-align:right;font-family:monospace">${_fwWin(m.p_1h, m.p_0, m.span, 3600)}<div style="font-size:0.66rem">${_fwWin(m.p_4h, m.p_1h != null ? m.p_0 : null, m.span, 14400)}</div></td>`
             + `<td style="text-align:right;font-family:monospace">${_fwPct(m.basis, 3, false)}<div style="font-size:0.66rem">${_fwPct(m.basis_1h, 3)}</div></td>`
             + `<td style="text-align:right;font-family:monospace">${crowdShare != null ? Math.round(crowdShare * 100) + '%' : '—'}<div style="font-size:0.62rem;color:#8b93a7">${r.crowd || ''}</div></td>`
             + `<td style="font-size:0.68rem">${r.post ? _fwPostStruct(r.post, r.side) : _fwStruct(r.st, r.side)}</td>`
@@ -20054,6 +20081,7 @@ function fwRender(force) {
             tb.dataset.sig = order;
             tb.innerHTML = html.map(([, a, b]) => a + b).join('');
             tb.querySelectorAll('tr').forEach(tr => { tr.dataset.h = tr.innerHTML.length + ':' + _fwHash(tr.innerHTML); });
+            _fwFillLive(tb);
         } else {
             // той самий склад → оновлюємо ЛИШЕ рядки, що змінились (без перебудови таблиці)
             html.forEach(([r, a, b]) => {
