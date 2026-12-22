@@ -1369,6 +1369,9 @@ def test_bot_level_carries_the_tf_hand_level_erases_it():
     _check(p.get('manual_sl_tf') == '1H', f"бот → 1H, маємо {p.get('manual_sl_tf')!r}")
     t.update_manual_sl_tp('BTCUSDT', manual_sl=108.0)          # руками
     _check('manual_sl_tf' not in p, 'ручний рівень мусить стерти TF-бейдж')
+    # 23.12: рівень людини бот більше не змінює — новий бот-рівень на іншій угоді
+    t = _StoreTM('SHORT', 100.0)
+    p = t._positions['BTCUSDT']
     t.update_manual_sl_tp('BTCUSDT', manual_sl=110.0, origin='auto',
                           origin_label='Q3-VOB · трейл', origin_tf='5m')
     _check(p.get('manual_sl_tf') == '5M', 'явний origin_tf')

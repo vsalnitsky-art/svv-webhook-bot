@@ -11686,6 +11686,17 @@ class TradeManager:
                             'reason': '✋ Manual SL знято оператором — бот '
                                       'його не повертає'}
             
+            # ✏️ 23.12 (вимога): «SL якщо виставлений вручну або змінений — то його
+            # вже не потрібно автоматично змінювати». Рівень від ЛЮДИНИ жоден
+            # автоматичний шлях (OB 15m-нагляд ШІ, беззбиток, трейли, Черга-4, QM)
+            # не переписує і не знімає. TP того самого виклику — як звичайно.
+            if (origin == self.SRC_AUTO and sl_op[0] in ('set', 'clear')
+                    and pos.get('manual_sl') and pos.get('manual_sl_src') == self.SRC_USER):
+                sl_op = ('skip',)
+                if tp_op[0] == 'skip' and tp1_op[0] == 'skip':
+                    return {'ok': False, 'sl_user_set': True,
+                            'reason': '✏️ Manual SL виставлено вручну — бот його не змінює'}
+
             # === Directional validation ===
             # Only kicks in when at least one operation is 'set'. Skip and
             # clear operations are always safe. We snapshot the side and
