@@ -5490,10 +5490,12 @@
     var P = (P0 || []).map(function (p) { return [fndN(p[0]), fndN(p[idx])]; }).filter(function (p) { return p[0] != null && p[1] != null; });
     if (P.length < 3) return '<div class="fnd-ch"><div class="fnd-ch-h"><span>' + esc(title) + '</span></div><div class="fnd-ch-e">' + esc("набираємо історію") + "</div></div>";
     var W = 300, H = 64, L = 3, R = 3, T = 5, B = 5;
-    var lo = Math.min.apply(null, P.map(function (p) { return p[1]; })), hi = Math.max.apply(null, P.map(function (p) { return p[1]; }));
+    var dlo = Math.min.apply(null, P.map(function (p) { return p[1]; })), dhi = Math.max.apply(null, P.map(function (p) { return p[1]; }));
+    var lo = dlo, hi = dhi;
     if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    var flip = zero && fndFundFlip(P);
     var k = (hi - lo) || Math.abs(hi) || 1, t0 = P[0][0], t1 = P[P.length - 1][0], kt = (t1 - t0) || 1;
-    var X = function (t) { return (L + (t - t0) / kt * (W - L - R)).toFixed(1); }, Y = function (y) { return (T + (hi - y) / k * (H - T - B)).toFixed(1); };
+    var X = function (t) { return (L + (t - t0) / kt * (W - L - R)).toFixed(1); }, Y = function (y) { return (T + (flip ? (y - lo) : (hi - y)) / k * (H - T - B)).toFixed(1); };
     var pts = P.map(function (p) { return X(p[0]) + "," + Y(p[1]); }).join(" ");
     var z = zero && lo < 0 && hi > 0 ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="#4b5563" stroke-dasharray="3 3"/>' : "";
     var last = P[P.length - 1][1], first = P[0][1], ch = first ? (last - first) / Math.abs(first) * 100 : null;
@@ -5502,7 +5504,18 @@
       '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" height="' + H + '" preserveAspectRatio="none">' + z +
       '<polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="1.4" vector-effect="non-scaling-stroke"/>' +
       '<circle cx="' + X(t1) + '" cy="' + Y(last) + '" r="2.4" fill="' + col + '"/></svg>' +
-      '<div class="fnd-ch-f"><span>' + locHM(t0) + " · min " + fmt(lo) + "</span><span>max " + fmt(hi) + " · " + locHM(t1) + "</span></div></div>";
+      (zero ? '<div class="fnd-ch-f"><span>' + locHM(t0) + " · <span>" + esc("пік") + "</span> " + fmt(fndFundEnds(P)[0]) + "</span><span><span>" + esc("найслабше") + "</span> " + fmt(fndFundEnds(P)[1]) + " · " + locHM(t1) + "</span></div></div>"
+        : '<div class="fnd-ch-f"><span>' + locHM(t0) + " · min " + fmt(dlo) + "</span><span>max " + fmt(dhi) + " · " + locHM(t1) + "</span></div></div>");
+  }
+  // 22.12: фандінг — вісь за силою дисбалансу (негативний: глибше = вище); дзеркало fwFundFlip бота.
+  function fndFundFlip(P) {
+    var neg = 0, pos = 0;
+    P.forEach(function (p) { if (p[1] < 0) neg += -p[1]; else pos += p[1]; });
+    return neg > pos;
+  }
+  function fndFundEnds(P) {
+    var flip = fndFundFlip(P), v = P.map(function (p) { return p[1]; });
+    return flip ? [Math.min.apply(null, v), Math.max.apply(null, v)] : [Math.max.apply(null, v), Math.min.apply(null, v)];
   }
   function fndCharts(r) {
     var fr = function (v) { return (v > 0 ? "+" : "") + Number(v).toFixed(3) + "%"; };

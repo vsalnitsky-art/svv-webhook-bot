@@ -19880,10 +19880,14 @@ function _fwChart(pts, idx, col, title, fmt, zero) {
     const P = (pts || []).map(p => [_fwN(p[0]), _fwN(p[idx])]).filter(p => p[0] != null && p[1] != null);
     const W = 300, H = 64, L = 3, R = 3, T = 5, B = 5;
     if (P.length < 3) return `<div class="fw-ch"><div class="fw-ch-h"><span>${title}</span></div><div class="fw-ch-e">⏳ набираємо історію</div></div>`;
-    let lo = Math.min(...P.map(p => p[1])), hi = Math.max(...P.map(p => p[1]));
+    const dlo = Math.min(...P.map(p => p[1])), dhi = Math.max(...P.map(p => p[1]));
+    let lo = dlo, hi = dhi;
     if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    // 22.12: фандінг — вісь за СИЛОЮ дисбалансу: негативний (натовп SHORT) — глибше = вище,
+    // тож ослаблення −2.2% → −0.1% лінія показує як спад, а не як ріст.
+    const flip = zero && fwFundFlip(P);
     const k = (hi - lo) || Math.abs(hi) || 1, t0 = P[0][0], t1 = P[P.length - 1][0], kt = (t1 - t0) || 1;
-    const X = t => (L + (t - t0) / kt * (W - L - R)).toFixed(1), Y = y => (T + (hi - y) / k * (H - T - B)).toFixed(1);
+    const X = t => (L + (t - t0) / kt * (W - L - R)).toFixed(1), Y = y => (T + (flip ? (y - lo) : (hi - y)) / k * (H - T - B)).toFixed(1);
     const d = P.map(p => `${X(p[0])},${Y(p[1])}`).join(' ');
     const z = (zero && lo < 0 && hi > 0) ? `<line x1="${L}" x2="${W - R}" y1="${Y(0)}" y2="${Y(0)}" stroke="#4b5563" stroke-dasharray="3 3"/>` : '';
     const last = P[P.length - 1][1], first = P[0][1];
@@ -19894,7 +19898,19 @@ function _fwChart(pts, idx, col, title, fmt, zero) {
         + `<polyline points="${d}" fill="none" stroke="${col}" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`
         + `<circle cx="${X(t1)}" cy="${Y(last)}" r="2.4" fill="${col}"/>`
         + `</svg>`
-        + `<div class="fw-ch-f"><span>${_pcHM(t0)} · min ${fmt(lo)}</span><span>max ${fmt(hi)} · ${_pcHM(t1)}</span></div></div>`;
+        + (zero ? `<div class="fw-ch-f"><span>${_pcHM(t0)} · ${fwFundEnds(P, fmt)[0]}</span><span>${fwFundEnds(P, fmt)[1]} · ${_pcHM(t1)}</span></div></div>`
+                : `<div class="fw-ch-f"><span>${_pcHM(t0)} · min ${fmt(dlo)}</span><span>max ${fmt(dhi)} · ${_pcHM(t1)}</span></div></div>`);
+}
+// ЧИСТІ: напрям осі фандінгу і підписи країв (екстремум дисбалансу / найслабше значення).
+function fwFundFlip(P) {
+    let neg = 0, pos = 0;
+    for (const p of P) { if (p[1] < 0) neg += -p[1]; else pos += p[1]; }
+    return neg > pos;
+}
+function fwFundEnds(P, fmt) {
+    const flip = fwFundFlip(P), v = P.map(p => p[1]);
+    const peak = flip ? Math.min(...v) : Math.max(...v), weak = flip ? Math.max(...v) : Math.min(...v);
+    return ['пік ' + fmt(peak), 'найслабше ' + fmt(weak)];
 }
 function _fwCharts(r) {
     const fr = v => (v > 0 ? '+' : '') + Number(v).toFixed(3) + '%';
