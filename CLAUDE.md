@@ -13175,3 +13175,40 @@ restart bot` · Redis на 23.12 НЕ встановлено. Postgres на то
 - Redis на сервері: `bind 127.0.0.1 ::1`, `requirepass`, `maxmemory 128mb`
   `allkeys-lru`, без збереження на диск (`save ""`) — знімки тимчасові.
 Тест: `test_snapshot_store_2312.py` (7).
+
+## 🗄 ЕТАП 2.1: ОКРЕМИЙ ВЕБ-СЕРВЕР ІНФОСАЙТУ `web/web_front.py` (23.12)
+Етап 1 перевірено на сервері: Redis працює, бот пише знімки `vsv:snap:*`
+(coin · rdy · qm · dec · rec · fund).
+- **`web/web_front.py`** (gunicorn `"web.web_front:app"`, 127.0.0.1:8001, служба
+  `deploy/vsv-web.service`): GET на `info_portal.SHARED_PATHS` (coin, recommended,
+  qm, rdy, pump, funding, qm-map, decision) віддає САМ із Redis; усе інше
+  (особисті книги, /api/me, кабінет, сторінки, POST) і будь-який промах —
+  `proxy_to_bot()` на `BOT_UPSTREAM` (деф. 127.0.0.1:10000) потоком, як є
+  (статус, тіло, усі Set-Cookie; без hop-by-hop). Бот недоступний → 502 JSON.
+  `/api/front/health` — публічний, лише лічильники (local / miss / proxied) і стан Redis.
+- **ОДИН код маршрутів:** `info_portal.register_shared_routes(app, _me, _perms, _no)`
+  кличе і бот (`register_info_portal`), і веб-сервер — перевірка прав, strip_coin,
+  ohlc_since, fund_filter однакові. Веб-сервер ставить `info_portal.FRONT_MODE = True`
+  → `_once` НЕ рахує, а читає знімок (`_snap_take`); немає / старіший за власний кеш
+  бота (`_snap_max_age`: REC_TTL, COIN_TTL, DEC_TTL…) → `SnapMiss` → запит боту, бот
+  рахує й публікує. Ключ знімка = ключ single-flight, тож аргументи збігаються.
+- **Вхід і права** — той самий `install_auth_gate` (БД, сесії, токен інфосайту,
+  заголовки безпеки) першим іде `_front_dispatch` (не наш запит → одразу боту, гейт бота
+  вирішує сам). `init_auth` НЕ кличеться (він стартує TG-бота). ⚠️ Кеш користувача
+  (`USER_CACHE_TTL` 3с) свій у кожному процесі: блокування з адмінки доходить до
+  веб-сервера до 3 с.
+- **CORS** — одна функція `web/http_common.apply_cors_headers` (бот і веб-сервер).
+- **📊 Статистика користувачів:** веб-сервер НЕ пише її в БД (два процеси
+  перезаписували б той самий запис) — `user_stats.set_forwarder` → `snapshot_store.
+  usage_push` → список Redis `vsv:usage` (≤20000); бот (`register_info_portal`, лише з
+  REDIS_URL) `user_stats.start_remote_drain(usage_pop)` раз на 5 с → `apply_remote` →
+  ті самі `track_request`.
+- 🐞 **`web/__init__.py` ЛІНИВИЙ:** раніше `import web.<будь-що>` створював УВЕСЬ бот
+  (`flask_app.get_app()` → init_db, маршрути, init_auth → TG-бот). Веб-сервер запустив
+  би другого TG-бота. Тепер `web.app/create_app/get_app` — через `__getattr__`; бот
+  (`main_bot` → `web.flask_app`) не змінився. Тест-замок.
+- Тест `test_web_front_2312.py` (15): статичні замки + наскрізні на справжньому Flask
+  (тимчасова SQLite, fakeredis, фіктивний бот у потоці) — знімок локально без бота,
+  промах / застарілий / особисте / POST → бот як є, статистика → Redis → бот.
+- Далі: 2.2 служба `vsv-web` · 2.3 nginx `location /api/info/` → 8001 (відкат —
+  прибрати блок) · 2.4 `/api/me/` · 2.5 `botupdate` перезапускає й `vsv-web`.

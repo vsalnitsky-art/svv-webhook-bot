@@ -266,7 +266,10 @@ def test_wiring_and_page():
     js = open(os.path.join(_HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
     html = open(os.path.join(_HERE, 'infosite', 'index.html'), encoding='utf-8').read()
     _check('register_info_portal(app)' in fl, 'маршрути зареєстровано')
-    _check("'GET, POST, HEAD, OPTIONS' if _own" in fl, 'крос-доменний POST лише для /api/me')
+    hc = open(os.path.join(_HERE, 'web', 'http_common.py'), encoding='utf-8').read()
+    _check("'GET, POST, HEAD, OPTIONS' if _own" in hc
+           and 'apply_cors_headers(resp, request.path, request.method)' in fl,
+           'крос-доменний POST лише для /api/me')
     _check("'/api/info/'" in au, 'доступ без bot_access')
     for u in ('/api/me/watchlist', '/api/info/rows', '/api/info/coin', '/api/info/universe'):
         _check(u in js, u)

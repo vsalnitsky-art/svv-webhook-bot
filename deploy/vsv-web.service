@@ -1,0 +1,15 @@
+# 🗄 Етап 2 (23.12): окремий веб-сервер інфосайту.
+# Копія: cp deploy/vsv-web.service /etc/systemd/system/vsv-web.service
+[Unit]
+Description=VSV web front (infosite API from Redis snapshots)
+After=network.target redis-server.service bot.service
+
+[Service]
+WorkingDirectory=/opt/svv-webhook-bot
+EnvironmentFile=/opt/svv-webhook-bot/.env
+ExecStart=/opt/svv-webhook-bot/venv/bin/gunicorn --workers 2 --threads 8 --timeout 300 -b 127.0.0.1:8001 "web.web_front:app"
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

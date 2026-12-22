@@ -224,28 +224,8 @@ def create_app():
     @app.after_request
     def _add_cors_headers(resp):
         try:
-            # Живі дані інфосайту не кешуємо ні в браузері, ні в проміжному
-            # проксі: підписи/версії кеша всередині бота лишаються чинними.
-            if request.path.startswith(('/api/info/', '/api/me')) and request.method in ('GET', 'HEAD'):
-                resp.headers['Cache-Control'] = 'no-store, no-cache, max-age=0, must-revalidate'
-                resp.headers['Pragma'] = 'no-cache'
-                resp.headers['Expires'] = '0'
-            # 👤 /api/me/* — власні дані користувача (особистий watchlist інфосайту):
-            # тут дозволено ще й POST. Безпечно: крос-доменна авторизація йде
-            # заголовком X-Info-Token (без cookie), а cookie SameSite=Lax не
-            # їде з чужого сайту — підробити запис від імені людини не можна.
-            _own = request.path.startswith('/api/me')
-            # 🛡 адмін-API крос-доменно НЕ відкриваємо (24.11)
-            if request.path.startswith('/api/') and not request.path.startswith('/api/admin') and (
-                    request.method in ('GET', 'HEAD', 'OPTIONS')
-                    or (_own and request.method == 'POST')):
-                resp.headers['Access-Control-Allow-Origin'] = '*'
-                resp.headers['Access-Control-Allow-Methods'] = (
-                    'GET, POST, HEAD, OPTIONS' if _own else 'GET, HEAD, OPTIONS')
-                # X-API-Key (public read) and X-Info-Token (per-user login) let
-                # the separately-hosted info-site authenticate cross-origin.
-                resp.headers['Access-Control-Allow-Headers'] = 'Accept, Content-Type, X-API-Key, X-Info-Token'
-                resp.headers['Access-Control-Max-Age'] = '86400'
+            from web.http_common import apply_cors_headers
+            apply_cors_headers(resp, request.path, request.method)
         except Exception:
             pass
         return resp

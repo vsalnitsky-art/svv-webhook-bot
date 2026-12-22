@@ -193,7 +193,8 @@ def test_admin_access_only_bot_session_admin():
         seg = src[src.index(fn):src.index(fn) + 400]
         assert 'admin_access_ok(u' in seg, fn
     fa = _src('web/flask_app.py')
-    assert "not request.path.startswith('/api/admin')" in fa     # без CORS
+    assert 'apply_cors_headers(resp, request.path, request.method)' in fa
+    assert "not path.startswith('/api/admin')" in _src('web/http_common.py')     # без CORS
 
 
 if __name__ == '__main__':

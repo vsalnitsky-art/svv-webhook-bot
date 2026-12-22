@@ -27,6 +27,9 @@ QUEUE_MAX = 2000
 _lock = threading.Lock()
 _cv = threading.Condition(_lock)
 _pending = {}            # key_str → (t, obj, ttl)
+_usage = []              # 📊 події статистики від веб-сервера → бот (етап 2)
+USAGE_KEY = 'vsv:usage'
+USAGE_MAX = 20000        # стеля списку в Redis (бот лежить довго → старі геть)
 _client = None
 _off_until = 0.0
 _thread = None
@@ -111,11 +114,16 @@ def _ensure_thread():
 def _writer():
     while True:
         with _cv:
-            while not _pending:
+            while not _pending and not _usage:
                 _cv.wait(5.0)
             batch = dict(_pending)
             _pending.clear()
-        flush(batch)
+            ub = list(_usage)
+            _usage.clear()
+        if batch:
+            flush(batch)
+        if ub:
+            _flush_usage(ub)
 
 
 def flush(batch=None):
@@ -171,6 +179,62 @@ def get(key, max_age=None, now=None):
     return t, d.get('v')
 
 
+def usage_push(item):
+    """📊 Подія статистики користувача (веб-сервер) → черга запису в Redis.
+    Нічого не чекає і не кидає; без Redis — False (подія губиться, як і раніше
+    губилась би статистика окремого процесу)."""
+    if not configured():
+        return False
+    with _cv:
+        if len(_usage) >= QUEUE_MAX:
+            _stats['dropped'] += 1
+            return False
+        _usage.append(item)
+        _cv.notify()
+    _ensure_thread()
+    return True
+
+
+def _flush_usage(items):
+    c = _get_client()
+    if c is None:
+        _stats['dropped'] += len(items)
+        return 0
+    try:
+        p = c.pipeline(transaction=False)
+        p.rpush(USAGE_KEY, *[json.dumps(x, default=str, separators=(',', ':'),
+                                        ensure_ascii=False) for x in items])
+        p.ltrim(USAGE_KEY, -USAGE_MAX, -1)
+        p.execute()
+        return len(items)
+    except Exception as e:
+        _note_err(e)
+        _stats['dropped'] += len(items)
+        return 0
+
+
+def usage_pop(n=500):
+    """📊 Бот забирає до n подій статистики (атомарно: прочитати + обрізати)."""
+    c = _get_client()
+    if c is None:
+        return []
+    try:
+        p = c.pipeline(transaction=True)
+        p.lrange(USAGE_KEY, 0, max(0, int(n) - 1))
+        p.ltrim(USAGE_KEY, int(n), -1)
+        raw, _ = p.execute()
+    except Exception as e:
+        _note_err(e)
+        return []
+    out = []
+    for r in raw or []:
+        try:
+            out.append(json.loads(r))
+        except Exception:
+            pass
+    return out
+
+
 def status():
     with _lock:
         q = len(_pending)
@@ -182,6 +246,7 @@ def _reset_for_tests(client=None):
     global _client, _off_until
     with _cv:
         _pending.clear()
+        _usage.clear()
     _client = client
     _off_until = 0.0
     for k in ('written', 'dropped', 'errors'):

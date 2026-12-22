@@ -4561,6 +4561,14 @@ def register_info_portal(app):
         vsv_tg_start()
     except Exception as e:
         print(f"[VSV-TG] start: {e}")
+    # 📊 етап 2: статистика користувачів, яку зібрав окремий веб-сервер
+    try:
+        _ss = _snapshot_store()
+        if _ss and _ss.configured():
+            from web import user_stats
+            user_stats.start_remote_drain(_ss.usage_pop)
+    except Exception as e:
+        print(f"[USAGE] drain start: {e}")
 
     @app.route('/api/info/universe')
     def api_info_universe():
@@ -4601,33 +4609,6 @@ def register_info_portal(app):
         return jsonify(liq_from_client(request.get_json(silent=True) or {},
                                        user=getattr(u, 'id', None) if u else
                                        (request.remote_addr or None)))
-
-    @app.route('/api/info/coin')
-    def api_info_coin():
-        from web.auth import _perms_mod
-        user_perms = _perms_mod()
-        pm = _perms()
-        if not pm.get('sec_terminal'):
-            return _no('sec_terminal')
-        a = request.args
-        p = coin_payload(a.get('symbol') or '', tf=a.get('tf'), ob_tf=a.get('ob_tf'),
-                         vob_tf=a.get('vob_tf'), poc_days=a.get('poc_days'),
-                         poc_tf=a.get('poc_tf'), hl_tf=a.get('hl_tf'), sbr_tf=a.get('sbr_tf'),
-                         shl_tfv=a.get('shl_tf'),
-                         poc=(None if a.get('poc') is None
-                              else str(a.get('poc')) in ('1', 'true')),
-                         sbr=(None if a.get('sbr') is None
-                              else str(a.get('sbr')) in ('1', 'true')),
-                         anom=str(a.get('anom') or '') in ('1', 'true') and bool(pm.get('ly_anom')),
-                         vol=str(a.get('vol') or '') in ('1', 'true') and bool(pm.get('ly_vol')))
-        # 🛡 заборонені шари не віддаємо (кеш спільний — ріжемо копію); набір прав
-        # входить у сигнатуру, щоб зміна прав одразу перемалювала графік
-        p = user_perms.strip_coin(p, pm)
-        if p.get('sig'):
-            p = dict(p, sig=p['sig'] + '|' + user_perms.sig(pm))
-        if p.get('ok') and a.get('sig') and a.get('sig') == p.get('sig'):
-            return jsonify({'ok': True, 'same': True, 'sig': p['sig']})
-        return jsonify(ohlc_since(p, a.get('since')))
 
     def _book():
         return 'real' if request.args.get('book') == 'real' else 'paper'
@@ -4725,76 +4706,7 @@ def register_info_portal(app):
         r.headers['Cache-Control'] = 'no-store'
         return r
 
-    @app.route('/api/info/recommended')
-    def api_info_recommended():
-        """🤖 «Рекомендовані ботом» — лише читання памʼяті бота."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        r = jsonify(recommended_payload())
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/qm')
-    def api_info_qm():
-        """🔱 Quasimodo — монети «біля входу» (лише читання; права — як у сигналів)."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        r = jsonify(qm_payload())
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/rdy')
-    def api_info_rdy():
-        """🧩 VSV-Готовність — монети, що готуються до руху (лише читання; права — як у сигналів)."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        r = jsonify(rdy_payload())
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/pump')
-    def api_info_pump():
-        """🎢 Пампометр — етапи пампу монет (лише читання; права — як у сигналів)."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        r = jsonify(pump_payload())
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/funding')
-    def api_info_funding():
-        """💰 23.12: дубль таблиці «Funding — моніторинг» для головної інфосайту.
-        Лише ЧИТАННЯ памʼяті рушія; монети, сховані користувачем, — без них."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        from web.auth import _load_prefs
-        u = _me()
-        hide = fund_hide_norm(((_load_prefs(u) if u else {}).get('info') or {}).get('fund_hide'))
-        d = dict(fund_payload())
-        d['rows'] = fund_filter(d.get('rows'), hide)
-        d['hidden'] = hide
-        r = jsonify(d)
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/qm-map')
-    def api_info_qm_map():
-        """🔱 Карта QM монети для графіка (13.12): патерни рушія + угоди (адмін)."""
-        if not _perms().get('sec_signals'):
-            return _no('sec_signals')
-        r = jsonify(qm_map_payload(request.args.get('symbol'), with_trades=bool(_perms().get('sec_paper')),
-                                    hist=str(request.args.get('hist') or '') in ('1', 'true')))
-        r.headers['Cache-Control'] = 'no-store'
-        return r
-
-    @app.route('/api/info/decision')
-    def api_info_decision():
-        """🧠 Вердикт Decision по монеті — у шапку графіка (13.12, кеш 30с)."""
-        if not _perms().get('sec_terminal'):
-            return _no('sec_terminal')
-        r = jsonify(decision_payload(request.args.get('symbol')))
-        r.headers['Cache-Control'] = 'no-store'
-        return r
+    register_shared_routes(app, _me, _perms, _no)
 
     @app.route('/api/info/vsv-analysis')
     def api_info_vsv_analysis():
@@ -4938,8 +4850,150 @@ _flight = {}
 _flight_lock = threading.Lock()
 
 
+# 🗄 23.12 (етап 2): маршрути, які віддають СПІЛЬНІ знімки (без особистої книги).
+# ОДИН код на бот і на окремий веб-сервер (web/web_front.py): бот рахує
+# (`_once` → розрахунок), веб-сервер у FRONT_MODE читає готовий знімок із Redis
+# (`_once` → SnapMiss, коли знімка немає або він застарів → запит іде боту).
+# Перевірка прав і обробка відповіді (strip_coin, ohlc_since, fund_filter) —
+# та сама в обох процесах.
+SHARED_PATHS = ('/api/info/coin', '/api/info/recommended', '/api/info/qm', '/api/info/rdy',
+                '/api/info/pump', '/api/info/funding', '/api/info/qm-map',
+                '/api/info/decision')
+
+
+def register_shared_routes(app, _me, _perms, _no):
+    from flask import jsonify, request
+
+    @app.route('/api/info/coin')
+    def api_info_coin():
+        from web.auth import _perms_mod
+        user_perms = _perms_mod()
+        pm = _perms()
+        if not pm.get('sec_terminal'):
+            return _no('sec_terminal')
+        a = request.args
+        p = coin_payload(a.get('symbol') or '', tf=a.get('tf'), ob_tf=a.get('ob_tf'),
+                         vob_tf=a.get('vob_tf'), poc_days=a.get('poc_days'),
+                         poc_tf=a.get('poc_tf'), hl_tf=a.get('hl_tf'), sbr_tf=a.get('sbr_tf'),
+                         shl_tfv=a.get('shl_tf'),
+                         poc=(None if a.get('poc') is None
+                              else str(a.get('poc')) in ('1', 'true')),
+                         sbr=(None if a.get('sbr') is None
+                              else str(a.get('sbr')) in ('1', 'true')),
+                         anom=str(a.get('anom') or '') in ('1', 'true') and bool(pm.get('ly_anom')),
+                         vol=str(a.get('vol') or '') in ('1', 'true') and bool(pm.get('ly_vol')))
+        # 🛡 заборонені шари не віддаємо (кеш спільний — ріжемо копію); набір прав
+        # входить у сигнатуру, щоб зміна прав одразу перемалювала графік
+        p = user_perms.strip_coin(p, pm)
+        if p.get('sig'):
+            p = dict(p, sig=p['sig'] + '|' + user_perms.sig(pm))
+        if p.get('ok') and a.get('sig') and a.get('sig') == p.get('sig'):
+            return jsonify({'ok': True, 'same': True, 'sig': p['sig']})
+        return jsonify(ohlc_since(p, a.get('since')))
+
+    @app.route('/api/info/recommended')
+    def api_info_recommended():
+        """🤖 «Рекомендовані ботом» — лише читання памʼяті бота."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(recommended_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/qm')
+    def api_info_qm():
+        """🔱 Quasimodo — монети «біля входу» (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(qm_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/rdy')
+    def api_info_rdy():
+        """🧩 VSV-Готовність — монети, що готуються до руху (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(rdy_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/pump')
+    def api_info_pump():
+        """🎢 Пампометр — етапи пампу монет (лише читання; права — як у сигналів)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(pump_payload())
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/funding')
+    def api_info_funding():
+        """💰 23.12: дубль таблиці «Funding — моніторинг» для головної інфосайту.
+        Лише ЧИТАННЯ памʼяті рушія; монети, сховані користувачем, — без них."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        from web.auth import _load_prefs
+        u = _me()
+        hide = fund_hide_norm(((_load_prefs(u) if u else {}).get('info') or {}).get('fund_hide'))
+        d = dict(fund_payload())
+        d['rows'] = fund_filter(d.get('rows'), hide)
+        d['hidden'] = hide
+        r = jsonify(d)
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/qm-map')
+    def api_info_qm_map():
+        """🔱 Карта QM монети для графіка (13.12): патерни рушія + угоди (адмін)."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        r = jsonify(qm_map_payload(request.args.get('symbol'), with_trades=bool(_perms().get('sec_paper')),
+                                    hist=str(request.args.get('hist') or '') in ('1', 'true')))
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/decision')
+    def api_info_decision():
+        """🧠 Вердикт Decision по монеті — у шапку графіка (13.12, кеш 30с)."""
+        if not _perms().get('sec_terminal'):
+            return _no('sec_terminal')
+        r = jsonify(decision_payload(request.args.get('symbol')))
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+
+FRONT_MODE = False             # 🗄 етап 2: True лише в окремому веб-сервері (web_front)
+
+
+class SnapMiss(Exception):
+    """Веб-сервер: свіжого знімка в Redis немає → запит обробить бот."""
+
+
+def _snap_max_age(kind):
+    """Свіжість знімка для веб-сервера = власний кеш бота цього виду: веб-сервер
+    не віддає даних, старіших за ті, що віддав би сам бот."""
+    return {'rec': REC_TTL, 'qm': QM_TTL, 'rdy': RDY_TTL, 'pump': PUMP_TTL,
+            'fund': FUND_TTL, 'dec': DEC_TTL, 'coin': COIN_TTL,
+            'qmmap': QM_MAP_TTL}.get(kind)
+
+
+def _snap_take(key):
+    kind = key[0] if isinstance(key, tuple) and key else None
+    age = _snap_max_age(kind)
+    ss = _snapshot_store() if age else None
+    if not ss:
+        raise SnapMiss(str(kind))
+    got = ss.get(key, max_age=age)
+    if got is None or got[1] is None:
+        raise SnapMiss(str(kind))
+    return got[1]
+
+
 def _once(key, fn):
     """Single-flight: одночасні виклики з тим самим ключем → один розрахунок."""
+    if FRONT_MODE:
+        return _snap_take(key)      # веб-сервер НІЧОГО не рахує сам
     with _flight_lock:
         lk = _flight.get(key)
         if lk is None:

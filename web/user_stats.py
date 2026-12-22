@@ -338,10 +338,29 @@ def load(uid) -> dict:
         return _mem[uid]
 
 
+_forwarder = None          # 🗄 етап 2: окремий веб-сервер шле події боту (Redis)
+
+
+def set_forwarder(fn) -> None:
+    """Веб-сервер (web_front) НЕ пише статистику в БД сам — два процеси
+    перезаписували б той самий запис. Події йдуть через fn у бот."""
+    global _forwarder
+    _forwarder = fn
+
+
 def track_request(uid, path, method, args=None, body=None, via_token=False, ip='',
                   status=200, now=None) -> None:
     """Хук після кожного запиту авторизованого користувача (auth.after_request).
     Статика / помилки не рахуються. Нічого не кидає."""
+    if _forwarder is not None:
+        try:
+            _forwarder({'uid': uid, 'path': str(path or ''), 'method': str(method or 'GET'),
+                        'args': dict(args or {}), 'body': body if isinstance(body, dict) else None,
+                        'via_token': bool(via_token), 'ip': str(ip or ''),
+                        'status': int(status or 200), 't': time.time() if now is None else now})
+        except Exception:
+            pass
+        return
     try:
         path = str(path or '')
         if status >= 400 or path.startswith(('/static/', '/info/', '/favicon')) or path == '/info':
@@ -383,6 +402,46 @@ def flush(now=None) -> int:
             with _lock:
                 _dirty.add(uid)
     return n
+
+
+def apply_remote(items) -> int:
+    """📊 Бот: події від окремого веб-сервера → та сама статистика."""
+    n = 0
+    for it in items or []:
+        try:
+            track_request(it.get('uid'), it.get('path'), it.get('method'), it.get('args'),
+                          it.get('body'), it.get('via_token'), it.get('ip'),
+                          int(it.get('status') or 200), it.get('t'))
+            n += 1
+        except Exception:
+            pass
+    return n
+
+
+_drain_started = [False]
+
+
+def start_remote_drain(pop, every=5.0) -> bool:
+    """Бот: потік, що раз на `every` с забирає події веб-сервера (pop(n) → [..])."""
+    if _drain_started[0] or _forwarder is not None:
+        return False
+    _drain_started[0] = True
+
+    def _loop():
+        while True:
+            try:
+                while True:
+                    items = pop(500)
+                    if not items:
+                        break
+                    apply_remote(items)
+                    if len(items) < 500:
+                        break
+            except Exception as e:
+                print(f"[USAGE] drain: {e}")
+            time.sleep(every)
+    threading.Thread(target=_loop, name='usage-drain', daemon=True).start()
+    return True
 
 
 def get(uid, watchlist=None) -> dict:
