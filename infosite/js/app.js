@@ -3178,7 +3178,7 @@
   }
   function setWait(c) {
     var w = $("#iw-tf-wait"); if (!w) return;
-    var parts = []; if (c && c.ob_wait) parts.push("OB " + tfLbl(c.ob_tf)); if (c && c.vob_wait) parts.push("VOB " + tfLbl(c.vob_tf)); if (c && c.hl_wait) parts.push("HH/HL " + tfLbl(c.hl_tf)); if (c && c.sbr_wait) parts.push("SBR " + tfLbl(c.sbr_eff));
+    var parts = []; if (c && c.ob_wait) parts.push("OB " + tfLbl(c.ob_tf)); if (c && c.vob_wait) parts.push("VOB " + tfLbl(c.vob_tf)); if (c && c.hl_wait) parts.push("HH/HL " + tfLbl(c.hl_tf)); if (c && c.sbr_wait) parts.push("SBR " + tfLbl(c.sbr_eff)); if (c && c.vsv_wait) parts.push("VSV");
     w.innerHTML = parts.length ? '<span class="wait">⏳ рахується: ' + esc(parts.join(", ")) + "</span>" : "";
   }
 
@@ -3890,6 +3890,20 @@
     if (n <= 1) return "сервер готує дані графіка…";
     return "сервер ще готує дані (спроба " + n + ") — повтор через " + wait + " с";
   }
+  /* 22.12: ЧИСТА — відповідь графіка ще неповна (частина «рахується»). */
+  var COIN_WAIT_KEYS = ["ob_wait", "vob_wait", "hl_wait", "sbr_wait", "vsv_wait", "vol_wait"];
+  function coinWaiting(c) {
+    if (!c || !c.ok) return true;
+    for (var i = 0; i < COIN_WAIT_KEYS.length; i++) if (c[COIN_WAIT_KEYS[i]]) return true;
+    return !!(c.vsplit && c.vsplit.fill);
+  }
+  /* поки частина рахується — повтор кожні 2 с (раніше відповідь «без змін»
+     обривала повтори, і VOB / SBR чекали звичайного опитування раз на 30 с) */
+  var COIN_WAIT_MS = 2000;
+  function coinWaitAgain(c, req, want) {
+    if (!coinWaiting(c)) return;
+    setTimeout(function () { if (req === coinSeq && want === iwKey()) loadCoin(false, true); }, COIN_WAIT_MS);
+  }
   function loadCoin(force, keepBars) {
     if (!pOk("sec_terminal")) return Promise.resolve(null);
     var sym = curSym();
@@ -3926,11 +3940,12 @@
         return c;
       });
     }).then(function (c) {
-      if (req !== coinSeq || want !== iwKey() || c.same) return c;
+      if (req !== coinSeq || want !== iwKey()) return c;
+      if (c.same) { coinWaitAgain(IW.coin, req, want); return c; }   // 22.12: «рахується» — питаємо далі
       IW.coin = c; IW.sig = c.sig || ""; IW.coinAt = Date.now(); _coinFail.n = 0;
       if (c.ok && c.ohlc && c.ohlc.length) HIST.put(hk, c.ohlc);
       renderHead(); renderQuotes(); drawCoin(c, force);
-      if (!c.ok || c.ob_wait || c.vob_wait || c.hl_wait || c.sbr_wait || c.vol_wait || (c.vsplit && c.vsplit.fill)) setTimeout(function () { if (req === coinSeq && want === iwKey()) loadCoin(false, true); }, 4000);
+      coinWaitAgain(c, req, want);
       return c;
     }).catch(function (e) {
       /* 14.12: замість «не вдалося завантажити графік» — лого-лоадер і повтор із наростаючою паузою. */

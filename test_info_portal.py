@@ -140,6 +140,10 @@ def test_bot_coin_reads_memory_only():
     # 02.12: SBR лише 1H/4H → на 15m-графіку 1H-сигнали рахує фоновий потік; поки
     # частина «рахується», відповідь не кешується — підставляємо готову
     ip._comp[('sbr', 'BTCUSDT', '1h')] = {'data': {'sigs': []}, 'at': time.time()}
+    # 22.12: мітки фірмового сигналу VSV теж «рахується» (vsv_wait), поки їх немає
+    for k in list(ip._want):
+        if k[0] == 'vsv':
+            ip._comp[k] = {'data': {'marks': []}, 'at': time.time()}
     p = ip.coin_payload('btc', sc)
     _check(ip.coin_payload('BTCUSDT', sc) is p, 'спільний кеш на монету')
     print('✓ монета бота на TF бота: лише памʼять сканера, спільний кеш')

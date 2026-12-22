@@ -765,7 +765,25 @@ def sig_of(payload):
         *[((payload.get('sbr_last') or {}).get(t) or {}).get('t') for t in SBR_TFS],
         len((payload.get('vsplit') or {}).get('m') or []) if payload.get('vsplit') else '-',
         payload.get('shl_tf'), len(payload.get('anom_sig') or []),
-        ((payload.get('anom_sig') or [{}])[-1]).get('t')))
+        ((payload.get('anom_sig') or [{}])[-1]).get('t'),
+        # 22.12: стан «рахується» — інакше перехід «рахується → готово, блоків
+        # немає» мав би той самий підпис і сторінка не дізналась би про нього
+        ','.join(k for k in COIN_WAIT_KEYS if payload.get(k))))
+
+
+# 22.12: прапорці «частина ще рахується» відповіді графіка
+COIN_WAIT_KEYS = ('ob_wait', 'vob_wait', 'hl_wait', 'sbr_wait', 'vsv_wait', 'vol_wait')
+# знімок «рахується» у веб-сервері живе стільки, а не повний період графіка
+COIN_WAIT_SNAP_AGE = 2.0
+
+
+def coin_waiting(payload):
+    """ЧИСТА: відповідь графіка ще неповна (немає свічок або частина рахується)."""
+    if not isinstance(payload, dict):
+        return False
+    if not payload.get('ohlc'):
+        return True
+    return any(payload.get(k) for k in COIN_WAIT_KEYS)
 
 
 def due(kind, rec, now):
@@ -1686,10 +1704,11 @@ def _coin_payload_build(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days
     else:
         d, _e = part(sc, 'sbr', sym, sbr_eff)
         sbr, sbr_wait = list((d or {}).get('sigs') or []), d is None and not _e
-    vsv_sig = []
+    vsv_sig, vsv_wait = [], False
     if vsv_tf:
         d, _e = part(sc, 'vsv', sym, vsv_tf)
         vsv_sig = list((d or {}).get('marks') or [])[-SBR_SHOW:]   # 21.12: лише останні N
+        vsv_wait = d is None and not _e and bool(sbr_on)
     vsplit, vol_wait = None, False
     if vol and ohlc:
         d, _e = part(sc, 'vol', sym, tf)
@@ -1727,7 +1746,7 @@ def _coin_payload_build(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days
         'imb': imb_of((bars or {}).get('kl'), tf, now, sym=sym,
                       hist=(part(sc, 'imb', sym, tf)[0] or {}).get('kl')),
         'sbr': sbr, 'sbr_tf': sbr_tf, 'sbr_eff': sbr_eff, 'sbr_wait': sbr_wait,
-        'sbr_last': sbr_last, 'vsv_sig': vsv_sig,
+        'sbr_last': sbr_last, 'vsv_sig': vsv_sig, 'vsv_wait': vsv_wait,
         'ob': ob, 'vob': vob, 'ob_wait': ob_wait, 'vob_wait': vob_wait,
         'pd': _pd(sc, sym), 'poc': poc, 'poc_state': _st, 'shl': shl, 'ts': now,
         'vsplit': vsplit, 'vol_wait': vol_wait, 'shl_tf': _shl_tf,
@@ -1751,7 +1770,7 @@ def _coin_payload_build(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days
                             'holiday': _ss.get('holiday'), 'tradable': True, 'tv': _sm().tv_symbol(sym), 'index': _sm().is_index(sym),
                             'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
-    if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
+    if coin_waiting(payload):
         # «рахується»: у повний кеш не кладемо, але на COIN_WAIT_TTL ділимо
         # між користувачами — інакше кожен полл кожного перераховує FVG / SBR
         with _lock:
@@ -5166,6 +5185,11 @@ def _snap_take(key):
     got = ss.get(key, max_age=age)
     if got is None or got[1] is None:
         raise SnapMiss(str(kind))
+    # 22.12: знімок «рахується» старший за кілька секунд — питаємо бота: частина
+    # могла вже порахуватись, а фонове оновлення знімка йде раз на 4 с
+    if kind == 'coin' and coin_waiting(got[1]) and \
+            time.time() - float(got[0] or 0) > COIN_WAIT_SNAP_AGE:
+        raise SnapMiss('coin-wait')
     _warm_touch(key)
     return got[1]
 
