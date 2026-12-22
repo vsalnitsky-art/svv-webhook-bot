@@ -1,5 +1,5 @@
-/* 🕒 22.12: індикатор «Sessions [SVV]» — 1:1 порт Pine-скрипту користувача
-   (Sessions [SVV] / LuxAlgo Sessions): діапазони сесій, трендова лінія, Mean,
+/* 🕒 22.12: індикатор «Sessions» — 1:1 порт Pine-скрипту користувача
+   (LuxAlgo Sessions): діапазони сесій, трендова лінія, Mean,
    VWAP, Max/Min, дашборд, роздільники сесій і днів — з тими самими налаштуваннями.
 
    Часові пояси. Оригінал задає сесії у «UTC ± N» (або в поясі біржі) — тоді вони
@@ -396,7 +396,7 @@
   function dlgHTML() {
     var c = CFG;
     return '<div class="fib-dialog ses-dialog" role="dialog" aria-modal="true" aria-labelledby="ses-dlg-title">' +
-      '<div class="fib-dialog-head"><div><svg><use href="#i-sliders"/></svg><h2 id="ses-dlg-title">Sessions [SVV]</h2></div><button type="button" class="fib-dialog-x" data-ses-act="cancel" aria-label="Закрити">×</button></div>' +
+      '<div class="fib-dialog-head"><div><svg><use href="#i-sliders"/></svg><h2 id="ses-dlg-title">Sessions</h2></div><button type="button" class="fib-dialog-x" data-ses-act="cancel" aria-label="Закрити">×</button></div>' +
       '<div class="fib-dialog-body ses-body">' +
       c.sessions.map(sesBlock).join("") +
       '<div class="fib-section-title">Часовий пояс</div>' +

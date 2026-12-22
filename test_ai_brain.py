@@ -185,15 +185,16 @@ def test_tm_exit_uses_the_trade_plan():
     _check(TM._ai_exit_reason(stub, 'XUSDT', pos, 100.5, False) is None
            and pos['ai_exit']['plan_src'] == 'ai', pos.get('ai_exit'))
     stub._ai_exit_at = {}
-    # 21.12: деф. «у мінусі — лише SL» — стоп плану в мінусі закриває Manual SL, не ШІ
-    _check(TM._ai_exit_reason(stub, 'XUSDT', pos, 98.8, False) is None, pos.get('ai_exit'))
+    # 22.12: «у мінусі — лише SL» увімкнено → стоп плану в мінусі закриває Manual SL, не ШІ
     old = L.A.ai_settings_now
-    L.A.ai_settings_now = lambda: dict(old(), loss_sl_only=False)
+    L.A.ai_settings_now = lambda: dict(old(), loss_sl_only=True)
     try:
-        stub._ai_exit_at = {}
-        hit = TM._ai_exit_reason(stub, 'XUSDT', pos, 98.8, False)
+        _check(TM._ai_exit_reason(stub, 'XUSDT', pos, 98.8, False) is None, pos.get('ai_exit'))
     finally:
         L.A.ai_settings_now = old
+    # деф. (22.12) вимкнено — ШІ веде угоду в мінусі
+    stub._ai_exit_at = {}
+    hit = TM._ai_exit_reason(stub, 'XUSDT', pos, 98.8, False)
     _check(hit and hit[0] == 'ai_exit' and 'стоп плану' in hit[1], hit)
 
 

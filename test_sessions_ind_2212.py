@@ -1,4 +1,4 @@
-"""🕒 22.12: індикатор «Sessions [SVV]» на інфосайті — порт Pine (розрахунок
+"""🕒 22.12: індикатор «Sessions» на інфосайті — порт Pine (розрахунок
 бар за баром) + режим «Авто»: кожна сесія у своєму поясі з DST."""
 import json, os, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))

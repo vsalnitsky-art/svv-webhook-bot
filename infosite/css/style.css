@@ -1988,7 +1988,7 @@ body.pp-none .pm-pp{display:none!important}
 .iw-dec-lim{padding-left:8px;border-left:1px solid rgba(245,184,61,.35)}
 .iw-dec-lim .iw-dec-seg.w:first-of-type{font-weight:700;text-transform:uppercase;letter-spacing:.04em;font-size:.92em}
 .iw-dec-seg.z::before{content:"("}.iw-dec-seg.z::after{content:")"}
-/* 22.12: індикатор Sessions [SVV] */
+/* 22.12: індикатор Sessions */
 .indicator-menu .ind-row{display:flex;align-items:center}
 .indicator-menu .ind-row label{flex:1}
 .indicator-menu .ind-cfg{width:30px;height:30px;border:0;background:transparent;color:var(--muted,#8b93a3);border-radius:4px;cursor:pointer;display:grid;place-items:center}

@@ -77,9 +77,11 @@ AI_DEFAULTS = {
     'struct_sl_buf_pct': 0.1,  # буфер за зоною VOB 15m, % ціни (OB — буфер Черги-3)
     # 🛑 Угода в мінусі закривається лише жорсткими причинами (ai_brain.LOSS_HARD).
     'loss_hard_only': True,
-    # 🛑 21.12 (вимога): угода в МІНУСІ закривається ЛИШЕ по SL — жоден вердикт
-    # ШІ (і жорсткий теж) її не закриває. SL (OB 15m → 5m) ставиться завжди.
-    'loss_sl_only': True,
+    # 🛑 21.12: угода в МІНУСІ закривається ЛИШЕ по SL — жоден вердикт ШІ її не
+    # закриває. 22.12 (вимога): ВИМКНЕНО за замовчуванням — результати гірші,
+    # ШІ знову веде угоди в мінусі (збережене разово → вимк, `loss_sl_off_v1`).
+    'loss_sl_only': False,
+    'loss_sl_off_v1': True,
     # 📈 ТРЕЙЛ ПРИБУТКУ (07.12): learn — варіант (активація / відстань у R)
     # обирає супер мозок за тінню, поки переваги немає — лише тінь; on — варіант
     # мозку, інакше `trail_variant`; off — лише тінь. Стоп не гірший за беззбиток.
@@ -398,6 +400,10 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         except (TypeError, ValueError):
             pass
     s['vob5_wait_v2'] = True
+    # 22.12: «у мінусі — лише по SL» разово вимикаємо (вимога); далі вибір поважається.
+    if 'loss_sl_off_v1' not in r:
+        s['loss_sl_only'] = False
+    s['loss_sl_off_v1'] = True
     if s['sl_max_pct'] and s['sl_max_pct'] < s['sl_min_pct']:
         s['sl_max_pct'] = s['sl_min_pct']
     return s
@@ -4485,7 +4491,7 @@ class AiEngine:
         # ЛИШЕ орієнтир ризику: на угоду не ставиться і її не закриває.
         px0 = _px(vw, rec)
         # 🛑 21.12: «у мінусі — лише SL» → SL за структурою (OB 15m → 5m) обовʼязковий
-        st_on = bool(s.get('struct_sl', True)) or bool(s.get('loss_sl_only', True))
+        st_on = bool(s.get('struct_sl', True)) or bool(s.get('loss_sl_only', False))
         sl_on = bool(s.get('sl_enabled')) or st_on
         ob_stop, ob_label = (self._ai_ob_stop(S, side, px0)
                              if st_on or (sl_on and s.get('sl_source') == 'ob') else (None, ''))

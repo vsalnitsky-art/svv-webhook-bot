@@ -5761,7 +5761,7 @@ class TradeManager:
         if m['close']:
             try:
                 _lg = getattr(ai_brain, 'loss_gate', None)
-                _slo = bool(ai_s.get('loss_sl_only', True))
+                _slo = bool(ai_s.get('loss_sl_only', False))
                 try:
                     ok2, why2 = (_lg(m['verdict'], pnl, bool(ai_s.get('loss_hard_only', True)), _slo)
                                  if callable(_lg) else (True, ''))
@@ -6921,7 +6921,7 @@ class TradeManager:
             ai_s = ai_signals.ai_settings_now() or {}
         except Exception:
             return
-        if not ai_s.get('loss_sl_only', True):
+        if not ai_s.get('loss_sl_only', False):
             return
         k = self._exit_key(symbol, is_shadow)
         g = getattr(self, '_ai_sl_guard_at', None)
