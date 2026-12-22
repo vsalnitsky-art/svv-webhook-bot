@@ -101,7 +101,8 @@ def test_info_portal_rows_filter_and_prefs():
     a = out[0]
     assert a['rate'] == -1.3 and a['m']['oi_1h'] == 2.0 and a['score'] == 61
     # 23.12 (друга правка): spark потрібен для графіків по кліку — віддається, решта службового — ні
-    assert 'samples' not in a['m'] and 'events' not in a and 'snap' not in a['trade']
+    # 23.12 (третя правка): хронологія тепер віддається — стисло (t, stage, why), лише словники
+    assert 'samples' not in a['m'] and a['events'] == [] and 'snap' not in a['trade']
     assert [r['symbol'] for r in ip.fund_filter(out, ['AAAUSDT'])] == ['BBBUSDT']
     assert ip.fund_hide_norm(['aaa', 'AAAUSDT', 'x!', 'bbbusdt']) == ['AAAUSDT', 'BBBUSDT']
     info = ip.user_info({}, [])

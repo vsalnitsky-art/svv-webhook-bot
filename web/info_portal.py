@@ -4274,7 +4274,20 @@ def _pump_payload_build(now=None):
 # ─── 💰 23.12: «Funding — моніторинг дисбалансу» на головній інфосайту ───
 FUND_TTL = 5.0
 _fund_cache = {'at': 0.0, 'data': None}
-_FUND_M_KEYS = ('rate', 'price', 'oi_1h', 'oi_4h', 'p_1h', 'p_4h', 'oi_0', 'p_0', 'span', 'basis')
+_FUND_M_KEYS = ('rate', 'price', 'oi_1h', 'oi_4h', 'p_1h', 'p_4h', 'oi_0', 'p_0', 'span', 'basis', 'basis_1h')
+_FUND_ST_KEYS = ('ext', 'ext_t', 'no_ext', 'mss', 'mss_t', 'mss_level', 'sweep', 'sweep_level')
+_FUND_POST_KEYS = ('ext', 'pull_hi', 'level', 'mss_t')
+FUND_EVENTS = 12
+
+
+def _fund_post_view(p):
+    """ЧИСТА: стан «після зламу» → поля для клітинки структури (екстремум, відкат, рівень зламу, рух)."""
+    if not isinstance(p, dict):
+        return None
+    v = p.get('view') or {}
+    out = {k: v.get(k) for k in _FUND_POST_KEYS}
+    out['move'] = p.get('move')
+    return out
 
 
 def fund_rows(rows):
@@ -4297,7 +4310,16 @@ def fund_rows(rows):
                     'spark': [list(x) for x in (r.get('spark') or [])][-97:],
                     'trade': ({k: tr.get(k) for k in ('entry', 'sl', 'tp', 'r', 'res', 't')} if tr else None),
                     'post': bool(r.get('post')), 'repeat': r.get('repeat') or 0,
-                    'since': r.get('promoted_at') or r.get('added_at')})
+                    'since': r.get('promoted_at') or r.get('added_at'),
+                    # 23.12: поля з таблиці бота — базис, натовп L/S, структура 15m, обсяг / тиск
+                    'ls_buy': (r.get('ls') or {}).get('buy') if isinstance(r.get('ls'), dict) else None,
+                    'pctl': (r.get('fh') or {}).get('pctl'), 'streak': (r.get('fh') or {}).get('streak') or 0,
+                    'st': {k: (r.get('st') or {}).get(k) for k in _FUND_ST_KEYS},
+                    'post_v': _fund_post_view(r.get('post')),
+                    'vol_x': (r.get('vv') or {}).get('vol_x'), 'press': (r.get('vv') or {}).get('press'),
+                    'vol24h': r.get('vol24h'),
+                    'events': [{'t': e.get('t'), 'stage': e.get('stage'), 'why': e.get('why')}
+                               for e in (r.get('events') or [])[-FUND_EVENTS:] if isinstance(e, dict)]})
     return out
 
 
