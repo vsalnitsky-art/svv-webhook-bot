@@ -30,6 +30,9 @@ _pending = {}            # key_str → (t, obj, ttl)
 _usage = []              # 📊 події статистики від веб-сервера → бот (етап 2)
 USAGE_KEY = 'vsv:usage'
 USAGE_MAX = 20000        # стеля списку в Redis (бот лежить довго → старі геть)
+_warm = {}               # 🔥 key_str → час перегляду (веб-сервер віддав знімок сам)
+WARM_KEY = 'vsv:warm'
+WARM_KEEP_SEC = 600      # позначки перегляду старші — геть із Redis
 _client = None
 _off_until = 0.0
 _thread = None
@@ -114,16 +117,20 @@ def _ensure_thread():
 def _writer():
     while True:
         with _cv:
-            while not _pending and not _usage:
+            while not _pending and not _usage and not _warm:
                 _cv.wait(5.0)
             batch = dict(_pending)
             _pending.clear()
             ub = list(_usage)
             _usage.clear()
+            wb = dict(_warm)
+            _warm.clear()
         if batch:
             flush(batch)
         if ub:
             _flush_usage(ub)
+        if wb:
+            _flush_warm(wb)
 
 
 def flush(batch=None):
@@ -235,6 +242,56 @@ def usage_pop(n=500):
     return out
 
 
+def warm_touch(key, t=None):
+    """🔥 Веб-сервер: знімок цього ключа віддано браузеру → бот має тримати його
+    свіжим. Нічого не чекає і не кидає; без Redis — False."""
+    if not configured():
+        return False
+    ks = key_str(key)
+    with _cv:
+        if ks not in _warm and len(_warm) >= QUEUE_MAX:
+            return False
+        _warm[ks] = time.time() if t is None else t
+        _cv.notify()
+    _ensure_thread()
+    return True
+
+
+def _flush_warm(items, now=None):
+    c = _get_client()
+    if c is None:
+        return 0
+    now = time.time() if now is None else now
+    try:
+        p = c.pipeline(transaction=False)
+        p.zadd(WARM_KEY, {k: float(v) for k, v in items.items()})
+        p.zremrangebyscore(WARM_KEY, '-inf', now - WARM_KEEP_SEC)
+        p.execute()
+        return len(items)
+    except Exception as e:
+        _note_err(e)
+        return 0
+
+
+def warm_recent(since):
+    """🔥 Бот: {key_str: час перегляду} — ключі, які веб-сервер віддавав після since."""
+    c = _get_client()
+    if c is None:
+        return {}
+    try:
+        raw = c.zrangebyscore(WARM_KEY, float(since), '+inf', withscores=True)
+    except Exception as e:
+        _note_err(e)
+        return {}
+    out = {}
+    for m, sc in raw or []:
+        try:
+            out[m.decode() if isinstance(m, bytes) else str(m)] = float(sc)
+        except Exception:
+            pass
+    return out
+
+
 def status():
     with _lock:
         q = len(_pending)
@@ -247,6 +304,7 @@ def _reset_for_tests(client=None):
     with _cv:
         _pending.clear()
         _usage.clear()
+        _warm.clear()
     _client = client
     _off_until = 0.0
     for k in ('written', 'dropped', 'errors'):

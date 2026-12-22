@@ -4569,6 +4569,18 @@ def register_info_portal(app):
             user_stats.start_remote_drain(_ss.usage_pop)
     except Exception as e:
         print(f"[USAGE] drain start: {e}")
+    # 🔥 етап 2.6: фонове оновлення знімків, які переглядають
+    try:
+        warm_start()
+    except Exception as e:
+        print(f"[SNAP-WARM] start: {e}")
+
+    @app.route('/api/front/warm')
+    def api_front_warm():
+        """🔥 Лише лічильники фонового оновлення знімків (жодних даних)."""
+        _ss = _snapshot_store()
+        return jsonify({'ok': True, 'role': 'bot', 'warm': warm_status(),
+                        'redis': (_ss.status() if _ss else {'configured': False})})
 
     @app.route('/api/info/universe')
     def api_info_universe():
@@ -4970,12 +4982,54 @@ class SnapMiss(Exception):
     """Веб-сервер: свіжого знімка в Redis немає → запит обробить бот."""
 
 
+# 🔥 23.12 (етап 2.6): ФОНОВЕ ОНОВЛЕННЯ ЗНІМКІВ. Бот сам перераховує спільні дані,
+# які хтось переглядав за останні WARM_IDLE с (графік відкритої монети, таблиці
+# сигналів), раз на WARM_EVERY с — ТІЄЮ САМОЮ функцією й тими самими аргументами,
+# що й запит. Тож веб-сервер майже завжди віддає знімок сам, а бот рахує кожен
+# знімок один раз на всіх. Алгоритми не змінюються.
+# WARM_EVERY ≥ кеш бота цього виду (інакше виклик повернув би той самий об'єкт) і
+# ≈ частота опитування сторінки (частіше рахувати немає сенсу).
+WARM_EVERY = {'rec': 5.0, 'qm': 5.0, 'rdy': 5.0, 'pump': 5.0, 'fund': 5.0,
+              'dec': 30.0, 'coin': 4.0, 'qmmap': 5.0}
+WARM_SLACK = 2.0               # запас на сам перерахунок і запис у Redis
+WARM_IDLE = 60.0               # ніхто не дивиться довше → перестаємо оновлювати
+WARM_MAX = 300                 # стеля ключів, що оновлюються
+WARM_TICK = 0.5
+WARM_RETRY = 1.0               # перерахунок не дав нового знімка → не частіше
+WARM_TOUCH_EVERY = 10.0        # веб-сервер: позначка перегляду ключа ≤ раз на N с
+WARM_WORKERS = 2
+_warm = {}                     # key → {'fn', 'seen', 'busy', 'try'}
+_warm_lock = threading.Lock()
+_warm_stats = {'refreshed': 0, 'errors': 0, 'dropped': 0, 'last_err': ''}
+_warm_thread = None
+_snap_pub_t = {}               # key → час останньої публікації знімка
+_touch_t = {}                  # веб-сервер: key → час останньої позначки перегляду
+
+
 def _snap_max_age(kind):
-    """Свіжість знімка для веб-сервера = власний кеш бота цього виду: веб-сервер
-    не віддає даних, старіших за ті, що віддав би сам бот."""
-    return {'rec': REC_TTL, 'qm': QM_TTL, 'rdy': RDY_TTL, 'pump': PUMP_TTL,
-            'fund': FUND_TTL, 'dec': DEC_TTL, 'coin': COIN_TTL,
-            'qmmap': QM_MAP_TTL}.get(kind)
+    """Свіжість знімка для веб-сервера: кеш бота цього виду, а коли знімок тримає
+    свіжим фонове оновлення — його період + запас на перерахунок і запис."""
+    ttl = {'rec': REC_TTL, 'qm': QM_TTL, 'rdy': RDY_TTL, 'pump': PUMP_TTL,
+           'fund': FUND_TTL, 'dec': DEC_TTL, 'coin': COIN_TTL,
+           'qmmap': QM_MAP_TTL}.get(kind)
+    if ttl is None:
+        return None
+    return max(ttl, WARM_EVERY.get(kind, 0.0)) + WARM_SLACK
+
+
+def _warm_touch(key, now=None):
+    """Веб-сервер віддав знімок сам → позначка «переглядають» (≤ раз на N с)."""
+    now = time.time() if now is None else now
+    if now - _touch_t.get(key, 0.0) < WARM_TOUCH_EVERY:
+        return False
+    if len(_touch_t) > 5000:
+        _touch_t.clear()
+    _touch_t[key] = now
+    try:
+        ss = _snapshot_store()
+        return bool(ss and ss.warm_touch(key, now))
+    except Exception:
+        return False
 
 
 def _snap_take(key):
@@ -4987,13 +5041,131 @@ def _snap_take(key):
     got = ss.get(key, max_age=age)
     if got is None or got[1] is None:
         raise SnapMiss(str(kind))
+    _warm_touch(key)
     return got[1]
+
+
+def _warm_note(key, fn, now=None):
+    """Бот обробив запит спільного ключа → тримаємо його знімок свіжим."""
+    kind = key[0] if isinstance(key, tuple) and key else None
+    if kind not in WARM_EVERY:
+        return
+    now = time.time() if now is None else now
+    with _warm_lock:
+        w = _warm.get(key)
+        if w is None:
+            if len(_warm) >= WARM_MAX:
+                old = min(_warm, key=lambda k: _warm[k]['seen'])
+                _warm.pop(old, None)
+                _warm_stats['dropped'] += 1
+            _warm[key] = {'fn': fn, 'seen': now, 'busy': False, 'try': now}
+        else:
+            w['fn'] = fn
+            w['seen'] = max(w['seen'], now)
+
+
+def warm_plan(warm, pub_t, now):
+    """ЧИСТА: (що прибрати, що перерахувати) для фонового оновлення."""
+    drop, due = [], []
+    for key, w in warm.items():
+        kind = key[0] if isinstance(key, tuple) and key else None
+        if now - w['seen'] > WARM_IDLE:
+            drop.append(key)
+            continue
+        if w.get('busy') or now - w.get('try', 0.0) < WARM_RETRY:
+            continue
+        if now - pub_t.get(key, 0.0) >= WARM_EVERY.get(kind, 1e9):
+            due.append(key)
+    return drop, due
+
+
+def _warm_seen_from_front(now):
+    """Перегляди, які веб-сервер обслужив сам (бот їх не бачив) → продовжити."""
+    ss = _snapshot_store()
+    if ss is None or not ss.configured():
+        return
+    got = ss.warm_recent(now - WARM_IDLE)
+    if not got:
+        return
+    with _warm_lock:
+        for key, w in _warm.items():
+            t = got.get(ss.key_str(key))
+            if t and t > w['seen']:
+                w['seen'] = t
+
+
+def _warm_run(key):
+    with _warm_lock:
+        w = _warm.get(key)
+        fn = w['fn'] if w else None
+    try:
+        if fn is not None:
+            _once_run(key, fn)
+            _warm_stats['refreshed'] += 1
+    except Exception as e:
+        _warm_stats['errors'] += 1
+        _warm_stats['last_err'] = f'{type(e).__name__}: {e}'[:200]
+    finally:
+        with _warm_lock:
+            w = _warm.get(key)
+            if w:
+                w['busy'] = False
+                w['try'] = time.time()
+
+
+def _warm_loop():
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=WARM_WORKERS, thread_name_prefix='snap-warm-job')
+    last_front = 0.0
+    while True:
+        try:
+            now = time.time()
+            if now - last_front >= 1.0:
+                last_front = now
+                _warm_seen_from_front(now)
+            with _warm_lock:
+                drop, due = warm_plan(_warm, _snap_pub_t, now)
+                for k in drop:
+                    _warm.pop(k, None)
+                for k in due:
+                    _warm[k]['busy'] = True
+            for k in due:
+                pool.submit(_warm_run, k)
+        except Exception as e:
+            _warm_stats['errors'] += 1
+            _warm_stats['last_err'] = f'{type(e).__name__}: {e}'[:200]
+        time.sleep(WARM_TICK)
+
+
+def warm_start():
+    """Запуск фонового оновлення (лише бот і лише з налаштованим Redis)."""
+    global _warm_thread
+    if FRONT_MODE or (_warm_thread is not None and _warm_thread.is_alive()):
+        return False
+    ss = _snapshot_store()
+    if ss is None or not ss.configured():
+        return False
+    _warm_thread = threading.Thread(target=_warm_loop, name='snap-warm', daemon=True)
+    _warm_thread.start()
+    return True
+
+
+def warm_status():
+    with _warm_lock:
+        n = len(_warm)
+    return {'keys': n, 'running': bool(_warm_thread and _warm_thread.is_alive()), **_warm_stats}
 
 
 def _once(key, fn):
     """Single-flight: одночасні виклики з тим самим ключем → один розрахунок."""
     if FRONT_MODE:
         return _snap_take(key)      # веб-сервер НІЧОГО не рахує сам
+    res = _once_run(key, fn)
+    _warm_note(key, fn)
+    return res
+
+
+def _once_run(key, fn):
     with _flight_lock:
         lk = _flight.get(key)
         if lk is None:
@@ -5054,6 +5226,7 @@ def _snap_publish(key, res):
         if len(_snap_last) > 5000:
             _snap_last.clear()
         _snap_last[key] = res
+        _snap_pub_t[key] = time.time()
         ss.put(key, res, ttl=ttl)
     except Exception:
         pass
@@ -5100,10 +5273,10 @@ def _paper_snapshot(tm, book='paper'):
 
 def qm_map_payload(sym, with_trades=False, now=None, hist=False):
     """Карта QM монети — спільний кеш QM_MAP_TTL на (монета, з угодами, історія)."""
-    t = time.time() if now is None else now
     ck = (str(sym or '').upper().strip(), bool(with_trades), bool(hist))
 
     def _run():
+        t = time.time() if now is None else now   # фонове оновлення — свіжий час
         hit = _qm_map_cache.get(ck)
         if hit and t - hit[0] < QM_MAP_TTL:
             return hit[1]

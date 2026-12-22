@@ -124,7 +124,7 @@ def test_publish_only_new_objects():
     src = open(os.path.join(ROOT, 'web/info_portal.py'), encoding='utf-8').read()
     i = src.index('SNAP_TTL = {')
     code = src[i:src.index('\n\ndef recommended_payload', i)]
-    ns = {'sys': sys, 'os': os}
+    ns = {'sys': sys, 'os': os, 'time': time, '_snap_pub_t': {}}
     exec(code, ns)
     ns['_snap_mod'] = fake
     obj = {'rows': []}
