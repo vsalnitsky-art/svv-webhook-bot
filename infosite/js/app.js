@@ -5393,6 +5393,7 @@
   var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set() };
   var FND_STAGES = { watch: "👁 спостереження", accum: "📥 накопичення", pre: "⚡ перед-сигнал",
     entry: "🎯 вхід", brk: "📉 після зламу", pull: "↩ відкат", pentry: "⚡ вхід продовження",
+    sqz: "🚀 після сквізу", sexh: "🔥 виснаження", sentry: "⚡ вхід на виснаженні",
     exit: "🏁 завершено", invalid: "✕ злам" };
   function fndN(x) { return x != null && isFinite(Number(x)) ? Number(x) : null; }
   function fndPct(v, d) {
@@ -5422,12 +5423,15 @@
   }
   /* 💰 23.12: етапи — кружечками, як у QM; основний сценарій і «після зламу» */
   var FND_PIPE = ["watch", "accum", "pre", "entry", "exit"], FND_PIPE_POST = ["brk", "pull", "pentry", "exit"];
+  /* 🚀 23.12: «після сквізу» — вхід у бік натовпу на виснаженні руху */
+  var FND_PIPE_SQZ = ["sqz", "sexh", "sentry", "exit"];
   var FND_IC = { watch: "i-eye", accum: "i-journal", pre: "i-clock-plain", entry: "i-check", exit: "i-flask",
-    invalid: "i-x", brk: "i-trend", pull: "i-undo", pentry: "i-check" };
+    invalid: "i-x", brk: "i-trend", pull: "i-undo", pentry: "i-check", sqz: "i-pump", sexh: "i-clock-plain", sentry: "i-check" };
   var FND_UA = { watch: "спостереження", accum: "накопичення", pre: "перед-сигнал", entry: "вхід", exit: "завершено",
-    invalid: "злам", brk: "після зламу", pull: "відкат", pentry: "вхід продовження" };
+    invalid: "злам", brk: "після зламу", pull: "відкат", pentry: "вхід продовження",
+    sqz: "після сквізу", sexh: "виснаження", sentry: "вхід на виснаженні" };
   function fndSteps(r) {
-    var cur = r.stage, t = r.stage_t || {}, ST = r.post ? FND_PIPE_POST : FND_PIPE;
+    var cur = r.stage, t = r.stage_t || {}, ST = r.sqz ? FND_PIPE_SQZ : (r.post ? FND_PIPE_POST : FND_PIPE);
     return '<span class="qm-steps fnd-steps">' + ST.map(function (k, i) {
       var inv = cur === "invalid" && k === "exit", on = t[k] != null || inv || k === cur, c = k === cur || inv;
       var tip = esc(FND_UA[inv ? "invalid" : k]) + (t[k] ? " · " + locFull(t[k]) : "");
@@ -5468,6 +5472,8 @@
     pre: ["i-clock-plain", "чекаємо злам 15m", "Рух видихнувся — вхід лише на зламі структури 15m (MSS) проти натовпу"],
     brk: ["i-trend", "чекаємо відкат", "Дисбаланс знято без сквізу, ціна йде за натовпом — чекаємо відкат проти руху"],
     pull: ["i-undo", "чекаємо злам відкату", "Відкат є — вхід на закритті 15m за рівнем зламу відкату"],
+    sqz: ["i-pump", "чекаємо виснаження", "Сквіз пройшов без нас — чекаємо, коли вершина перестане оновлюватись"],
+    sexh: ["i-clock-plain", "чекаємо злам 15m", "Рух сквізу видихнувся — вхід на закритті 15m за рівнем зламу"],
     invalid: ["i-x", "сценарій зламано", "Дисбаланс зник без сигналу на вхід"],
     exit: ["i-flask", "завершено", "Сценарій завершено"]
   };
@@ -5539,6 +5545,15 @@
   }
   function fndStruct(r) {
     var short = r.side === "SHORT";
+    if (r.sqz && r.sqz_v) {
+      var q = r.sqz_v;
+      if (fndN(q.ext) == null) return '<span class="muted fnd-why">⏳ 15m</span>';
+      var c = ['<span title="' + esc(short ? "вершина сквізу (стоп — за нею)" : "дно сквізу (стоп — за ним)") + '">' + (short ? "⤒ " : "⤓ ") + qmFp(q.ext) + " · " + (q.no_ext || 0) + " <span>св.</span></span>"];
+      if (fndN(q.pump_exh) != null) c.push('<span class="' + (q.exh_src === "pump" ? "warn" : "muted") + '" title="' + esc("Пампометр: бал виснаження") + '">🎢 ' + Number(q.pump_exh).toFixed(0) + "</span>");
+      c.push(q.mss ? '<span class="pos" title="' + esc("злам 15m за рівнем") + '">✓ <span>злам</span> ' + qmFp(q.mss_level) + "</span>"
+        : '<span class="muted" title="' + esc("вхід — закриття 15m за рівнем зламу") + '"><span>злам</span> ' + (fndN(q.mss_level) != null ? qmFp(q.mss_level) : "") + "</span>");
+      return c.join("<br>");
+    }
     if (r.post && r.post_v) {
       var v = r.post_v;
       if (fndN(v.ext) == null) return '<span class="muted fnd-why">⏳ 15m</span>';
@@ -5571,7 +5586,10 @@
     entry: "тінь веде вхід до цілі 2R, стопу або зняття дисбалансу (до 24 год)",
     brk: "дисбаланс знято без сквізу — далі відкат проти тренду ≥ 1·ATR(15m)",
     pull: "далі — вхід продовження: закриття 15m за рівнем зламу відкату, стоп за вершиною відкату",
-    pentry: "тінь веде вхід продовження до цілі 2R або стопу (до 24 год)"
+    pentry: "тінь веде вхід продовження до цілі 2R або стопу (до 24 год)",
+    sqz: "сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Пампометр не каже «рух живий»",
+    sexh: "далі — вхід на виснаженні: закриття 15m за рівнем зламу, стоп за вершиною сквізу",
+    sentry: "тінь веде вхід на виснаженні до цілі 2R або стопу (до 24 год)"
   };
   function fndSee(r) {
     var m = r.m || {}, a = [];
@@ -5579,6 +5597,8 @@
     if (fndN(r.pctl) != null) crowd += " · <span>екстремальніший за</span> " + Math.round((1 - r.pctl) * 100) + "% <span>історії</span>";
     if (r.streak) crowd += " · " + r.streak + " <span>розрахунків поспіль</span>";
     a.push(crowd + " · <span>шукаємо</span> " + tradeSideHtml(r.side, true));
+    if (r.sqz && r.sqz_v && fndN(r.sqz_v.move) != null)
+      a.push("<span>Після сквізу: ціна від входу в моніторинг пішла проти натовпу на</span> " + fndPct(-r.sqz_v.move) + " <span>— шукаємо вхід на виснаженні руху</span>");
     if (r.post && r.post_v && fndN(r.post_v.move) != null)
       a.push("<span>Після зламу: ціна від входу в моніторинг</span> " + fndPct(r.post_v.move) + " <span>за натовпом — шукаємо вхід за трендом після відкату</span>");
     if (fndN(r.vol24h) != null) a.push("<span>Обіг 24 год</span> $" + fmtVol(r.vol24h));
@@ -5594,7 +5614,7 @@
     var m = r.m || {}, sd = r.side === "LONG", open = FND.open.has(r.symbol);
     return '<tr class="fnd-row st-' + esc(r.stage || "") + " " + (sd ? "qm-long" : "qm-short") + (open ? " open" : "") + '" data-sym="' + esc(r.symbol) + '">' +
       '<td class="sym"><span class="rec-symw"><span class="fnd-caret">' + (open ? "▾" : "▸") + "</span>" + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
-        (r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
+        (r.sqz ? "<span>після сквізу</span>" : r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
       "<td>" + fndSteps(r) + (r.repeat ? ' <small class="warn">🔁' + r.repeat + "</small>" : "") + '<br><small class="muted">' + esc(FND_UA[r.stage] || r.stage_ua || "") + "</small></td>" +
       "<td>" + fndFund(r) + "</td>" +
       '<td class="r"><span class="fnd-next" data-next="' + (Number(r.next_ms) || 0) + '">' + (r.next_ms ? fndLeft(r.next_ms) : "") + "</span></td>" +

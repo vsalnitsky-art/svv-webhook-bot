@@ -44,20 +44,24 @@ ENTRY можливий ЛИШЕ з PRE — погіршення фандінгу
 """
 import json
 import math
+import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
 
-STAGES = ('watch', 'accum', 'pre', 'entry', 'brk', 'pull', 'pentry', 'exit', 'invalid')
+STAGES = ('watch', 'accum', 'pre', 'entry', 'brk', 'pull', 'pentry', 'sqz', 'sexh', 'sentry',
+          'exit', 'invalid')
 STAGE_UA = {'watch': '👁 спостереження', 'accum': '📥 накопичення',
             'pre': '⚡ перед-сигнал', 'entry': '🎯 вхід', 'exit': '🏁 завершено',
             'invalid': '✕ злам', 'brk': '📉 після зламу', 'pull': '↩ відкат',
-            'pentry': '⚡ вхід продовження'}
+            'pentry': '⚡ вхід продовження', 'sqz': '🚀 після сквізу',
+            'sexh': '🔥 виснаження', 'sentry': '⚡ вхід на виснаженні'}
 ACTIVE = ('watch', 'accum', 'pre', 'entry')
 # 📉 22.12: «ПІСЛЯ ЗЛАМУ» — дисбаланс знято без сквізу, ціна пішла ЗА натовпом
 # → чекаємо відкат і шукаємо вхід у БІК натовпу (продовження тренду). Лише тінь.
 POST = ('brk', 'pull', 'pentry')
+SQZ = ('sqz', 'sexh', 'sentry')   # 23.12: після сквізу → вхід на виснаженні
 DONE = ('exit', 'invalid')
 
 SAMPLE_SEC = 60            # bulk-тікери
@@ -86,6 +90,9 @@ PULL_ATR = 1.0             # відкат ≥ 1·ATR(15m) від екстрем�
 POST_MAX_RETRACE = 0.786   # відкат > 78.6% руху → тренд зламано
 MAIN_SIDES = ('LONG',)     # 22.12: основний сценарій (проти натовпу) — лише LONG
 POST_SIDES = ('SHORT',)    # після зламу (за натовпом) — лише SHORT
+SQZ_SIDES = ('SHORT',)     # 23.12: після сквізу (вхід у бік натовпу на виснаженні) — лише SHORT
+SQZ_SEC = 48 * 3600        # після сквізу ведемо ≤ 48 год без входу
+SQZ_PUMP_EXH = 65          # бал «🔥 виснаження» Пампометра, що підтверджує вершину
 IGNORE_SEC = 24 * 3600   # 22.12: видалена вручну монета не повертається 24 год          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
 PRE_KEEP_SEC = 24 * 3600   # до моніторингу: історія 24 год (1-хв — остання година, далі раз на 5 хв)
 DB_KEY = 'funding_watch_v1'
@@ -182,7 +189,7 @@ def row_ok(c, show_min) -> bool:
     найекстремальніший фандінг досягав порогу (вхід / тінь — завжди)."""
     if not c.get('promoted') or c.get('stage') == 'invalid':
         return False
-    if c.get('stage') in ('entry', 'exit') + POST:
+    if c.get('stage') in ('entry', 'exit') + POST + SQZ:
         return True
     fm = _f(c.get('fmax'))
     return fm is not None and abs(fm) >= (show_min or 0) - 1e-9
@@ -559,7 +566,7 @@ def shadow_stats(rows: List[Dict]) -> Dict:
 
 def shadow_by_kind(rows: List[Dict]) -> Dict:
     """22.12: тінь окремо — 'main' (проти натовпу) і 'post' (після зламу, за натовпом)."""
-    return {k: shadow_stats([r for r in rows if (r.get('kind') or 'main') == k]) for k in ('main', 'post')}
+    return {k: shadow_stats([r for r in rows if (r.get('kind') or 'main') == k]) for k in ('main', 'post', 'sqz')}
 
 
 # ── 📉 ПІСЛЯ ЗЛАМУ: продовження руху за натовпом (22.12) ───────────────────
@@ -657,13 +664,83 @@ def post_plan(side: str, price: float, ps: Dict) -> Optional[Dict]:
             'risk_pct': risk / price * 100.0}
 
 
+# ── 🚀 ПІСЛЯ СКВІЗУ: вхід у бік натовпу на виснаженні руху (23.12) ───────
+def pump_exhausted(pump: Optional[Dict]) -> Optional[bool]:
+    """ЧИСТА: що каже Пампометр про вершину. True — 🔥 виснаження / 📉 падіння
+    (або бал виснаження ≥ SQZ_PUMP_EXH); False — рух ще живий (🚀 / 📈);
+    None — Пампометр монету не веде / даних немає (вирішує лише структура)."""
+    if not pump:
+        return None
+    stg = pump.get('stage')
+    if stg in ('exhaust', 'drop') or (_f(pump.get('exh'), 0) or 0) >= SQZ_PUMP_EXH:
+        return True
+    if stg in ('ignite', 'pump'):
+        return False
+    return None
+
+
+def sqz_step(prev: str, bars: List[Dict], side: str, t0: float, now: Optional[float] = None,
+             pump: Optional[Dict] = None) -> Dict:
+    """ЧИСТА: сценарій «після сквізу» на ЗАКРИТИХ 15m для входу в бік `side`
+    (= бік натовпу; для від'ємного фандінгу — SHORT після пампу).
+    🚀 sqz — сквіз триває; 🔥 sexh — вершина ≥ NO_EXT_BARS свічок не оновлюється
+    і Пампометр не каже, що рух ще живий; ⚡ sentry — після 🔥 свіже закриття 15m
+    за останнім свінгом (MSS) проти руху сквізу. Нова вершина після 🔥 — назад у 🚀.
+    → {'stage', 'why', 'st' (структура), 'exh_src'}."""
+    st = structure(bars or [], side, t0) if bars else {}
+    if st and st.get('mss_level') is None and st.get('ext_t') is not None:
+        # монотонний сквіз без свінгу до вершини → рівень зламу = останній «higher low»:
+        # мінімум (SHORT) / максимум (LONG) двох свічок перед вершиною
+        gi = next((i for i, b in enumerate(bars) if b['t'] == st['ext_t']), None)
+        if gi is not None and gi >= 2:
+            seg = bars[gi - 2:gi]
+            lvl = min(b['l'] for b in seg) if side == 'SHORT' else max(b['h'] for b in seg)
+            st = dict(st, mss_level=lvl, mss=False, mss_t=None)
+            for b in bars[gi + 1:]:
+                if (b['c'] < lvl) if side == 'SHORT' else (b['c'] > lvl):
+                    st['mss'], st['mss_t'] = True, b['t']
+                    break
+    out = {'stage': prev if prev in SQZ else 'sqz', 'why': '', 'st': st, 'exh_src': None}
+    if not st or st.get('ext') is None:
+        out['why'] = 'чекаємо 15m-свічки'
+        return out
+    top = 'вершина' if side == 'SHORT' else 'дно'
+    ne = st.get('no_ext') or 0
+    pe = pump_exhausted(pump)
+    if ne < NO_EXT_BARS:
+        if prev == 'sexh':
+            out['stage'], out['why'] = 'sqz', f'нова {top} {st["ext"]:.6g} — сквіз продовжився'
+        else:
+            out['why'] = f'{top} {st["ext"]:.6g} оновлюється — сквіз ще триває'
+        return out
+    if pe is False:
+        out['stage'] = 'sqz'
+        out['why'] = f'{top} {st["ext"]:.6g} стоїть {ne} св., але Пампометр: рух ще живий'
+        return out
+    src = 'pump' if pe else 'structure'
+    out['exh_src'] = src
+    fresh = st.get('mss_t') is not None and (now is None or now - st['mss_t'] <= MSS_FRESH_SEC)
+    if prev == 'sexh' and st.get('mss') and fresh:
+        out['stage'] = 'sentry'
+        out['why'] = ('злам 15m: закриття за свінгом '
+                      + (f'{st["mss_level"]:.6g}' if st.get('mss_level') else '')
+                      + ' після виснаження сквізу')
+        return out
+    out['stage'] = 'sexh'
+    out['why'] = (f'{top} {st["ext"]:.6g} не оновлюється {ne} св. 15m'
+                  + (' · Пампометр: 🔥 виснаження' if src == 'pump' else ' · за структурою')
+                  + ' — чекаємо злам 15m')
+    return out
+
+
 # ── рушій ──────────────────────────────────────────────────────────────────
 class FundingWatch:
     def __init__(self, db=None, get_symbols: Callable = None, tickers: Callable = None,
                  fetch_bars: Callable = None, fetch_ls: Callable = None,
                  fetch_fhist: Callable = None, threshold: Callable = None,
-                 log: Callable = None):
+                 log: Callable = None, pump: Callable = None):
         self._db = db
+        self._pump = pump
         self._get_symbols = get_symbols or (lambda: [])
         self._tickers = tickers or (lambda: {})
         self._fetch_bars = fetch_bars or (lambda s: [])
@@ -675,7 +752,8 @@ class FundingWatch:
         self._coins: Dict[str, Dict] = {}
         self._shadow: List[Dict] = []
         self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT,
-                          'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES)}
+                          'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES),
+                          'sqz_sides': list(SQZ_SIDES)}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -697,7 +775,7 @@ class FundingWatch:
                 s = json.loads(s)
             if isinstance(s, dict):
                 self._settings.update({k: v for k, v in s.items()
-                                       if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides')})
+                                       if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides')})
         except Exception:
             pass
         try:
@@ -731,7 +809,7 @@ class FundingWatch:
                     # 22.12: старий запис, що потрапив у моніторинг, не досягнувши
                     # порогу (до 22.12 c) → назад у «збираємо дані»
                     fm = _f(c.get('fmax'))
-                    if (c.get('promoted') and c.get('stage') not in ('entry', 'exit') + POST
+                    if (c.get('promoted') and c.get('stage') not in ('entry', 'exit') + POST + SQZ
                             and (fm is None or abs(fm) < self.show_min() - 1e-9)):
                         c['promoted'] = False
                         c.pop('promoted_at', None)
@@ -794,12 +872,12 @@ class FundingWatch:
 
     def sides(self, key: str) -> Tuple[str, ...]:
         v = self._settings.get(key)
-        dfl = MAIN_SIDES if key == 'main_sides' else POST_SIDES
+        dfl = {'main_sides': MAIN_SIDES, 'sqz_sides': SQZ_SIDES}.get(key, POST_SIDES)
         out = tuple(x for x in (v if isinstance(v, (list, tuple)) else dfl) if x in ('LONG', 'SHORT'))
         return out
 
     def update_settings(self, patch: Dict) -> Dict:
-        for k in ('main_sides', 'post_sides'):
+        for k in ('main_sides', 'post_sides', 'sqz_sides'):
             if k in (patch or {}) and isinstance(patch[k], (list, tuple)):
                 self._settings[k] = [x for x in ('LONG', 'SHORT') if x in patch[k]]
         if 'enabled' in (patch or {}):
@@ -904,7 +982,7 @@ class FundingWatch:
     def _promote(self, c: Dict, rate, now: float) -> None:
         if c.get('promoted') or not promote_ok(rate, self.show_min()):
             return
-        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE + POST) >= MAX_COINS:
+        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE + POST + SQZ) >= MAX_COINS:
             return
         c['promoted'], c['promoted_at'] = True, now
         c['px0'] = (c['samples'][-1][2] if c.get('samples') and len(c['samples'][-1]) > 2 else None)
@@ -991,6 +1069,10 @@ class FundingWatch:
                 rate = m.get('rate')
                 if c.get('crowd') is None:
                     c['crowd'] = crowd_side(rate if rate is not None else c.get('entry_thr'))
+                if c['stage'] in SQZ:
+                    c['view'] = dict(c.get('view') or {}, m=m)
+                    self._sqz_decide(c, m, now)
+                    return
                 if c['stage'] in POST:
                     v = c.get('view') or {}
                     c['view'] = dict(v, m=m)          # 23.12: OI / ціна живі й після зламу
@@ -1072,6 +1154,16 @@ class FundingWatch:
         if kind == 'trend' and c.get('crowd') not in self.sides('post_sides'):
             kind = 'side_off'
         self._stats['brk_' + kind] = self._stats.get('brk_' + kind, 0) + 1
+        if kind == 'squeezed' and c.get('crowd') in self.sides('sqz_sides'):
+            # 🚀 23.12: сквіз пройшов без нас — шукаємо вхід у бік натовпу на виснаженні
+            self._stats['sqz_started'] = self._stats.get('sqz_started', 0) + 1
+            c['sqz'] = {'t': now, 'side': c.get('crowd'), 'px0': self._px0(c), 'sqz_px': m.get('price'),
+                        'move': mv, 'thr': c.get('entry_thr'), 'rate': m.get('rate')}
+            c['side'] = c.get('crowd')
+            c.pop('trade', None)
+            self._set_stage(c, 'sqz', now, why + f' · ціна пішла проти натовпу {mv:+.2f}% (сквіз) — '
+                            f'чекаємо виснаження руху для входу {c["side"]}')
+            return True
         if kind != 'trend':
             tail = {'squeezed': ' · ціна вже пішла проти натовпу — сквіз пройшов без нас',
                     'flat': ' · ціна стоїть — продовження немає',
@@ -1158,6 +1250,80 @@ class FundingWatch:
             why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
         self._set_stage(c, nxt, now, why)
 
+    def _pump_view(self, S):
+        try:
+            if self._pump:
+                return self._pump(S)
+            mod = sys.modules.get('detection.pump_phase')
+            pr = mod.get_pump_radar() if mod else None
+            return (pr.view([S]) or {}).get(S) if pr else None
+        except Exception:
+            return None
+
+    def _sqz_decide(self, c, m, now):
+        """🚀 23.12: після сквізу → вхід у бік натовпу на виснаженні (лише тінь)."""
+        q = c.get('sqz') or {}
+        side = c['side'] = q.get('side') or c.get('crowd')
+        px = m.get('price')
+        if c['stage'] == 'sentry':
+            plo, phi = c.pop('px_lo', px), c.pop('px_hi', px)
+            tr = c.get('trade') or {}
+            if px and tr:
+                tr['r'] = result_r(side, tr, px)
+                tr['mfe_r'] = max(tr.get('mfe_r') or 0.0,
+                                  result_r(side, tr, plo if side == 'SHORT' else phi) or 0.0)
+                why_k, why = exit_step(side, tr, px, plo, phi, None, None)
+                if not why_k and now - (tr.get('t') or now) >= SHADOW_SEC:
+                    why_k, why = 'time', 'тінь 24 год завершена'
+                if why_k:
+                    if why_k == 'tp':
+                        why = f'ціль {TARGET_R:g}R досягнута — вхід на виснаженні відпрацював'
+                    elif why_k == 'sl':
+                        why = 'стоп: сквіз оновив ' + ('вершину' if side == 'SHORT' else 'дно')
+                    exit_px = tr['sl'] if why_k == 'sl' else (tr['tp'] if why_k == 'tp' else px)
+                    tr['res'], tr['r'], tr['exit'], tr['exit_t'] = why_k, result_r(side, tr, exit_px), exit_px, now
+                    self._set_stage(c, 'exit', now, why + f' · {tr["r"]:+.2f}R')
+                    self._shadow.append(dict(tr, symbol=c['symbol'], side=side))
+                    self._shadow = self._shadow[-SHADOW_MAX:]
+            return
+        c.pop('px_lo', None)
+        c.pop('px_hi', None)
+        if now - (q.get('t') or now) > SQZ_SEC:
+            self._set_stage(c, 'invalid', now, 'після сквізу 48 год без входу')
+            return
+        pump = self._pump_view(c['symbol'])
+        ss = sqz_step(c['stage'], c.get('bars') or [], side, q.get('t') or now, now, pump)
+        st = ss.get('st') or {}
+        q['view'] = {k: st.get(k) for k in ('ext', 'ext_t', 'no_ext', 'mss', 'mss_t', 'mss_level', 'atr')}
+        q['pump'] = {k: (pump or {}).get(k) for k in ('stage', 'exh')} if pump else None
+        q['exh_src'] = ss.get('exh_src')
+        nxt, why = ss.get('stage') or c['stage'], ss.get('why') or ''
+        if nxt == c['stage']:
+            return
+        if nxt == 'sqz':
+            # сквіз продовжився — тихо назад (стан, без рядка в лозі)
+            c['stage'] = 'sqz'
+            self._ev(c, now, 'sqz', why)
+            self._dirty = True
+            return
+        if nxt == 'sentry':
+            plan = entry_plan(side, px, st)
+            if not plan:
+                return
+            plan['tp1'] = _f(q.get('px0'))
+            fh = fund_history_stats(c.get('fhist'), m.get('rate'))
+            vv = volume_view(c.get('bars') or [], side)
+            _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
+            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, {},
+                                   plan, c.get('added_at'), c.get('stage_t'), _oi)
+            snap.update({'kind': 'sqz', 'sqz_t': q.get('t'), 'move': q.get('move'),
+                         'exh_src': q.get('exh_src'), 'pump_stage': (pump or {}).get('stage'),
+                         'pump_exh': (pump or {}).get('exh')})
+            c['trade'] = dict(plan, t=now, kind='sqz', rate=m.get('rate'), mfe_r=0.0, snap=snap)
+            self._persist_at = 0
+            why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
+        self._set_stage(c, nxt, now, why)
+
     def _ev(self, c, now, stage, why):
         c.setdefault('events', []).append({'t': now, 'stage': stage, 'why': why})
         c['events'] = c['events'][-EVENTS_MAX:]
@@ -1213,20 +1379,21 @@ class FundingWatch:
                              'fmax_t': c.get('fmax_t'), 'promoted_at': c.get('promoted_at'),
                              'rate_now': (c['samples'][-1][1] if c['samples'] else None),
                              'restored': bool(c.get('restored')), 'spark': spark,
-                             'post': c.get('post'), 'repeat': c.get('repeat') or 0})
+                             'post': c.get('post'), 'sqz': c.get('sqz'), 'repeat': c.get('repeat') or 0})
             sh = list(self._shadow)
             sigs = [dict(c['trade'], symbol=S, side=c.get('side'), open=True)
                     for S, c in self._coins.items()
-                    if c.get('trade') and c.get('stage') in ('entry', 'pentry')]
+                    if c.get('trade') and c.get('stage') in ('entry', 'pentry', 'sentry')]
         sigs = sorted(sigs + [dict(x) for x in sh if x.get('snap')],
                       key=lambda x: -(x.get('t') or 0))[:30]
-        order = {k: i for i, k in enumerate(('pentry', 'entry', 'pull', 'pre', 'brk', 'accum', 'watch',
-                                             'exit', 'invalid'))}
+        order = {k: i for i, k in enumerate(('pentry', 'sentry', 'entry', 'pull', 'sexh', 'pre', 'brk', 'sqz',
+                                             'accum', 'watch', 'exit', 'invalid'))}
         rows.sort(key=lambda r: (order.get(r['stage'], 9), -(r['sc'].get('score') or 0)))
         cnt = {k: sum(1 for r in rows if r['stage'] == k) for k in STAGES}
         pre.sort(key=lambda x: -abs(x.get('rate') or 0))
         return {'ok': True, 'enabled': self.is_enabled(), 'rows': rows, 'counts': cnt,
                 'main_sides': list(self.sides('main_sides')), 'post_sides': list(self.sides('post_sides')),
+                'sqz_sides': list(self.sides('sqz_sides')),
                 'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh), 'shadow_kind': shadow_by_kind(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
@@ -1243,7 +1410,7 @@ class FundingWatch:
         with self._lock:
             rows = [dict(x) for x in self._shadow]
             rows += [dict(c['trade'], symbol=S, side=c.get('side'), res='open')
-                     for S, c in self._coins.items() if c.get('trade') and c.get('stage') in ('entry', 'pentry')]
+                     for S, c in self._coins.items() if c.get('trade') and c.get('stage') in ('entry', 'pentry', 'sentry')]
         for r in rows:
             for k, v in (r.pop('snap', None) or {}).items():
                 r['s_' + k] = v

@@ -3244,7 +3244,7 @@ def register_api_routes(app):
         """Тумблер рушія і поріг моніторингу: {enabled, show_min_pct}."""
         try:
             data = request.get_json(silent=True) or {}
-            st = _fwatch().update_settings({k: data[k] for k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides')
+            st = _fwatch().update_settings({k: data[k] for k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides')
                                              if k in data})
             return jsonify({'ok': True, 'settings': st, 'saved': bool(st.get('saved', True))})
         except Exception as e:

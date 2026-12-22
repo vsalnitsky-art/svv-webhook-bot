@@ -324,7 +324,7 @@ def test_ui_funding_gradient_and_countdown():
     assert 'ff-fundnext' in r                                     # відлік до виплати — той самий тікер
     row = _HTML[_HTML.index('function _fwRowHTML'):_HTML.index('function fwRender')]
     assert '_fwFundCell(r)' in row and '_fwNextCell(r.next_ms)' in row
-    assert '⏳ До виплати' in _HTML and 'colspan="15"' in _HTML
+    assert '⏳ До виплати' in _HTML and 'colspan="16"' in _HTML
     assert '.fw-fund-bar>i{' in _HTML and 'linear-gradient' in _HTML[_HTML.index('.fw-fund-bar>i{'):][:200]
     assert 'fwSaveShowMin' in _HTML and 'show_min_pct' in _HTML
     print('✓ фандінг із градієнтом (старт · зараз · макс) і відлік до виплати')

@@ -4290,6 +4290,24 @@ def _fund_post_view(p):
     return out
 
 
+_FUND_SQZ_KEYS = ('ext', 'no_ext', 'mss', 'mss_t', 'mss_level')
+
+
+def _fund_sqz_view(q):
+    """ЧИСТА (23.12): стан «після сквізу» → вершина, свічок без нової, рівень зламу,
+    Пампометр (етап / бал виснаження), рух сквізу."""
+    if not isinstance(q, dict):
+        return None
+    v = q.get('view') or {}
+    out = {k: v.get(k) for k in _FUND_SQZ_KEYS}
+    out['move'] = q.get('move')
+    out['exh_src'] = q.get('exh_src')
+    pm = q.get('pump') if isinstance(q.get('pump'), dict) else None
+    out['pump_stage'] = pm.get('stage') if pm else None
+    out['pump_exh'] = pm.get('exh') if pm else None
+    return out
+
+
 def fund_rows(rows):
     """ЧИСТА: рядки рушія `funding_watch.state()` → стислий вигляд для інфосайту
     (ті самі числа, що таблиця бота; хронологія, графіки й службові поля — ні)."""
@@ -4316,6 +4334,7 @@ def fund_rows(rows):
                     'pctl': (r.get('fh') or {}).get('pctl'), 'streak': (r.get('fh') or {}).get('streak') or 0,
                     'st': {k: (r.get('st') or {}).get(k) for k in _FUND_ST_KEYS},
                     'post_v': _fund_post_view(r.get('post')),
+                    'sqz': bool(r.get('sqz')), 'sqz_v': _fund_sqz_view(r.get('sqz')),
                     'vol_x': (r.get('vv') or {}).get('vol_x'), 'press': (r.get('vv') or {}).get('press'),
                     'vol24h': r.get('vol24h'),
                     'events': [{'t': e.get('t'), 'stage': e.get('stage'), 'why': e.get('why')}
