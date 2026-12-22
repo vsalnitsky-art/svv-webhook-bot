@@ -198,6 +198,40 @@ def test_score_orbit_does_not_inflate_tables():
     print('✓ орбіта SCORE не роздуває таблицю (смуга не блимає)')
 
 
+def test_entry_signal_snapshot_is_recorded():
+    """📸 22.12: сигнал на вхід зафіксовано — коли, ціна, загальна картина."""
+    mk = _Mkt()
+    e = mk.eng()
+    _squeeze(mk, e)
+    c = e._coins['ABCUSDT']
+    sn = c['trade']['snap']
+    assert sn['t'] == c['trade']['t'] and sn['price'] == c['trade']['entry']
+    for k in ('rate', 'oi_1h', 'p_1h', 'basis', 'crowd_share', 'no_ext', 'mss_level',
+              'score', 'pre_t', 'entry', 'sl', 'tp'):
+        assert k in sn, k
+    assert sn['pre_t'] and sn['pre_t'] <= sn['t'] and sn['side'] == 'LONG' and sn['crowd'] == 'SHORT'
+    st = e.state(mk.now)
+    assert st['signals'] and st['signals'][0]['open'] and st['signals'][0]['snap']['price'] == sn['price']
+    rows = e.export_rows()
+    assert rows[-1]['res'] == 'open' and rows[-1]['s_price'] == sn['price'] and 'snap' not in rows[-1]
+    assert set('s_' + k for k in fw.SNAP_KEYS) <= set(rows[-1])
+    assert "'time_utc'" in _APP and 'SNAP_KEYS' in _APP
+    print('✓ 📸 сигнал на вхід: час, ціна, картина; у стані й CSV')
+
+
+def test_charts_live_in_the_dropdown_and_rows_patch_in_place():
+    """22.12: графіки — у випадаючому рядку; таблиця оновлює рядки на місці."""
+    a = _HTML.index('function _fwRowHTML(r) {')
+    b = _HTML.index('function fwRender(force) {')
+    assert '_fwSpark' not in _HTML[a:b]                       # у рядку таблиці графіків немає
+    d = _HTML.index('function _fwDetail(r, cols) {')
+    assert '_fwCharts(r)' in _HTML[d:d + 3000] and '_fwSnapHTML(r.trade)' in _HTML[d:d + 3000]
+    r = _HTML[b:_HTML.index('async function fwLoad(force)')]
+    assert '_fwPatch(' in r and 'added_at' in r               # оновлення на місці, стабільний порядок
+    assert 'id="fw-signals"' in _HTML
+    print('✓ графіки у випадаючому рядку, рядки оновлюються на місці')
+
+
 if __name__ == '__main__':
     n = 0
     for k, f in list(globals().items()):

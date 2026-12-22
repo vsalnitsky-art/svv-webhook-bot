@@ -3220,8 +3220,15 @@ def register_api_routes(app):
                 return jsonify({'ok': True, 'rows': rows})
             import csv
             import io
-            cols = ['symbol', 'side', 't', 'entry', 'sl', 'tp', 'risk_pct', 'score', 'rate',
-                    'res', 'r', 'mfe_r', 'exit', 'exit_t']
+            from detection.funding_watch import SNAP_KEYS
+            cols = ['symbol', 'side', 't', 'time_utc', 'entry', 'sl', 'tp', 'risk_pct', 'score',
+                    'rate', 'res', 'r', 'mfe_r', 'exit', 'exit_t'] + ['s_' + k for k in SNAP_KEYS]
+            from datetime import datetime, timezone
+            for r in rows:
+                try:
+                    r['time_utc'] = datetime.fromtimestamp(float(r.get('t')), timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+                except Exception:
+                    r['time_utc'] = ''
             buf = io.StringIO()
             w = csv.writer(buf)
             w.writerow(cols)

@@ -402,6 +402,38 @@ def entry_plan(side: str, price: float, st: Dict) -> Optional[Dict]:
     return {'entry': price, 'sl': sl, 'tp': tp, 'risk_pct': risk / price * 100.0}
 
 
+SNAP_KEYS = ('price', 'rate', 'f_1h', 'pctl', 'streak', 'oi_1h', 'oi_4h', 'p_1h', 'p_4h',
+             'basis', 'basis_1h', 'crowd_share', 'no_ext', 'sweep', 'mss_level', 'ext',
+             'vol_x', 'press', 'score', 'band', 'accum_t', 'pre_t', 'age_min', 'oi_usd')
+
+
+def signal_snapshot(side, crowd, now, m, fh, ls, st, vv, sc, plan, added_at=None,
+                    stage_t=None, oi_usd=None) -> Dict:
+    """📸 22.12: ЗАГАЛЬНА КАРТИНА в момент сигналу на вхід (ЧИСТА) — коли,
+    за якою ціною і що бачив алгоритм: фандінг, OI, ціна, базис, L/S, структура,
+    обсяг, бал і рівні плану."""
+    m, fh, st, vv, sc = m or {}, fh or {}, st or {}, vv or {}, sc or {}
+    buy = _f((ls or {}).get('buy'))
+    share = None if buy is None else (1 - buy if crowd == 'SHORT' else buy)
+    stage_t = stage_t or {}
+    out = {'t': now, 'side': side, 'crowd': crowd,
+           'price': _f(m.get('price')), 'rate': _f(m.get('rate')), 'f_1h': _f(m.get('f_1h')),
+           'pctl': _f(fh.get('pctl')), 'streak': fh.get('streak'),
+           'oi_1h': _f(m.get('oi_1h')), 'oi_4h': _f(m.get('oi_4h')),
+           'p_1h': _f(m.get('p_1h')), 'p_4h': _f(m.get('p_4h')),
+           'basis': _f(m.get('basis')), 'basis_1h': _f(m.get('basis_1h')),
+           'crowd_share': share, 'no_ext': st.get('no_ext'), 'sweep': bool(st.get('sweep')),
+           'mss_level': _f(st.get('mss_level')), 'ext': _f(st.get('ext')),
+           'vol_x': _f(vv.get('vol_x')), 'press': _f(vv.get('press')),
+           'score': sc.get('score'), 'band': sc.get('band'),
+           'accum_t': stage_t.get('accum'), 'pre_t': stage_t.get('pre'),
+           'age_min': round((now - added_at) / 60.0, 1) if added_at else None,
+           'oi_usd': _f(oi_usd)}
+    if plan:
+        out.update({k: plan.get(k) for k in ('entry', 'sl', 'tp', 'risk_pct')})
+    return out
+
+
 def exit_step(side: str, plan: Dict, price: float, lo: float, hi: float, rate,
               entry_thr: float) -> Tuple[Optional[str], str]:
     """Після ВХОДУ: ціль 2R / стоп / дисбаланс знято (фіксація в плюсі)."""
@@ -708,7 +740,11 @@ class FundingWatch:
                     plan = entry_plan(side, m.get('price'), st)
                     if not plan:
                         continue
-                    c['trade'] = dict(plan, t=now, score=sc['score'], rate=rate, mfe_r=0.0)
+                    _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
+                    snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, sc,
+                                           plan, c.get('added_at'), c.get('stage_t'), _oi)
+                    c['trade'] = dict(plan, t=now, score=sc['score'], rate=rate, mfe_r=0.0, snap=snap)
+                    self._persist_at = 0   # 📸 сигнал записуємо в БД одразу
                     why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
                 self._set_stage(c, nxt, now, why)
 
@@ -755,17 +791,29 @@ class FundingWatch:
                              'vol24h': c.get('vol24h'), 'next_ms': c.get('next_ms'),
                              'restored': bool(c.get('restored')), 'spark': spark})
             sh = list(self._shadow)
+            sigs = [dict(c['trade'], symbol=S, side=c.get('side'), open=True)
+                    for S, c in self._coins.items()
+                    if c.get('trade') and c.get('stage') == 'entry']
+        sigs = sorted(sigs + [dict(x) for x in sh if x.get('snap')],
+                      key=lambda x: -(x.get('t') or 0))[:30]
         order = {k: i for i, k in enumerate(('entry', 'pre', 'accum', 'watch', 'exit', 'invalid'))}
         rows.sort(key=lambda r: (order.get(r['stage'], 9), -(r['sc'].get('score') or 0)))
         cnt = {k: sum(1 for r in rows if r['stage'] == k) for k in STAGES}
         return {'ok': True, 'enabled': self.is_enabled(), 'rows': rows, 'counts': cnt,
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh),
-                'shadow_last': sh[-8:][::-1], 'server_now': now, 'stages': STAGE_UA,
+                'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
 
     def export_rows(self) -> List[Dict]:
+        """Тінь входів + ВІДКРИТІ сигнали; знімок 📸 розкладено в колонки `s_*`."""
         with self._lock:
-            return [dict(x) for x in self._shadow]
+            rows = [dict(x) for x in self._shadow]
+            rows += [dict(c['trade'], symbol=S, side=c.get('side'), res='open')
+                     for S, c in self._coins.items() if c.get('trade') and c.get('stage') == 'entry']
+        for r in rows:
+            for k, v in (r.pop('snap', None) or {}).items():
+                r['s_' + k] = v
+        return sorted(rows, key=lambda x: x.get('t') or 0)
 
     # ── потік ─────────────────────────────────────────────────────────────
     def _run(self):
