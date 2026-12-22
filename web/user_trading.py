@@ -225,6 +225,11 @@ def register_user_trading(app):
     def _out(r, owner):
         return jsonify({**{k: v for k, v in r.items() if k != 'code'}, 'owner': owner}), r.get('code', 200)
 
+    def _pw_ok(u, d):
+        """🔐 22.12: зміна ключів — лише з паролем акаунта (крадений токен
+        сторінки або відкрита чужа вкладка ключі не підмінять і не видалять)."""
+        return password_ok(u, (d or {}).get('password'))
+
     @app.route('/api/me/keys', methods=['GET', 'POST'])
     def api_me_keys():
         u = _me()
@@ -233,6 +238,9 @@ def register_user_trading(app):
             return _deny(u)
         if request.method == 'POST':
             d = request.get_json(silent=True) or {}
+            if not _pw_ok(u, d):
+                return _out({'ok': False, 'code': 403, 'need_password': True,
+                             'error': 'Підтвердіть дію паролем від акаунта'}, own)
             k, sc = d.get('api_key') or '', d.get('api_secret') or ''
             r = m.save(k, sc) if own == 'bot' else m.save(u.id, k, sc)
             return _out(r, own)
@@ -244,7 +252,11 @@ def register_user_trading(app):
         own, m = _keys_mod(u)
         if m is None:
             return _deny(u)
-        return _out(m.clear() if own == 'bot' else m.clear(u.id), own)
+        d = request.get_json(silent=True) or {}
+        if not _pw_ok(u, d):
+            return _out({'ok': False, 'code': 403, 'need_password': True,
+                         'error': 'Підтвердіть дію паролем від акаунта'}, own)
+        return _out(m.clear() if own == 'bot' else m.clear(u.id, force=bool(d.get('force'))), own)
 
     @app.route('/api/me/keys/test', methods=['POST'])
     def api_me_keys_test():
@@ -588,6 +600,18 @@ def register_user_trading(app):
         r = _TO.close_position(tm, _norm_symbol(d.get('symbol')), bk, pct=d.get('pct'),
                                qty=d.get('qty'), log_sink=sink)
         return jsonify(r), (200 if r.get('ok') else 400)
+
+
+def password_ok(u, pw) -> bool:
+    """🔐 ЧИСТА над хешем: пароль акаунта збігається (порожній — ні)."""
+    pw = str(pw or '')
+    if u is None or not pw:
+        return False
+    try:
+        from werkzeug.security import check_password_hash
+        return bool(check_password_hash(getattr(u, 'password_hash', '') or '', pw))
+    except Exception:
+        return False
 
 
 def term_owner(u) -> str:

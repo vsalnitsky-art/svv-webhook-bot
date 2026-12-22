@@ -29,7 +29,10 @@ def test_one_card_with_tabs():
     assert '"log"' not in tabs
     rt = _fn(js, 'renderTrade')
     # PAPER переноситься всередину, а не малюється вдруге
-    assert 'ppDock($("#ut-pp-host"))' in rt and 'data-utpanel="paper"' in rt
+    # 22.12: перенос робить ppDockActive (тестова книга → #ut-pp-host, реальна → #ut-pp-real-host)
+    assert 'ppDockActive()' in rt and 'data-utpanel="paper"' in rt
+    act = _fn(js, 'ppDockActive')
+    assert '$("#ut-pp-host")' in act and '$("#ut-pp-real-host")' in act
     # перебудова каркаса спершу забирає PAPER (інакше innerHTML знищив би блок)
     assert rt.index('ppDock(null)') < rt.index('body.innerHTML')
     dock = _fn(js, 'ppDock')
@@ -41,13 +44,14 @@ def test_one_card_with_tabs():
 def test_no_duplicate_paper_tables():
     js = _src('infosite/js/app.js')
     real = _fn(js, 'utRealHTML')
-    # вкладка реального рахунку — лише реальні угоди
-    assert 'utPosRows(d.positions, "real")' in real
+    # 22.12: шапка реального рахунку — без власних таблиць (таблиці дає той самий
+    # блок P&L, що й тестовий рахунок, з даними реальної книги)
+    assert 'utPosRows(' not in real and '<table' not in real
     assert 'shadow_positions' not in real and 'shadow_closed' not in real
     assert 'function utHTML(' not in js
-    # дії ➕ / ✕ для власних тестових угод — у самому блоці PAPER
+    # дії ➕ / ✕ — у самому блоці P&L, книга з активної вкладки
     op = _fn(js, 'ppRenderOpen')
-    assert 'PP.src === "own"' in op and 'data-utclose=' in op and 'data-utbook="paper"' in op
+    assert 'PP.src === "own"' in op and 'data-utclose=' in op and 'data-utbook="\' + bk + \'"' in op
     assert 'id="pp-open-act"' in _src('infosite/index.html')
 
 
@@ -75,11 +79,13 @@ def test_open_bar_beside_period_and_log_after_closed_1512():
     assert html.index('id="pp-closed-body"') < html.index('id="pp-log-slot"') < html.index('</section>', html.index('id="pp-closed-body"'))
     js = _src('infosite/js/app.js')
     dock = _fn(js, 'ppDock')
-    assert '#pp-open-slot' in dock and 'utOpenBar("paper")' in dock
+    # 22.12: бар відкриття — книги тієї вкладки, де стоїть блок (тестова / реальна)
+    assert '#pp-open-slot' in dock and 'utOpenBar(host.id === "ut-pp-real-host" ? "real" : "paper")' in dock
     ex = _fn(js, 'utPaperExtrasPaint')
     assert 'visibility' in ex and '#pp-log-slot' in ex and 'utLogBlock' in ex
-    real = _fn(js, 'utRealHTML')
-    assert real.index('Закриті реальні угоди') < real.index('utLogBlock(d)')
+    # журнал — після закритих угод (той самий #pp-log-slot і для реальної книги)
+    html = _src('infosite/index.html')
+    assert html.index('id="pp-closed-body"') < html.index('id="pp-log-slot"')
 
 
 def test_user_paper_price_without_keys_1512():

@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0b0f14">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <script>/* 🛡 22.12: сторінку не можна вбудувати в чужий сайт (clickjacking) */
+    if (window.top !== window.self) { try { window.top.location = window.location.href; } catch (e) { document.documentElement.style.display = "none"; } }</script>
   <meta name="description" content="VSV — професійний термінал для аналізу криптовалютного ринку, сигналів і тестових угод.">
   <title>VSV — Trading Terminal</title>
   <link id="site-favicon" rel="icon" type="image/svg+xml" href="img/logo-vector.svg?v=325">
@@ -11,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=374">
+  <link rel="stylesheet" href="css/style.css?v=375">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -125,7 +128,7 @@
         <span class="hero-mark"><img src="img/logo-vector.svg?v=325" alt="VSV"></span>
         <p class="hero-kicker">PROFESSIONAL CRYPTO TERMINAL</p>
         <h1 class="hero-title">Ваш ринок.<br><span>Ваші правила.</span></h1>
-        <p class="hero-copy">Ваше рішення — першочергове. VSV не замінює ваше мислення, а лише підтверджує власний торговий задум фактами ринку. Незалежність думки, дисципліна й відповідальність за кожен вибір — це справжній шлях до зрілості трейдера та зростання капіталу. Якщо ж ви шукаєте бота, який думатиме замість вас, або гарантоване збагачення без власної роботи — не реєструйтеся.</p>
+        <p class="hero-copy">Рішення завжди за вами. VSV не думає замість вас і не обіцяє легких грошей — він перевіряє ваш задум фактами ринку: структурою, обсягом, ліквідністю. Ринок винагороджує не тих, хто вгадує, а тих, хто має систему, тримає дисципліну й відповідає за кожен свій вибір. VSV створено саме для такого шляху.</p>
         <p class="hero-deny" id="auth-deny" style="display:none"></p>
         <div class="hero-actions">
           <a id="hero-login" class="btn btn-primary" href="/login">Увійти в термінал</a>
@@ -363,7 +366,7 @@
     <div id="pp-anchor">
     <section class="card pp-card pm-pp" id="pp-card" style="display:none">
       <div class="pp-head">
-        <div class="pp-heading"><span class="pp-badge">PAPER</span><div><span class="pp-title" id="pp-title">P&amp;L · Тестові угоди</span><small id="pp-sub">Результати без реального ризику</small></div></div>
+        <div class="pp-heading"><span class="pp-badge" id="pp-badge">PAPER</span><div><span class="pp-title" id="pp-title">P&amp;L · Тестові угоди</span><small id="pp-sub">Результати без реального ризику</small></div></div>
         <div class="pp-src" id="pp-src" style="display:none"></div>
         <div class="pp-period" id="pp-period">
           <button type="button" data-p="today">Сьогодні</button><button type="button" data-p="7d">7Д</button><button type="button" data-p="30d">30Д</button><button type="button" data-p="all">Усе</button>
@@ -377,9 +380,10 @@
       </div>
       <div class="pp-kpis" id="pp-kpis"><div class="muted">Завантаження…</div></div>
       <div class="pp-es" id="pp-es" style="display:none"></div>
-      <div class="pp-section-head"><h3 class="pp-h"><svg class="h-ic h-ic-pulse"><use href="#i-chart"/></svg><span class="section-title">Відкриті тестові угоди</span><span class="count-badge" id="pp-open-n">0</span></h3><span class="pp-inline muted" id="pp-inline"></span></div>
+      <div class="pp-es pp-recon" id="pp-recon" style="display:none"></div>
+      <div class="pp-section-head"><h3 class="pp-h"><svg class="h-ic h-ic-pulse"><use href="#i-chart"/></svg><span class="section-title" id="pp-open-title">Відкриті тестові угоди</span><span class="count-badge" id="pp-open-n">0</span></h3><span class="pp-inline muted" id="pp-inline"></span></div>
       <div class="pp-wrap pp-trade-scroll" id="pp-open-body"><table class="pp-tbl" id="pp-open"><thead><tr><th>Монета</th><th>Бік</th><th class="r">Вхід</th><th class="r">Зараз</th><th class="r">PnL</th><th>Ціль</th><th>Стан</th><th class="r">Manual SL</th><th class="r">TP-1</th><th class="r">TP-2</th><th class="r">Таймер</th><th class="c" id="pp-open-bot" style="display:none" title="Увімкнено — бот контролює угоду (усі його правила виходу); вимкнено — угода закривається лише за вашими рівнями"><span class="th-ic-label"><svg aria-hidden="true"><use href="#i-bot"/></svg>Бот</span></th><th class="r" id="pp-open-act" style="display:none">Дія</th></tr></thead><tbody><tr><td colspan="11" class="muted">—</td></tr></tbody></table></div>
-      <h3 class="pp-h acc-h" id="pp-closed-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic h-ic-spin"><use href="#i-clock"/></svg><span class="section-title">Останні закриті тестові угоди</span><span class="count-badge" id="pp-closed-n">0</span><span class="pp-msg" id="pp-msg"></span><button type="button" class="tglink-btn tr-del ut-clear" id="pp-closed-clear" data-utclear="closed" data-utbook="paper" style="display:none"><svg aria-hidden="true"><use href="#i-trash"/></svg>Очистити</button><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></h3>
+      <h3 class="pp-h acc-h" id="pp-closed-head" role="button" tabindex="0" aria-expanded="false"><svg class="h-ic h-ic-spin"><use href="#i-clock"/></svg><span class="section-title" id="pp-closed-title">Останні закриті тестові угоди</span><span class="count-badge" id="pp-closed-n">0</span><span class="pp-msg" id="pp-msg"></span><button type="button" class="tglink-btn tr-del ut-clear" id="pp-closed-clear" data-utclear="closed" data-utbook="paper" style="display:none"><svg aria-hidden="true"><use href="#i-trash"/></svg>Очистити</button><span class="acc-caret" aria-hidden="true"><svg><use href="#i-chevron"/></svg></span></h3>
       <div class="pp-wrap pp-trade-scroll" id="pp-closed-body" style="display:none"><table class="pp-tbl" id="pp-closed"><thead><tr><th>Закрито</th><th>Монета</th><th>Бік</th><th class="r">Вхід</th><th class="r">Вихід</th><th class="r">PnL</th><th class="r" title="MFE — максимальний сприятливий рух ціни від входу">Пік</th><th>Причина</th><th class="r" id="pp-closed-act" style="display:none"></th></tr></thead><tbody></tbody></table></div>
       <div id="pp-log-slot"></div>
     </section>
@@ -402,15 +406,15 @@
     (function(){var k="vsv-info-theme",s=null;try{s=localStorage.getItem(k)}catch(e){}document.documentElement.setAttribute("data-theme",s||"dark");document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#theme-btn"))return;var c=document.documentElement.getAttribute("data-theme")||"dark",n=c==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(x){}})})();
   </script>
   <script src="js/vendor/lightweight-charts.js"></script>
-  <script src="js/demo.js?v=23"></script>
+  <script src="js/demo.js?v=24"></script>
   <script src="js/config.js?v=77"></script>
   <script src="js/version-sync.js?v=2"></script>
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=330"></script>
+  <script src="js/i18n-ui.js?v=331"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=381"></script>
+  <script src="js/app.js?v=382"></script>
   <script src="js/chart-pro.js?v=230"></script>
   <script src="js/chart-tools.js?v=285"></script>
   <script src="js/sessions.js?v=3"></script>

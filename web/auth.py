@@ -1595,6 +1595,49 @@ def admin_access_ok(u, via_token=False):
                 and not getattr(u, 'disabled', False) and not via_token)
 
 
+SEC_PERMISSIONS = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'
+SEC_HSTS = 'max-age=15552000; includeSubDomains'
+SEC_NO_STORE = ('/api/me', '/api/admin', '/api/info/paper', '/cabinet', '/admin')
+
+
+def security_headers_for(path, content_type, https):
+    """🛡 ЧИСТА (22.12): які заголовки захисту поставити на відповідь.
+    • усім — nosniff, Referrer-Policy, Permissions-Policy (і HSTS під https);
+    • HTML-сторінкам — заборона вбудовувати в чужі сторінки (clickjacking):
+      X-Frame-Options DENY + CSP frame-ancestors 'none';
+    • особистим даним (кабінет, ключі, угоди, адмінка) — Cache-Control no-store:
+      проміжні кеші й «Назад» у браузері їх не збережуть."""
+    path = path or '/'
+    out = {'X-Content-Type-Options': 'nosniff',
+           'Referrer-Policy': 'strict-origin-when-cross-origin',
+           'Permissions-Policy': SEC_PERMISSIONS}
+    if https:
+        out['Strict-Transport-Security'] = SEC_HSTS
+    if 'text/html' in str(content_type or ''):
+        out['X-Frame-Options'] = 'DENY'
+        out['Content-Security-Policy'] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+    if path.startswith(SEC_NO_STORE):
+        out['Cache-Control'] = 'no-store, private'
+        out['Pragma'] = 'no-cache'
+    return out
+
+
+def apply_security_headers(resp, path, https):
+    for k, v in security_headers_for(path, resp.headers.get('Content-Type'), https).items():
+        if k == 'Cache-Control' or k not in resp.headers:
+            resp.headers[k] = v
+    return resp
+
+
+def _is_https():
+    try:
+        if request.is_secure:
+            return True
+        return (request.headers.get('X-Forwarded-Proto') or '').split(',')[0].strip().lower() == 'https'
+    except Exception:
+        return False
+
+
 def _is_public(path):
     if path in _PUBLIC_EXACT:
         return True
@@ -1701,6 +1744,17 @@ def install_auth_gate(app):
                                     'reason': 'read-only account'}), 403
                 return abort(403)
         return None
+
+    @app.after_request
+    def _security_headers(resp):
+        # 🛡 22.12: заголовки захисту для КОЖНОЇ відповіді бота (сторінки,
+        # інфосайт /info, API). Без вбудовування в чужі сторінки (clickjacking),
+        # без вгадування типу файлу, без кешу особистих даних.
+        try:
+            apply_security_headers(resp, request.path or '/', _is_https())
+        except Exception:
+            pass
+        return resp
 
     @app.after_request
     def _usage_track(resp):

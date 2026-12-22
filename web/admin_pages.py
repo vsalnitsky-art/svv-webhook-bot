@@ -212,7 +212,7 @@ function roleBadge(u){return u.is_admin?'<span class="badge b-adm">адмін</s
 # адмін-сторінки перекладаються за обраною мовою (вибір — #top-language).
 I18N_SCRIPTS = ''.join(f'<script src="/info/js/{n}"></script>' for n in (
     'config.js?v=77', 'version-sync.js?v=2', 'i18n-dictionaries.js?v=276',
-    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=330',
+    'i18n-patterns.js?v=275', 'i18n-market.js?v=275', 'i18n-ui.js?v=331',
     'i18n.js?v=275'))
 
 
@@ -572,20 +572,32 @@ async function kload(){
   const el=document.getElementById('kst');if(!el)return;
   try{const k=await j('/api/me/keys');
     if(k.owner==='user'){el.innerHTML='<div class="kv"><span class="k">Ваші ключі</span><span class="v">'+(k.has_keys?'<span class="c-long">підключено</span>':'<span class="c-warn">не підключено</span>')+'</span>'+
-      (k.has_keys?'<span class="k">API Key</span><span class="v mono">'+esc(k.key_preview||'')+'</span>':'')+'</div>'+
+      (k.has_keys?'<span class="k">API Key</span><span class="v mono">'+esc(k.key_preview||'')+'</span>':'')+
+      (k.has_keys&&k.perm&&k.perm.contract?'<span class="k">Права ключа</span><span class="v">'+(k.perm.read_only?'<span class="c-short">лише читання</span>':'<span class="c-long">торгівля ✓</span>')+
+        ' · вивід <span class="c-long">✗ немає</span> · IP '+(k.perm.ip_bound?'<span class="c-long">прив\'язано</span>':'<span class="c-warn">не прив\'язано</span>')+'</span>':'')+'</div>'+
       (k.encryption_key_set===false?'<div class="alert warn" style="margin-top:8px">⚠️ На сервері не задано ENCRYPTION_KEY — зберегти ключі неможливо.</div>':'');return;}
     el.innerHTML='<div class="kv"><span class="k">Джерело</span><span class="v">'+esc(SRC[k.source]||k.source||'—')+'</span>'+
       '<span class="k">API Key</span><span class="v mono">'+esc(k.key_preview||'none')+'</span></div>'+
       (k.encryption_key_set?'':'<div class="alert warn" style="margin-top:8px">⚠️ На сервері не задано ENCRYPTION_KEY — зберегти ключі неможливо.</div>');
   }catch(e){el.textContent='⚠️ не вдалося завантажити';}}
+function kpw(){const p=document.getElementById('kp');const v=p?p.value:'';if(!v){msg('km','⚠️ Впишіть пароль від акаунта — це підтвердження дії',false);if(p)p.focus();}return v;}
 async function ksave(){
-  const k=document.getElementById('kk'),s=document.getElementById('ks');
-  const d=await post('/api/me/keys',{api_key:k.value.trim(),api_secret:s.value.trim()});
+  const k=document.getElementById('kk'),s=document.getElementById('ks'),pw=kpw();if(!pw)return;
+  msg('km','⏳ Перевіряємо ключ на біржі…',true);
+  const d=await post('/api/me/keys',{api_key:k.value.trim(),api_secret:s.value.trim(),password:pw});
+  document.getElementById('kp').value='';
   if(d.ok){k.value='';s.value='';msg('km','✅ '+(d.message||'Збережено'),true);kload();trload();}
   else msg('km','⚠️ '+(d.error||'не вдалося зберегти'),false);}
-async function kact(a){
-  if(a==='clear'&&!confirm(document.getElementById('kk').placeholder.indexOf('вашого')>=0?'Видалити ВАШІ ключі Bybit? Реальні угоди вашого Trade Manager зупиняться.':'Видалити ключі Bybit з бота?'))return;
-  const d=await j('/api/me/keys/'+a,{method:'POST'});
+async function kact(a,force){
+  let pw='';
+  if(a==='clear'){
+    if(!force&&!confirm(document.getElementById('kk').placeholder.indexOf('вашого')>=0?'Видалити ВАШІ ключі Bybit? Реальна торгівля вашого Trade Manager вимкнеться.':'Видалити ключі Bybit з бота?'))return;
+    pw=kpw();if(!pw)return;}
+  const d=await j('/api/me/keys/'+a,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a==='clear'?{password:pw,force:!!force}:{})});
+  if(a==='clear'){const p=document.getElementById('kp');if(p)p.value='';}
+  if(a==='clear'&&!d.ok&&d.open_real&&!force){
+    if(confirm((d.error||'')+'\n\nВсе одно видалити ключі?')){const p=document.getElementById('kp');if(p)p.value=pw;return kact('clear',true);}
+    msg('km','⚠️ '+(d.error||'не вдалося'),false);return;}
   if(a==='test') msg('km',d.ok?'✅ '+(d.message||'Ключі робочі'):'⚠️ '+(d.friendly||d.error||d.ret_msg||'перевірка не вдалась'),!!d.ok);
   else{msg('km',d.ok?'✅ '+(d.message||'Видалено'):'⚠️ '+(d.error||'не вдалося'),!!d.ok);kload();trload();}}
 async function grpLoad(){
@@ -633,6 +645,19 @@ def _access_html(c):
         return str(escape(txt))
     return (str(escape(txt[:m.start()])) + f'<span data-local-date="{int(ts)}">{escape(m.group(0))}</span>'
             + str(escape(txt[m.end():])))
+
+
+# 🔐 22.12: пояснення до ключів користувача — окремими реченнями (кожне перекладається)
+KEYS_NOTE_USER = (
+    'Ваші ключі працюють лише для вашого Trade Manager і лише на вашому рахунку.',
+    'Ключі бота не використовуються ніколи.',
+    'Ключі шифруються на сервері, відкритий текст не повертається.',
+    'Перед записом ключ перевіряється на біржі: ключ лише для читання або з правом виводу коштів не приймається.',
+    'Потрібні права: Read-Write, Contract → Orders + Positions.',
+    'Підключення й видалення — лише з паролем акаунта; про кожну зміну прийде повідомлення в Telegram.',
+    'Підключили ключ — реальна торгівля вмикається сама; видалили — вимикається.',
+    'Для тестових угод ключі не потрібні.',
+)
 
 
 def render_cabinet(c, info_url):
@@ -731,19 +756,19 @@ def render_cabinet(c, info_url):
                       '<div id="kst" class="note">⏳ …</div><div class="cab-stack" style="margin-top:12px">'
                       '<input class="inp" id="kk" type="password" autocomplete="off" spellcheck="false" placeholder="API Key з вашого Bybit">'
                       '<input class="inp" id="ks" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret з вашого Bybit">'
+                      '<input class="inp" id="kp" type="password" autocomplete="current-password" spellcheck="false" placeholder="Пароль від акаунта (підтвердження)">'
                       '<button class="btn btn-primary" onclick="ksave()">🔐 Підключити ключі</button>'
                       '<div class="btns two" style="margin-top:0"><button class="btn" onclick="kact(\'test\')">🔎 Перевірити</button>'
                       '<button class="btn btn-danger" onclick="kact(\'clear\')">🗑 Видалити мої ключі</button></div></div>'
                       '<div id="km" class="cab-msg"></div>'
-                      '<p class="note" style="margin:10px 0 0">Ваші ключі — лише для ВАШОГО Trade Manager: ними торгує тільки він '
-                      'і тільки на вашому рахунку. Ключі бота не використовуються ніколи. Шифруються на сервері, відкритий '
-                      'текст не повертається. Дозволи: Read + Trade (Unified Trading), без виводу коштів. '
-                      'Для тестових угод ключі не потрібні.</p></section>')
+                      '<p class="note kn" style="margin:10px 0 0">'
+                      + ''.join('<span>' + x + '</span> ' for x in KEYS_NOTE_USER) + '</p></section>')
         if adm:
             trade += ('<section class="card" id="keys"><div class="card-h">🔐 API-ключі біржі (Bybit)<span class="r">ключі БОТА</span></div>'
                       '<div id="kst" class="note">⏳ …</div><div class="cab-stack" style="margin-top:12px">'
                       '<input class="inp" id="kk" type="password" autocomplete="off" spellcheck="false" placeholder="API Key">'
                       '<input class="inp" id="ks" type="password" autocomplete="off" spellcheck="false" placeholder="API Secret">'
+                      '<input class="inp" id="kp" type="password" autocomplete="current-password" spellcheck="false" placeholder="Пароль від акаунта (підтвердження)">'
                       '<button class="btn btn-primary" onclick="ksave()">🔐 Зашифрувати і зберегти</button>'
                       '<div class="btns two" style="margin-top:0"><button class="btn" onclick="kact(\'test\')">🔎 Перевірити</button>'
                       '<button class="btn btn-danger" onclick="kact(\'clear\')">🗑 Видалити з бота</button></div></div>'

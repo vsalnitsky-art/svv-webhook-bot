@@ -377,6 +377,26 @@ class UserTradeManager(TradeManager):
         self._persist_settings()
         return True
 
+    def real_guard(self) -> bool:
+        """🏦 22.12: реальна торгівля = ПРАВО адміністратора + ВЛАСНІ ключі.
+        Адміністратор забрав право на реальну книгу або ключів немає →
+        Trade Manager вимикається сам (нових реальних угод не відкриває).
+        Увімкнення назад — лише через ключі (`on_keys_changed`) або тумблер.
+        True — стан змінили зараз."""
+        if not self.is_enabled():
+            return False
+        if real_on_for_keys(self.bybit is not None, self.books()):
+            return False
+        try:
+            self.update_settings({'enabled': False})
+        except Exception:
+            return False
+        try:
+            self.log('', 'real_off', '🔒 Реальну торгівлю вимкнено: немає права на реальну книгу або ключів API')
+        except Exception:
+            pass
+        return True
+
     def _tick(self):
         try:
             self.mirror_sync()
@@ -384,6 +404,10 @@ class UserTradeManager(TradeManager):
             pass
         try:
             self.paper_guard()
+        except Exception:
+            pass
+        try:
+            self.real_guard()
         except Exception:
             pass
         super()._tick()

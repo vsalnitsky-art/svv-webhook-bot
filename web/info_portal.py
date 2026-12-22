@@ -2129,7 +2129,9 @@ _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    # ➕ усереднення (24.11)
                    'cab_avg_n', 'cab_tranches',
                    # 🧮 16.12: угода QM ↔ банер VSV-Trend
-                   'qm_trend')
+                   'qm_trend',
+                   # 🏦 22.12: реальна книга — плече й ліквідація з Bybit
+                   'leverage', 'liq_price', 'pnl_source', 'qty')
 _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at',
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
                       'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price',
@@ -2165,33 +2167,88 @@ def paper_closed_view(c):
     return out
 
 
-def paper_book_sig(tm):
+def real_closed_view(c):
+    """🏦 ЧИСТА (22.12): закрита РЕАЛЬНА угода → ті самі поля, що paper-рядок
+    сайту. $ — `pnl_usd` (факт Bybit closedPnl, коли звірено), ROI — з
+    розкладу біржі; часткові виходи — `real_parts`."""
+    out = {k: c.get(k) for k in _PAPER_CLOSED_KEYS if c.get(k) is not None}
+    if c.get('pnl_usd') is not None:
+        out['net_usd'] = c.get('pnl_usd')
+    ex = c.get('exchange') if isinstance(c.get('exchange'), dict) else {}
+    if ex.get('roi_pct') is not None:
+        out['roi_pct'] = ex.get('roi_pct')
+    if ex.get('leverage') is not None:
+        out['leverage'] = ex.get('leverage')
+    out['pnl_source'] = c.get('pnl_source') or ''
+    parts = [p for p in (c.get('real_parts') or []) if isinstance(p, dict)]
+    if parts:
+        out['parts_n'] = len(parts)
+        out['parts'] = [{'t': p.get('t'), 'px': p.get('px'), 'pct': p.get('pct'),
+                         'net_usd': p.get('net_usd'), 'reason': p.get('reason')} for p in parts]
+    return out
+
+
+def real_account_view(wallet, settings, n_open=0) -> dict:
+    """🏦 ЧИСТА (22.12): рядок рахунку реальної книги — ті самі поля, що картка
+    тестового балансу (equity / вільно / плече / комісія). Числа — ЛИШЕ біржа;
+    немає відповіді → `ok: False` (не «$0»)."""
+    w = wallet if isinstance(wallet, dict) else {}
+    s = settings if isinstance(settings, dict) else {}
+
+    def _f(v):
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return None
+    out = {'book': 'real', 'ok': bool(w.get('ok')) and _f(w.get('wallet')) is not None,
+           'wallet': _f(w.get('wallet')), 'equity': _f(w.get('equity')),
+           'available': _f(w.get('available')), 'upnl': _f(w.get('upnl')),
+           'stale': bool(w.get('stale')), 'at': w.get('at'),
+           'leverage': s.get('leverage'), 'fee_pct': s.get('paper_fee_pct', 0.055),
+           'max_open': s.get('max_open_positions'), 'open_n': int(n_open or 0),
+           'enabled': bool(s.get('enabled'))}
+    if out['equity'] is None:
+        out['equity'] = out['wallet']
+    out['balance'] = out['equity']
+    out['closed_balance'] = out['wallet']
+    out['deposit'] = out['wallet']
+    if not out['ok'] and w.get('reason'):
+        out['reason'] = str(w.get('reason'))[:200]
+    return out
+
+
+def paper_book_sig(tm, book='paper'):
     """Дешевий підпис paper-книги: склад відкритих і закритих угод. Будь-яке
     видалення / закриття / відкриття міняє його → кеш знімка не віддає
     угоду, якої в боті вже немає (кейс 08.11: видалена угода ще висіла)."""
     try:
-        cl = list(getattr(tm, '_shadow_closed', None) or [])
-        op = dict(getattr(tm, '_shadow_positions', None) or {})
+        rl = book == 'real'
+        cl = list(getattr(tm, '_closed_trades' if rl else '_shadow_closed', None) or [])
+        op = dict(getattr(tm, '_positions' if rl else '_shadow_positions', None) or {})
         last = cl[-1] if cl else {}
         return (len(cl), last.get('symbol'), last.get('closed_at'),
-                tuple(sorted((k, (v or {}).get('opened_at'), len((v or {}).get('paper_parts') or []))
+                tuple(sorted((k, (v or {}).get('opened_at'),
+                              len((v or {}).get('real_parts' if rl else 'paper_parts') or []))
                              for k, v in op.items())))
     except Exception:
         return None
 
 
-def _paper_snapshot(tm):
+def _paper_snapshot(tm, book='paper'):
     """Знімок paper-книги з TM (ТІ САМІ числа, що таблиця бота) + кеш.
-    Кеш живе ≤ PAPER_TTL І лише поки склад книги не змінився."""
+    Кеш живе ≤ PAPER_TTL І лише поки склад книги не змінився.
+    🏦 22.12: `book='real'` — РЕАЛЬНА книга того самого TM тим самим кодом:
+    позиції з живими числами Bybit, закриті — факт біржі, рахунок — гаманець."""
     now = time.time()
-    sig = paper_book_sig(tm)
-    cache = paper_cache_for(tm)
+    rl = book == 'real'
+    sig = paper_book_sig(tm, book)
+    cache = paper_cache_for(tm, book)
     with _lock:
         if (cache['data'] and now - cache['at'] < PAPER_TTL
                 and sig is not None and sig == cache['sig']):
             return cache['data']
     st = tm.get_state()
-    pos = st.get('shadow_positions') or []
+    pos = st.get('positions' if rl else 'shadow_positions') or []
     spr = {}
     try:
         sc = _scanner()
@@ -2255,7 +2312,28 @@ def _paper_snapshot(tm):
             ex = None
         if ex:
             p['exh'] = ex
+    if rl:
+        try:
+            wal = tm.wallet_info() if getattr(tm, 'bybit', None) is not None else {
+                'ok': False, 'reason': 'ключі біржі не підключено'}
+        except Exception as e:
+            wal = {'ok': False, 'reason': str(e)[:200]}
+        data = {
+            'book': 'real',
+            'account': real_account_view(wal, st.get('settings') or {}, len(pos)),
+            'stats_all': st.get('stats') or {},
+            'positions': [paper_pos_view(p, spr.get(str(p.get('symbol') or '').upper())) for p in pos],
+            'closed': [real_closed_view(c) for c in (st.get('closed_trades') or [])[-PAPER_CLOSED_SHOW:]][::-1],
+            'closed_parts': [real_closed_view(c) for c in (st.get('closed_parts') or [])][::-1],
+            'enabled': bool(st.get('enabled')),
+            'has_key': getattr(tm, 'bybit', None) is not None and bool(
+                getattr(getattr(tm, 'bybit', None), 'api_key', None)),
+        }
+        with _lock:
+            cache.update(at=now, data=data, sig=sig)
+        return data
     data = {
+        'book': 'paper',
         'account': st.get('paper_account') or {},
         'stats_all': st.get('shadow_stats') or {},
         'positions': [paper_pos_view(p, spr.get(str(p.get('symbol') or '').upper())) for p in pos],
@@ -2269,14 +2347,26 @@ def _paper_snapshot(tm):
     return data
 
 
-def paper_cache_for(tm):
+def paper_cache_for(tm, book='paper'):
     """Кеш знімка paper-книги САМЕ цього Trade Manager (бот — спільний
-    `_paper_cache`, користувач — свій запис за uid власника)."""
+    `_paper_cache`, користувач — свій запис за uid власника). 🏦 22.12: реальна
+    книга — окремий запис (`<uid>|real`), знімки книг не змішуються."""
     uid = getattr(tm, 'owner_uid', None)
-    if uid is None:
+    if uid is None and book != 'real':
         return _paper_cache
+    key = ('bot' if uid is None else str(uid)) + ('|real' if book == 'real' else '')
     with _lock:
-        return _paper_caches.setdefault(str(uid), {'at': 0.0, 'data': None, 'sig': None})
+        return _paper_caches.setdefault(key, {'at': 0.0, 'data': None, 'sig': None})
+
+
+def real_source(perms, is_admin) -> str:
+    """🏦 ЧИСТА (22.12): чию РЕАЛЬНУ книгу показати → 'bot' (адміністратор —
+    реальні угоди бота) | 'own' (користувач з правом на реальну книгу —
+    🏦 «Реальний термінал» або «Торгівля real») | '' (немає права)."""
+    p = perms or {}
+    if is_admin:
+        return 'bot'
+    return 'own' if (p.get('term_real') or p.get('trade_real')) else ''
 
 
 def paper_source(perms, is_admin, want_own):
@@ -4487,11 +4577,35 @@ def register_info_portal(app):
             return jsonify({'ok': True, 'same': True, 'sig': p['sig']})
         return jsonify(ohlc_since(p, a.get('since')))
 
+    def _book():
+        return 'real' if request.args.get('book') == 'real' else 'paper'
+
     def _paper_tm():
         """→ (TM, 'bot'|'own', відповідь-відмова|None). `?own=1` — ВЛАСНА
         тестова книга користувача (його особистий TM, 15.12)."""
         u = _me()
         own = request.args.get('own') in ('1', 'true')
+        if _book() == 'real':
+            # 🏦 22.12: РЕАЛЬНА книга. Користувач — ЛИШЕ свій TM (свої ключі);
+            # ключі бота й дані бота йому недоступні.
+            src = real_source(_perms(u), bool(getattr(u, 'is_admin', False)))
+            if not src:
+                return None, None, _no('term_real')
+            if src == 'own':
+                try:
+                    from detection import user_tm
+                    tm = user_tm.get(u.id) or user_tm.ensure(u.id, u.email)
+                except Exception:
+                    tm = None
+                if tm is None or getattr(tm, 'bybit', None) is None:
+                    return None, src, jsonify({'ok': False, 'need_keys': True,
+                                               'reason': 'Підключіть свої ключі API Bybit в особистому кабінеті'})
+                return tm, src, None
+            from detection.trade_manager import get_trade_manager
+            tm = get_trade_manager()
+            if not tm:
+                return None, src, jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+            return tm, src, None
         src = paper_source(_perms(u), bool(getattr(u, 'is_admin', False)), own)
         if src is None:
             return None, None, _no('term_paper' if own else 'sec_paper')
@@ -4518,9 +4632,35 @@ def register_info_portal(app):
         tm, src, err = _paper_tm()
         if err is not None:
             return err
-        d = dict(_paper_snapshot(tm))
+        bk = _book()
+        d = dict(_paper_snapshot(tm, bk))
         d['source'] = src
         a = request.args
+        if bk == 'real':
+            # 🏦 Панель P&L реальної книги — ФАКТ Bybit (той самий
+            # exchange_stats_for_period, що панель бота) + звірка з ботом.
+            try:
+                ex = tm.exchange_stats_for_period(a.get('from') or None, a.get('to') or None)
+            except (TypeError, ValueError) as e:
+                return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
+            except Exception as e:
+                ex = {'ok': False, 'reason': str(e)[:200]}
+            if ex.get('ok') and isinstance(ex.get('stats'), dict):
+                d['stats'] = ex['stats']
+            else:
+                try:
+                    d['stats'] = (tm.stats_for_period(a.get('from'), a.get('to'), shadow=False)
+                                  if (a.get('from') or a.get('to')) else (d.get('stats_all') or {}))
+                except (TypeError, ValueError) as e:
+                    return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
+            d['recon'] = {'ok': bool(ex.get('ok')), 'stale': bool(ex.get('stale')),
+                          'reason': ex.get('reason') or '', 'delta_usd': ex.get('delta_usd'),
+                          'bot_n': (ex.get('bot') or {}).get('total_closed'),
+                          'bot_usd': (ex.get('bot') or {}).get('total_pnl_usd')}
+            d.pop('stats_all', None)
+            r = jsonify({'ok': True, 'ts': time.time(), **d})
+            r.headers['Cache-Control'] = 'no-store'
+            return r
         if a.get('from') or a.get('to'):
             try:
                 d['stats'] = tm.stats_for_period(a.get('from'), a.get('to'), shadow=True)
@@ -4611,7 +4751,7 @@ def register_info_portal(app):
         tm, _src, err = _paper_tm()
         if err is not None:
             return err
-        r = jsonify({'ok': True, 'items': tm.trade_days(shadow=True)})
+        r = jsonify({'ok': True, 'items': tm.trade_days(shadow=_book() != 'real')})
         r.headers['Cache-Control'] = 'no-store'
         return r
 

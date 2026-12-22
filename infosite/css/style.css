@@ -2063,3 +2063,14 @@ body.pp-none .pm-pp{display:none!important}
 .fnd-ch-e{font-size:11px;color:var(--muted,#94a3b8);padding:18px 0;text-align:center}
 .fnd-x-note{font-size:10px;margin-top:4px}
 @media (max-width:820px){.fnd-charts{grid-template-columns:1fr}}
+
+/* 🏦 22.12: реальний рахунок — той самий блок P&L, що тестовий, з позначкою REAL */
+.pp-card.pp-real .pp-badge{background:#22c55e!important;color:#06150c;-webkit-text-fill-color:#06150c}
+.pp-card.pp-real{border-color:rgba(34,197,94,.28)}
+.pp-recon{gap:14px}
+.pp-recon>span{white-space:nowrap}
+.pp-recon b{font-weight:650}
+.pp-recon .up{color:var(--up,#22c55e)}.pp-recon .dn{color:var(--dn,#ef4444)}
+.ut-real-head{flex-wrap:wrap;gap:14px;align-items:center}
+.ut-real-sec{display:inline-flex;align-items:center;gap:5px}
+.ut-real-sec svg{width:13px;height:13px;color:#22c55e}
