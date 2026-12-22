@@ -4029,6 +4029,9 @@ def fund_rows(rows):
                     'f0': r.get('f0'), 'fmax': r.get('fmax'), 'next_ms': r.get('next_ms'),
                     'm': {k: m.get(k) for k in _FUND_M_KEYS},
                     'score': (r.get('sc') or {}).get('score'), 'band': (r.get('sc') or {}).get('band'),
+                    'parts': (r.get('sc') or {}).get('parts') or {}, 'missing': (r.get('sc') or {}).get('missing') or [],
+                    'f0_t': r.get('f0_t'), 'fmax_t': r.get('fmax_t'), 'f_1h': m.get('f_1h'),
+                    'spark': [list(x) for x in (r.get('spark') or [])][-97:],
                     'trade': ({k: tr.get(k) for k in ('entry', 'sl', 'tp', 'r', 'res', 't')} if tr else None),
                     'post': bool(r.get('post')), 'repeat': r.get('repeat') or 0,
                     'since': r.get('promoted_at') or r.get('added_at')})

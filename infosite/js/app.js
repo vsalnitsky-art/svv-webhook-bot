@@ -5217,7 +5217,7 @@
   /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
      Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
      монету ЛИШЕ для цього користувача (`fund_hide`), у боті вона лишається. */
-  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "" };
+  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set() };
   var FND_STAGES = { watch: "👁 спостереження", accum: "📥 накопичення", pre: "⚡ перед-сигнал",
     entry: "🎯 вхід", brk: "📉 після зламу", pull: "↩ відкат", pentry: "⚡ вхід продовження",
     exit: "🏁 завершено", invalid: "✕ злам" };
@@ -5240,22 +5240,112 @@
     var p = function (n) { return String(n).padStart(2, "0"); };
     return p(Math.floor(s / 3600)) + ":" + p(Math.floor(s % 3600 / 60)) + ":" + p(s % 60);
   }
+  /* 💰 23.12: етапи — кружечками, як у QM; основний сценарій і «після зламу» */
+  var FND_PIPE = ["watch", "accum", "pre", "entry", "exit"], FND_PIPE_POST = ["brk", "pull", "pentry", "exit"];
+  var FND_IC = { watch: "i-eye", accum: "i-journal", pre: "i-clock-plain", entry: "i-check", exit: "i-flask",
+    invalid: "i-x", brk: "i-trend", pull: "i-undo", pentry: "i-check" };
+  var FND_UA = { watch: "спостереження", accum: "накопичення", pre: "перед-сигнал", entry: "вхід", exit: "завершено",
+    invalid: "злам", brk: "після зламу", pull: "відкат", pentry: "вхід продовження" };
+  function fndSteps(r) {
+    var cur = r.stage, t = r.stage_t || {}, ST = r.post ? FND_PIPE_POST : FND_PIPE;
+    return '<span class="qm-steps fnd-steps">' + ST.map(function (k, i) {
+      var inv = cur === "invalid" && k === "exit", on = t[k] != null || inv || k === cur, c = k === cur || inv;
+      var tip = esc(FND_UA[inv ? "invalid" : k]) + (t[k] ? " · " + locFull(t[k]) : "");
+      return '<span class="qm-step' + (on ? " on" : "") + (c ? " cur" : "") + (inv ? " inv" : "") + '" title="' + tip + '" role="img" aria-label="' + esc(FND_UA[inv ? "invalid" : k]) + '">' +
+        uiIcon(FND_IC[inv ? "invalid" : k], "qm-step-ic") + "</span>" + (i < ST.length - 1 ? '<i class="qm-ln' + (t[ST[i + 1]] != null || ST[i + 1] === cur ? " on" : "") + '"></i>' : "");
+    }).join("") + "</span>";
+  }
+  /* фандінг — як на сервері: зараз + зміна за 1 год, смуга 0 → максимум (риска — старт) */
+  function fndFund(r) {
+    var cur = fndN(r.rate), f0 = fndN(r.f0), fx = fndN(r.fmax), d1 = fndN(r.f_1h);
+    var top = Math.max(Math.abs(fx || 0), Math.abs(cur || 0), Math.abs(f0 || 0), 1e-9);
+    var w = function (v) { return v == null ? 0 : Math.max(0, Math.min(100, Math.abs(v) / top * 100)); };
+    var cls = function (v) { return v == null ? "muted" : v < 0 ? "neg" : "pos"; };
+    var tip = "Фандінг на старті " + fndRate(f0) + (r.f0_t ? " (" + locFull(r.f0_t) + ")" : "") + " · зараз " + fndRate(cur) +
+      " · максимум " + fndRate(fx) + (r.fmax_t ? " (" + locFull(r.fmax_t) + ")" : "") +
+      (d1 != null ? " · за 1 год " + (d1 > 0 ? "+" : "") + d1.toFixed(3) + " п.п." : "");
+    return '<div class="fnd-fund" title="' + esc(tip) + '"><div class="fnd-fund-v"><b class="' + cls(cur) + '">' + fndRate(cur) + "</b>" +
+      (d1 != null ? '<span class="fnd-fund-d">' + (d1 > 0 ? "+" : "") + d1.toFixed(3) + "</span>" : "") + "</div>" +
+      '<div class="fnd-fund-bar ' + (cur != null && cur < 0 ? "neg" : "pos") + '"><i style="width:' + w(cur).toFixed(1) + '%"></i>' +
+      (f0 != null ? '<s style="left:' + w(f0).toFixed(1) + '%"></s>' : "") + "</div>" +
+      '<div class="fnd-fund-l"><span><span>старт</span> <b>' + fndRate(f0) + '</b></span><span><span>макс</span> <b class="' + cls(fx) + '">' + fndRate(fx) + "</b></span></div></div>";
+  }
+  /* бал — у вигляді VSV Score: кільце + клас */
+  var FND_PART_UA = { funding: "фандінг", oi: "OI", ls: "L/S", price: "ціна / SMC", volume: "обсяг / тиск", liq: "ліквідації (оцінка)", basis: "базис" };
+  function fndScore(r) {
+    var v = fndN(r.score); if (v == null) return '<span class="muted fnd-why">ще рахується</span>';
+    var grade = v >= 75 ? "A" : v >= 60 ? "B" : "C", c = v >= 75 ? "#00e676" : v >= 60 ? "#facc15" : "#94a3b8";
+    var tip = ["Бал дисбалансу " + v.toFixed(0) + (r.band ? " · " + r.band : "")];
+    Object.keys(r.parts || {}).forEach(function (k) { tip.push((FND_PART_UA[k] || k) + ": " + Math.round(Number(r.parts[k]) * 100) + "%"); });
+    if ((r.missing || []).length) tip.push("немає даних: " + r.missing.map(function (k) { return FND_PART_UA[k] || k; }).join(", "));
+    var sc = Math.max(0, Math.min(100, v)).toFixed(0);
+    return '<span class="rec-score g-' + grade + '" style="--score:' + sc + ';--score-color:' + c + '" title="' + esc(tip.join("\n")) + '"><span class="rec-score-ring" role="img" aria-label="Score ' + sc + '"><i></i><b>' + v.toFixed(0) + '</b></span><span class="rec-grade g-' + grade + '">' + grade + '</span><span class="rec-score-spark" aria-hidden="true"><i></i><i></i><i></i></span></span>';
+  }
+  /* «Вхід (тінь)»: угоди ще немає → на що чекаємо */
+  var FND_WAIT = {
+    watch: ["i-eye", "чекаємо накопичення", "Фандінг уже екстремальний — чекаємо, коли натовп набиратиме позиції (OI росте, ціна йде за натовпом)"],
+    accum: ["i-journal", "чекаємо виснаження", "Натовп набирає позиції — чекаємо, коли рух за натовпом видихнеться (немає нового екстремуму, OI перестає рости)"],
+    pre: ["i-clock-plain", "чекаємо злам 15m", "Рух видихнувся — вхід лише на зламі структури 15m (MSS) проти натовпу"],
+    brk: ["i-trend", "чекаємо відкат", "Дисбаланс знято без сквізу, ціна йде за натовпом — чекаємо відкат проти руху"],
+    pull: ["i-undo", "чекаємо злам відкату", "Відкат є — вхід на закритті 15m за рівнем зламу відкату"],
+    invalid: ["i-x", "сценарій зламано", "Дисбаланс зник без сигналу на вхід"],
+    exit: ["i-flask", "завершено", "Сценарій завершено"]
+  };
+  function fndEntry(r) {
+    var tr = r.trade;
+    if (tr) {
+      var rr = fndN(tr.r);
+      return qmFp(tr.entry) + '<br><small class="' + (rr == null ? "muted" : rr >= 0 ? "pos" : "neg") + '">' +
+        (rr == null ? "<span>тінь відкрита</span>" : (rr >= 0 ? "+" : "") + rr.toFixed(2) + "R") + "</small>";
+    }
+    var w = FND_WAIT[r.stage] || FND_WAIT.watch;
+    return '<span class="fnd-wait" title="' + esc(w[2]) + '">' + uiIcon(w[0], "inline-ic") + "<span>" + esc(w[1]) + "</span></span>";
+  }
+  function fndWinTxt(v, v0, span, need, d) {
+    var h = fndWin(v, v0, span, need, d);
+    return h.indexOf("—") >= 0 && fndN(v) == null ? '<span class="muted fnd-why" title="Історії ще замало для цього вікна">збір</span>' : h;
+  }
+  /* 📈 графіки фандінгу / ціни / OI за 24 год — у випадаючому рядку (один клік) */
+  function fndChart(P0, idx, col, title, fmt, zero) {
+    var P = (P0 || []).map(function (p) { return [fndN(p[0]), fndN(p[idx])]; }).filter(function (p) { return p[0] != null && p[1] != null; });
+    if (P.length < 3) return '<div class="fnd-ch"><div class="fnd-ch-h"><span>' + esc(title) + '</span></div><div class="fnd-ch-e">' + esc("набираємо історію") + "</div></div>";
+    var W = 300, H = 64, L = 3, R = 3, T = 5, B = 5;
+    var lo = Math.min.apply(null, P.map(function (p) { return p[1]; })), hi = Math.max.apply(null, P.map(function (p) { return p[1]; }));
+    if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+    var k = (hi - lo) || Math.abs(hi) || 1, t0 = P[0][0], t1 = P[P.length - 1][0], kt = (t1 - t0) || 1;
+    var X = function (t) { return (L + (t - t0) / kt * (W - L - R)).toFixed(1); }, Y = function (y) { return (T + (hi - y) / k * (H - T - B)).toFixed(1); };
+    var pts = P.map(function (p) { return X(p[0]) + "," + Y(p[1]); }).join(" ");
+    var z = zero && lo < 0 && hi > 0 ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="#4b5563" stroke-dasharray="3 3"/>' : "";
+    var last = P[P.length - 1][1], first = P[0][1], ch = first ? (last - first) / Math.abs(first) * 100 : null;
+    return '<div class="fnd-ch"><div class="fnd-ch-h"><span>' + esc(title) + '</span><b style="color:' + col + '">' + fmt(last) + "</b>" +
+      (ch != null && isFinite(ch) && !zero ? '<span class="' + (ch >= 0 ? "pos" : "neg") + '">' + (ch >= 0 ? "+" : "") + ch.toFixed(2) + "%</span>" : "") + "</div>" +
+      '<svg viewBox="0 0 ' + W + " " + H + '" width="100%" height="' + H + '" preserveAspectRatio="none">' + z +
+      '<polyline points="' + pts + '" fill="none" stroke="' + col + '" stroke-width="1.4" vector-effect="non-scaling-stroke"/>' +
+      '<circle cx="' + X(t1) + '" cy="' + Y(last) + '" r="2.4" fill="' + col + '"/></svg>' +
+      '<div class="fnd-ch-f"><span>' + locHM(t0) + " · min " + fmt(lo) + "</span><span>max " + fmt(hi) + " · " + locHM(t1) + "</span></div></div>";
+  }
+  function fndCharts(r) {
+    var fr = function (v) { return (v > 0 ? "+" : "") + Number(v).toFixed(3) + "%"; };
+    var fo = function (v) { return "$" + fmtVol(v); };
+    return '<tr class="fnd-x" data-fndx="' + esc(r.symbol) + '"><td colspan="10"><div class="fnd-charts">' +
+      fndChart(r.spark, 1, "#fbbf24", "Фандінг", fr, true) + fndChart(r.spark, 2, "#93c5fd", "Ціна", fmtPrice) +
+      fndChart(r.spark, 3, "#a78bfa", "OI", fo) + '</div><div class="fnd-x-note muted">' + esc("за 24 год · подвійний клік по рядку — головний графік монети") + "</div></td></tr>";
+  }
   function fndRow(r) {
-    var m = r.m || {}, sd = r.side === "LONG", tr = r.trade;
-    var rr = tr && fndN(tr.r) != null ? Number(tr.r) : null;
-    var stage = FND_STAGES[r.stage] || r.stage_ua || r.stage || "";
-    return '<tr class="fnd-row st-' + esc(r.stage || "") + " " + (sd ? "qm-long" : "qm-short") + '" data-sym="' + esc(r.symbol) + '" title="Подвійний клік — відкрити на графіку">' +
-      '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
-        (r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "—")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
-      '<td><span class="fnd-stage">' + esc(stage) + "</span>" + (r.repeat ? ' <small class="warn">🔁' + r.repeat + "</small>" : "") + "</td>" +
-      '<td><b class="' + ((fndN(r.rate) || 0) < 0 ? "neg" : "pos") + '">' + fndRate(r.rate) + '</b><br><small class="muted"><span>макс.</span> ' + fndRate(r.fmax) + "</small></td>" +
-      '<td class="r"><span class="fnd-next" data-next="' + (Number(r.next_ms) || 0) + '">' + (r.next_ms ? fndLeft(r.next_ms) : "—") + "</span></td>" +
-      '<td class="r">' + fndWin(m.oi_1h, m.oi_0, m.span, 3600, 1) + "<br><small>" + fndWin(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1) + "</small></td>" +
-      '<td class="r">' + fndWin(m.p_1h, m.p_0, m.span, 3600) + "<br><small>" + fndWin(m.p_4h, m.p_1h != null ? m.p_0 : null, m.span, 14400) + "</small></td>" +
-      '<td class="r num">' + (fndN(r.score) != null ? Math.round(r.score) : "—") + "</td>" +
-      "<td>" + (tr ? qmFp(tr.entry) + '<br><small class="' + (rr == null ? "muted" : rr >= 0 ? "pos" : "neg") + '">' + (rr == null ? "—" : (rr >= 0 ? "+" : "") + rr.toFixed(2) + "R") + "</small>" : '<span class="muted">—</span>') + "</td>" +
-      '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "—") + "</td>" +
-      '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)">✕</button></td></tr>';
+    var m = r.m || {}, sd = r.side === "LONG", open = FND.open.has(r.symbol);
+    return '<tr class="fnd-row st-' + esc(r.stage || "") + " " + (sd ? "qm-long" : "qm-short") + (open ? " open" : "") + '" data-sym="' + esc(r.symbol) + '">' +
+      '<td class="sym"><span class="rec-symw"><span class="fnd-caret">' + (open ? "▾" : "▸") + "</span>" + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
+        (r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
+      "<td>" + fndSteps(r) + (r.repeat ? ' <small class="warn">🔁' + r.repeat + "</small>" : "") + '<br><small class="muted">' + esc(FND_UA[r.stage] || r.stage_ua || "") + "</small></td>" +
+      "<td>" + fndFund(r) + "</td>" +
+      '<td class="r"><span class="fnd-next" data-next="' + (Number(r.next_ms) || 0) + '">' + (r.next_ms ? fndLeft(r.next_ms) : "") + "</span></td>" +
+      '<td class="r">' + fndWinTxt(m.oi_1h, m.oi_0, m.span, 3600, 1) + "<br><small>" + fndWinTxt(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1) + "</small></td>" +
+      '<td class="r">' + fndWinTxt(m.p_1h, m.p_0, m.span, 3600) + "<br><small>" + fndWinTxt(m.p_4h, m.p_1h != null ? m.p_0 : null, m.span, 14400) + "</small></td>" +
+      '<td class="r">' + fndScore(r) + "</td>" +
+      "<td>" + fndEntry(r) + "</td>" +
+      '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "") + "</td>" +
+      '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)">✕</button></td></tr>' +
+      (open ? fndCharts(r) : "");
   }
   function fndRender() {
     var card = $("#fnd-card"), tb = $("#fnd-body"); if (!card || !tb) return;
@@ -5263,7 +5353,7 @@
     card.style.display = on ? "" : "none";
     if (!on) return;
     var m = FND.meta || {}, rows = FND.rows || [];
-    var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat]; })) + "|" + (m.enabled === false);
+    var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat, r.f_1h, r.parts, FND.open.has(r.symbol) && r.spark]; })) + "|" + (m.enabled === false);
     if (sig !== FND.sig) {
       FND.sig = sig;
       vsvPreserveScroll(tb, function () {
@@ -5307,9 +5397,19 @@
     }
     if (e.target.closest("#fnd-unhide")) { saveMine({ fund_unhide_all: true }).then(function () { FND.sig = ""; loadFund(); }); }
   });
+  /* один клік — графіки фандінгу (з затримкою, щоб подвійний клік не перемикав двічі), подвійний — головний графік */
+  var fndClickT = null;
+  document.addEventListener("click", function (e) {
+    var tr = e.target.closest ? e.target.closest("#fnd-body tr.fnd-row[data-sym]") : null; if (!tr) return;
+    if (e.target.closest("a,button,input,select")) return;
+    var S = tr.getAttribute("data-sym");
+    clearTimeout(fndClickT);
+    fndClickT = setTimeout(function () { if (FND.open.has(S)) FND.open.delete(S); else FND.open.add(S); FND.sig = ""; fndRender(); }, 230);
+  });
   document.addEventListener("dblclick", function (e) {
-    var tr = e.target.closest ? e.target.closest("#fnd-body tr[data-sym]") : null; if (!tr) return;
+    var tr = e.target.closest ? e.target.closest("#fnd-body tr.fnd-row[data-sym]") : null; if (!tr) return;
     if (e.target.closest("a,button")) return;
+    clearTimeout(fndClickT);
     e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
   });
   document.addEventListener("vsv:language", function () { FND.sig = ""; fndRender(); });
