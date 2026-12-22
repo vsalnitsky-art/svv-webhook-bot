@@ -1544,6 +1544,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 #fw-table tr.fw-row.done > td { opacity:0.55; }
 #fw-table tr.fw-row.st-entry > td:first-child { box-shadow: inset 3px 0 0 #4ade80; }
 #fw-table tr.fw-row.st-pre > td:first-child { box-shadow: inset 3px 0 0 #fbbf24; }
+#fw-table tr.fw-row.st-pentry > td:first-child { box-shadow: inset 3px 0 0 #f87171; }
+#fw-table tr.fw-row.st-brk > td:first-child, #fw-table tr.fw-row.st-pull > td:first-child { box-shadow: inset 3px 0 0 #a78bfa; }
 #fw-table td { vertical-align: top; white-space: nowrap; }
 /* 🧪 Швидкий рядок paper-рахунку: $ — бурштин, % — блакитний, плече — фіолетовий */
 .tmpq { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:10px 0 6px; padding:7px 10px;
@@ -19753,8 +19755,11 @@ setTimeout(() => { try { sprLoad(false); } catch (e) {} }, 1500);
 // згорнута — нічого не опитуємо (лише стан тумблера).
 let _fwRows = [], _fwMeta = {}, _fwStage = 'all';
 const _FW_STAGES = ['watch', 'accum', 'pre', 'entry', 'exit'];
-const _FW_ICON = {scan: '📡', watch: '👁', accum: '📥', pre: '⚡', entry: '🎯', exit: '🏁', invalid: '✕'};
-const _FW_NAME = {scan: 'у сканері', watch: 'спостереження', accum: 'накопичення', pre: 'перед-сигнал', entry: 'вхід', exit: 'завершено', invalid: 'злам'};
+const _FW_ICON = {scan: '📡', watch: '👁', accum: '📥', pre: '⚡', entry: '🎯', exit: '🏁', invalid: '✕', brk: '📉', pull: '↩', pentry: '⚡'};
+const _FW_NAME = {scan: 'у сканері', watch: 'спостереження', accum: 'накопичення', pre: 'перед-сигнал', entry: 'вхід', exit: 'завершено', invalid: 'злам',
+                  brk: 'після зламу', pull: 'відкат', pentry: 'вхід продовження'};
+// 📉 22.12: «після зламу» — дисбаланс знято без сквізу, ціна пішла ЗА натовпом → продовження (тінь)
+const _FW_POST = ['brk', 'pull', 'pentry'];
 const _FW_PART = {funding: 'фандінг', oi: 'OI', ls: 'L/S', price: 'ціна / SMC', volume: 'обсяг / тиск', liq: 'ліквідації (оцінка)', basis: 'базис'};
 let _fwOpen = new Set();
 function fwSetStage(k) { _fwStage = k; fwRender(); }
@@ -19800,8 +19805,9 @@ function _fwCharts(r) {
 }
 function _fwPipe(r) {
     const cur = r.stage, t = r.stage_t || {};
-    const ix = _FW_STAGES.indexOf(cur === 'invalid' ? 'exit' : cur);
-    return `<div style="display:flex;align-items:center;gap:2px">` + _FW_STAGES.map((k, i) => {
+    const ST = r.post ? _FW_POST.concat(['exit']) : _FW_STAGES;
+    const ix = ST.indexOf(cur === 'invalid' ? 'exit' : cur);
+    return `<div style="display:flex;align-items:center;gap:2px">` + ST.map((k, i) => {
         const done = t[k] != null || (cur === 'invalid' && k === 'exit');
         const on = (cur === 'invalid' && k === 'exit') ? 'inv' : (k === cur ? 'cur' : (done ? 'done' : ''));
         const ic = (cur === 'invalid' && k === 'exit') ? '✕' : _FW_ICON[k];
@@ -19815,6 +19821,15 @@ function _fwScore(sc) {
     const parts = Object.entries(sc.parts || {}).map(([k, x]) => `${_FW_PART[k] || k}: ${Math.round(x * 100)}%`).join('\n');
     const miss = (sc.missing || []).map(k => _FW_PART[k] || k).join(', ');
     return `<span title="${(sc.band || '')}\n${parts}${miss ? '\nнемає даних: ' + miss : ''}" style="display:inline-flex;align-items:center;gap:5px"><b style="color:${col};font-family:monospace">${v}</b><span style="font-size:0.64rem;color:#8b93a7">${sc.band || ''}</span></span>`;
+}
+function _fwPostStruct(p, side) {
+    const v = (p && p.view) || {};
+    if (v.ext == null) return '<span style="color:#6b7280">⏳ 15m</span>';
+    const a = [`<span title="екстремум тренду після зламу">${side === 'SHORT' ? '⤓' : '⤒'} ${fmtPriceJS(v.ext)}</span>`];
+    if (v.pull_hi != null) a.push(`<span style="color:#fbbf24" title="вершина відкату (стоп — за нею)">↩ ${fmtPriceJS(v.pull_hi)}</span>`);
+    a.push(v.mss_t ? `<span style="color:#4ade80" title="злам відкату — закриття 15m за рівнем">✓ злам ${fmtPriceJS(v.level)}</span>`
+        : `<span style="color:#6b7280" title="вхід — закриття 15m ${side === 'SHORT' ? 'нижче' : 'вище'} рівня">злам ${v.level != null ? fmtPriceJS(v.level) : '—'}</span>`);
+    return a.join(' · ');
 }
 function _fwStruct(st, side) {
     if (!st || st.ext == null) return '<span style="color:#6b7280">⏳ 15m</span>';
@@ -19846,7 +19861,7 @@ function _fwSnapHTML(tr, sym) {
     const f = (k, v) => `<span class="fw-sn-i"><span>${k}</span><b>${v}</b></span>`;
     const pt = x => x ? `${_pcDM(x)} ${_pcHM(x)}` : '—';
     return `<div class="fw-sn">`
-        + `<div class="fw-sn-h">📸 ${sym ? tvSym(sym) + ' · ' : ''}<b style="color:${col}">${side === 'LONG' ? '▲' : '▼'} ${side}</b>`
+        + `<div class="fw-sn-h">📸 ${sym ? tvSym(sym) + ' · ' : ''}${(tr.kind || sn.kind) === 'post' ? '<span style="color:#fbbf24" title="вхід продовження після зламу дисбалансу">📉 продовження</span> · ' : ''}<b style="color:${col}">${side === 'LONG' ? '▲' : '▼'} ${side}</b>`
         + ` · <b>${pt(sn.t)}</b> · ціна <b style="font-family:monospace">${fmtPriceJS(sn.price)}</b> · ${res}`
         + `${rr != null ? ` · <b style="color:${rr >= 0 ? '#4ade80' : '#f87171'}">${rr >= 0 ? '+' : ''}${rr.toFixed(2)}R</b>` : ''}</div>`
         + `<div class="fw-sn-g">`
@@ -19872,7 +19887,11 @@ function _fwDetail(r, cols) {
     const nxt = {watch: 'далі — 📥 накопичення: фандінг екстремальний / гіршає + OI росте, ціна йде за натовпом; або одразу ⚡, коли ціна перестала оновлювати екстремум',
                  accum: 'далі — ⚡ перед-сигнал: ціна ≥3 свічки 15m не оновлює екстремум + OI / фандінг / базис розвертаються',
                  pre: 'далі — 🎯 вхід: MSS на 15m (закриття за останнім свінгом проти натовпу)',
-                 entry: 'тінь веде вхід до цілі 2R / стопу / зняття дисбалансу (≤ 24 год)'}[r.stage];
+                 entry: 'тінь веде вхід до цілі 2R / стопу / зняття дисбалансу (≤ 24 год)',
+                 brk: 'дисбаланс знято без сквізу, ціна пішла за натовпом — далі ↩ відкат проти тренду ≥ 1·ATR(15m)',
+                 pull: 'далі — ⚡ вхід продовження: закриття 15m за рівнем зламу відкату, стоп за вершиною відкату',
+                 pentry: 'тінь веде вхід продовження до цілі 2R / стопу (≤ 24 год)'}[r.stage];
+    if (r.post) see.unshift(`📉 <b>Після зламу</b>: фандінг знявся без сквізу, ціна від входу в моніторинг ${_fwPct(r.post.move)} за натовпом — натовп мав рацію, «палива» для сквізу вже немає. Шукаємо <b>${r.side}</b> за трендом. Фандінг знову екстремальний → 🔁 повторна хвиля.`);
     if (nxt) see.push(nxt + '.');
     return `<tr class="fw-sub" data-fwd="${r.symbol}"><td colspan="${cols}" style="padding:6px 10px 10px 30px;font-size:0.7rem;color:#cbd5e1;background:rgba(255,255,255,0.02)">`
         + _fwCharts(r)
@@ -19882,7 +19901,7 @@ function _fwDetail(r, cols) {
 }
 function _fwStatusPaint() {
     const el = document.getElementById('fw-status'); if (!el) return;
-    if (document.activeElement && document.activeElement.id === 'fw-show-min') return;   // не збиваємо введення
+    if (document.activeElement && /^fw-(show-min|main_sides|post_sides)$/.test(document.activeElement.id)) return;   // не збиваємо введення
     const st = _fwMeta.stats || {};
     const ok = _fwMeta.running && st.tick_at && (_nowS() - st.tick_at) < 60;
     el.innerHTML = `<div class="spr-row"><span class="spr-dot ${ok ? 'live' : 'idle'}"></span><span>${ok ? '🟢 моніторинг працює' : '⏸ рушій не відповідає'}`
@@ -19900,9 +19919,28 @@ function _fwPreLine() {
     return `<div class="spr-row"><span class="spr-k">у моніторинг — від |фандінг| ≥</span>`
         + `<input id="fw-show-min" type="text" inputmode="decimal" value="${thr}" onchange="fwSaveShowMin()" onclick="event.stopPropagation()" style="width:44px" title="Поріг: монета з 💰 Funding Rate Scanner переходить у таблицю моніторингу, коли модуль фандінгу ≥ цього значення (%). До того — дані збираються, але в таблиці її немає.">%`
         + `<span>· 👁 у сканері, збираємо дані: <b>${pre.length}</b>${rs}</span></div>`
+        + `<div class="spr-row"><span class="spr-k">🎯 основний (проти натовпу)</span>${_fwSideSel('main_sides', _fwMeta.main_sides)}`
+        + `<span class="spr-k">📉 після зламу (за натовпом)</span>${_fwSideSel('post_sides', _fwMeta.post_sides)}</div>`
         + (pre.length ? `<div class="spr-row" style="flex-wrap:wrap;gap:4px">${chips}${rest}</div>` : '');
 }
-async async function fwRemove(sym) {
+// 22.12: бік кожного сценарію — основний лише LONG, після зламу лише SHORT (за замовчуванням)
+function _fwSideSel(key, cur) {
+    const v = (cur || []).join('+') || 'off';
+    const opts = [['LONG', '▲ LONG'], ['SHORT', '▼ SHORT'], ['LONG+SHORT', 'обидва'], ['off', 'вимкнено']];
+    return `<select id="fw-${key}" onchange="fwSaveSides()" onclick="event.stopPropagation()">`
+        + opts.map(([k, l]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${l}</option>`).join('') + `</select>`;
+}
+async function fwSaveSides() {
+    const g = k => { const el = document.getElementById('fw-' + k); const v = el ? el.value : 'off'; return v === 'off' ? [] : v.split('+'); };
+    try {
+        const r = await fetch('/api/funding-watch/settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({main_sides: g('main_sides'), post_sides: g('post_sides')})});
+        const d = await r.json();
+        if (!d.ok || d.saved === false) alert('⚠️ Не записано в БД: ' + (d.reason || ''));
+    } catch (e) { alert('⚠️ Немає звʼязку з ботом'); }
+    fwLoad(true);
+}
+async function fwRemove(sym) {
     if (!confirm(`Видалити ${sym} з моніторингу фандінгу?\n💰 Сканер не поверне її 24 год.`)) return;
     try {
         const r = await (await fetch('/api/funding-watch/remove', {method: 'POST',
@@ -19913,7 +19951,7 @@ async async function fwRemove(sym) {
         if (typeof fwLoad === 'function') fwLoad(true);
     } catch (e) { alert('Не видалено: немає звʼязку з сервером'); }
 }
-function fwSaveShowMin() {
+async function fwSaveShowMin() {
     const el = document.getElementById('fw-show-min'); if (!el) return;
     const v = parseFloat(String(el.value).replace(',', '.'));
     if (!isFinite(v) || v < 0) { alert('⚠️ Поріг — число ≥ 0'); return; }
@@ -19928,6 +19966,7 @@ function _fwPipePaint() {
     const el = document.getElementById('fw-pipe'); if (!el) return;
     const c = _fwMeta.counts || {};
     const items = [['all', 'Усі', _fwRows.length]].concat(['watch', 'accum', 'pre', 'entry'].map(k => [k, _FW_ICON[k] + ' ' + _FW_NAME[k], c[k] || 0]))
+        .concat([['post', '📉 після зламу', (c.brk || 0) + (c.pull || 0) + (c.pentry || 0)]])
         .concat([['done', '🏁 / ✕ завершено', (c.exit || 0) + (c.invalid || 0)]]);
     el.innerHTML = items.map(([k, l, n], i) => (i > 1 && i < 5 ? '<span class="fw-arrow">→</span>' : '')
         + `<button class="fw-tab ${_fwStage === k ? 'on' : ''}" onclick="fwSetStage('${k}')">${l} <b>${n}</b></button>`).join('');
@@ -19972,7 +20011,7 @@ function _fwRowHTML(r) {
         const crowdShare = ls.buy != null ? (r.crowd === 'SHORT' ? 1 - ls.buy : ls.buy) : null;
         const open = _fwOpen.has(r.symbol);
         return `<tr class="fw-row ${done ? 'done' : ''} st-${r.stage}" data-fw="${r.symbol}" onclick="fwToggleRow('${r.symbol}')" style="cursor:pointer">`
-            + `<td><span class="fw-caret">${open ? '▾' : '▸'}</span> ${tvSym(r.symbol)}${r.restored ? ' <span style="color:#6b7280" title="з минулого запуску">↻</span>' : ''}<div style="font-size:0.64rem;color:#8b93a7">натовп ${r.crowd || '—'} → <b style="color:${sideCol}">${r.side === 'LONG' ? '▲' : '▼'} ${r.side || '—'}</b></div></td>`
+            + `<td><span class="fw-caret">${open ? '▾' : '▸'}</span> ${tvSym(r.symbol)}${r.restored ? ' <span style="color:#6b7280" title="з минулого запуску">↻</span>' : ''}${r.repeat ? ` <span style="color:#fbbf24" title="повторна хвиля дисбалансу">🔁${r.repeat}</span>` : ''}<div style="font-size:0.64rem;color:#8b93a7">${r.post ? `📉 злам · продовження` : `натовп ${r.crowd || '—'}`} → <b style="color:${sideCol}">${r.side === 'LONG' ? '▲' : '▼'} ${r.side || '—'}</b></div></td>`
             + `<td>${_fwPipe(r)}</td>`
             + `<td>${_fwFundCell(r)}</td>`
             + `<td>${_fwNextCell(r.next_ms)}</td>`
@@ -19980,7 +20019,7 @@ function _fwRowHTML(r) {
             + `<td style="text-align:right;font-family:monospace">${_fwPct(m.p_1h)}<div style="font-size:0.66rem">${_fwPct(m.p_4h)}</div></td>`
             + `<td style="text-align:right;font-family:monospace">${_fwPct(m.basis, 3, false)}<div style="font-size:0.66rem">${_fwPct(m.basis_1h, 3)}</div></td>`
             + `<td style="text-align:right;font-family:monospace">${crowdShare != null ? Math.round(crowdShare * 100) + '%' : '—'}<div style="font-size:0.62rem;color:#8b93a7">${r.crowd || ''}</div></td>`
-            + `<td style="font-size:0.68rem">${_fwStruct(r.st, r.side)}</td>`
+            + `<td style="font-size:0.68rem">${r.post ? _fwPostStruct(r.post, r.side) : _fwStruct(r.st, r.side)}</td>`
             + `<td style="text-align:right;font-family:monospace">${vv.vol_x != null ? '×' + Number(vv.vol_x).toFixed(1) : '—'}<div style="font-size:0.66rem;color:${(vv.press || 0) > 0 ? '#4ade80' : '#f87171'}">${vv.press != null ? (vv.press > 0 ? '+' : '') + Number(vv.press).toFixed(2) : ''}</div></td>`
             + `<td>${_fwScore(r.sc)}</td>`
             + `<td>${_fwTrade(r)}</td>`
@@ -19998,9 +20037,10 @@ function fwRender(force) {
     const sumEl = document.getElementById('fw-sum');
     if (sumEl) sumEl.textContent = on ? `${_fwRows.length} монет · 🎯 ${(_fwMeta.counts || {}).entry || 0}` : '🔌 вимкнено';
     _fwStatusPaint(); _fwPipePaint();
-    const _ord = {entry: 0, pre: 1, accum: 2, watch: 3, exit: 4, invalid: 5};
+    const _ord = {pentry: 0, entry: 1, pull: 2, pre: 3, brk: 4, accum: 5, watch: 6, exit: 7, invalid: 8};
     // Стабільний порядок: етап, потім час додавання (бал не переставляє рядки щополла).
-    const rows = _fwRows.filter(r => _fwStage === 'all' || r.stage === _fwStage || (_fwStage === 'done' && (r.stage === 'exit' || r.stage === 'invalid')))
+    const rows = _fwRows.filter(r => _fwStage === 'all' || r.stage === _fwStage || (_fwStage === 'done' && (r.stage === 'exit' || r.stage === 'invalid'))
+                                 || (_fwStage === 'post' && _FW_POST.includes(r.stage)))
         .slice().sort((a, b) => ((_ord[a.stage] ?? 9) - (_ord[b.stage] ?? 9)) || ((a.added_at || 0) - (b.added_at || 0)) || (a.symbol < b.symbol ? -1 : 1));
     const keys = rows.map(r => r.symbol + (_fwOpen.has(r.symbol) ? '+' : ''));
     const order = JSON.stringify([_fwStage, keys]);
@@ -20035,7 +20075,12 @@ function fwRender(force) {
         }
     }
     const sh = _fwMeta.shadow || {}, shEl = document.getElementById('fw-shadow');
-    if (shEl) shEl.innerHTML = sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.';
+    const sk = _fwMeta.shadow_kind || {}, pk = sk.post || {}, mk = sk.main || {};
+    const kl = x => x.n ? `${x.n} · ${x.wr}% до цілі · сер. <b style="color:${x.avg_r >= 0 ? '#4ade80' : '#f87171'}">${x.avg_r >= 0 ? '+' : ''}${x.avg_r}R</b>` : 'ще немає';
+    const st = _fwMeta.stats || {};
+    const brk = (st.brk_trend || 0) + (st.brk_squeezed || 0) + (st.brk_flat || 0) + (st.brk_side_off || 0);
+    const postLine = `<div style="margin-top:3px">📉 Після зламу: зламів ${brk} (продовження ${st.brk_trend || 0} · сквіз без нас ${st.brk_squeezed || 0} · без руху ${st.brk_flat || 0}${st.brk_side_off ? ' · бік вимкнено ' + st.brk_side_off : ''}${st.repeat ? ' · 🔁 повторних хвиль ' + st.repeat : ''}) · тінь входів продовження: ${kl(pk)} · проти натовпу: ${kl(mk)}</div>`;
+    if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
 }
 async function fwLoad(force) {
     if (!force && (_qCollapsed('fund') || (typeof document !== 'undefined' && document.hidden))) return;
@@ -20044,8 +20089,9 @@ async function fwLoad(force) {
         const d = await r.json();
         if (!d.ok) { const el = document.getElementById('fw-status'); if (el) el.innerHTML = `<div class="spr-row"><span class="spr-dot idle"></span><span>⚠️ ${d.reason || 'немає відповіді'}</span></div>`; return; }
         _fwRows = d.rows || [];
-        _fwMeta = {enabled: d.enabled, stats: d.stats || {}, counts: d.counts || {}, shadow: d.shadow || {}, running: d.running, signals: d.signals || [],
-                   show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0};
+        _fwMeta = {enabled: d.enabled, stats: d.stats || {}, counts: d.counts || {}, shadow: d.shadow || {}, shadow_kind: d.shadow_kind || {}, running: d.running, signals: d.signals || [],
+                   show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0,
+                   main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT']};
         try { window.ffFundingSyms = new Set(_fwRows.filter(x => x.stage !== 'exit' && x.stage !== 'invalid').map(x => x.symbol)); } catch (e) {}
         fwRender();
     } catch (e) {

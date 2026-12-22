@@ -49,11 +49,15 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, Dict, List, Optional, Tuple
 
-STAGES = ('watch', 'accum', 'pre', 'entry', 'exit', 'invalid')
+STAGES = ('watch', 'accum', 'pre', 'entry', 'brk', 'pull', 'pentry', 'exit', 'invalid')
 STAGE_UA = {'watch': '👁 спостереження', 'accum': '📥 накопичення',
             'pre': '⚡ перед-сигнал', 'entry': '🎯 вхід', 'exit': '🏁 завершено',
-            'invalid': '✕ злам'}
+            'invalid': '✕ злам', 'brk': '📉 після зламу', 'pull': '↩ відкат',
+            'pentry': '⚡ вхід продовження'}
 ACTIVE = ('watch', 'accum', 'pre', 'entry')
+# 📉 22.12: «ПІСЛЯ ЗЛАМУ» — дисбаланс знято без сквізу, ціна пішла ЗА натовпом
+# → чекаємо відкат і шукаємо вхід у БІК натовпу (продовження тренду). Лише тінь.
+POST = ('brk', 'pull', 'pentry')
 DONE = ('exit', 'invalid')
 
 SAMPLE_SEC = 60            # bulk-тікери
@@ -76,6 +80,12 @@ SHOW_MIN_PCT = 1.0         # у таблицю моніторингу — кол
 PRE_MAX = 250              # стеля монет «збираємо дані, ще не в моніторингу»
 PRE_DROP_SEC = 6 * 3600    # монета зникла зі сканера й не дійшла до порогу → забуваємо через 6 год
 PERSIST_SEC = 120
+POST_SEC = 72 * 3600       # після зламу ведемо ≤ 72 год без входу
+POST_TREND_PCT = 1.0       # ціна від входу в моніторинг ≥ 1% за натовпом → злам = продовження
+PULL_ATR = 1.0             # відкат ≥ 1·ATR(15m) від екстремуму
+POST_MAX_RETRACE = 0.786   # відкат > 78.6% руху → тренд зламано
+MAIN_SIDES = ('LONG',)     # 22.12: основний сценарій (проти натовпу) — лише LONG
+POST_SIDES = ('SHORT',)    # після зламу (за натовпом) — лише SHORT
 IGNORE_SEC = 24 * 3600   # 22.12: видалена вручну монета не повертається 24 год          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
 PRE_KEEP_SEC = 24 * 3600   # до моніторингу: історія 24 год (1-хв — остання година, далі раз на 5 хв)
 DB_KEY = 'funding_watch_v1'
@@ -172,7 +182,7 @@ def row_ok(c, show_min) -> bool:
     найекстремальніший фандінг досягав порогу (вхід / тінь — завжди)."""
     if not c.get('promoted') or c.get('stage') == 'invalid':
         return False
-    if c.get('stage') in ('entry', 'exit'):
+    if c.get('stage') in ('entry', 'exit') + POST:
         return True
     fm = _f(c.get('fmax'))
     return fm is not None and abs(fm) >= (show_min or 0) - 1e-9
@@ -541,6 +551,106 @@ def shadow_stats(rows: List[Dict]) -> Dict:
     return out
 
 
+def shadow_by_kind(rows: List[Dict]) -> Dict:
+    """22.12: тінь окремо — 'main' (проти натовпу) і 'post' (після зламу, за натовпом)."""
+    return {k: shadow_stats([r for r in rows if (r.get('kind') or 'main') == k]) for k in ('main', 'post')}
+
+
+# ── 📉 ПІСЛЯ ЗЛАМУ: продовження руху за натовпом (22.12) ───────────────────
+def break_kind(crowd: Optional[str], px0, px_now) -> Tuple[str, Optional[float]]:
+    """ЧИСТА: чим закінчився дисбаланс, що знявся без нашого входу.
+    → ('trend' | 'squeezed' | 'flat', рух % у бік натовпу від входу в моніторинг).
+    trend — ціна пішла ЗА натовпом ≥ POST_TREND_PCT (натовп мав рацію, тренд сильний,
+    «палива» для сквізу вже немає) → кандидат на продовження; squeezed — ціна
+    пішла ПРОТИ натовпу (сквіз пройшов без нас) → не беремо; flat — нічого."""
+    a, b = _f(px0), _f(px_now)
+    if not a or not b or crowd not in ('LONG', 'SHORT'):
+        return 'flat', None
+    mv = (b / a - 1) * 100.0 * (1 if crowd == 'LONG' else -1)
+    if mv >= POST_TREND_PCT:
+        return 'trend', round(mv, 2)
+    if mv <= -POST_TREND_PCT:
+        return 'squeezed', round(mv, 2)
+    return 'flat', round(mv, 2)
+
+
+def post_step(bars: List[Dict], side: str, t0: float, px0, now: Optional[float] = None) -> Dict:
+    """ЧИСТА: структура «після зламу» на ЗАКРИТИХ 15m для входу в бік `side`
+    (= бік натовпу, продовження). Для SHORT: екстремум = найнижчий low від `t0`;
+    ↩ відкат = найвищий high ПІСЛЯ екстремуму, якщо ≥ PULL_ATR·ATR; ⚡ вхід —
+    свіжа (≤ MSS_FRESH_SEC) закрита свічка ПІСЛЯ вершини відкату нижче рівня
+    зламу (останній свінг-low між екстремумом і вершиною відкату). Відкат, що
+    перекрив > POST_MAX_RETRACE руху від `px0`, — тренд зламано. LONG — дзеркально.
+    → {'stage': brk|pull|pentry|invalid, 'why', 'ext', 'pull_hi', 'level', 'atr', 'mss_t'}."""
+    if not bars or len(bars) < 5:
+        return {'stage': 'brk', 'why': ''}
+    if side == 'LONG':      # дзеркало: працюємо з SHORT-логікою на віддзеркалених цінах
+        mb = [{'t': b['t'], 'o': -b['o'], 'h': -b['l'], 'l': -b['h'], 'c': -b['c'], 'v': b['v']}
+              for b in bars]
+        r = post_step(mb, 'SHORT', t0, (-_f(px0)) if _f(px0) else None, now)
+        for k in ('ext', 'pull_hi', 'level'):
+            if r.get(k) is not None:
+                r[k] = -r[k]
+        return r
+    idx = [i for i, b in enumerate(bars) if b['t'] >= (t0 or 0)] or list(range(max(0, len(bars) - 48), len(bars)))
+    ei = min(idx, key=lambda i: bars[i]['l'])
+    ext = bars[ei]['l']
+    tr = [b['h'] - b['l'] for b in bars[-14:]]
+    atr = sum(tr) / len(tr) if tr else 0.0
+    out = {'stage': 'brk', 'why': '', 'ext': ext, 'ext_t': bars[ei]['t'], 'atr': atr,
+           'pull_hi': None, 'level': None, 'mss_t': None}
+    after = list(range(ei + 1, len(bars)))
+    if not after:
+        out['why'] = f'новий екстремум {ext:.6g} — чекаємо відкат'
+        return out
+    pi = max(after, key=lambda i: bars[i]['h'])
+    ph = bars[pi]['h']
+    out['pull_hi'], out['pull_t'] = ph, bars[pi]['t']
+    # верх руху — найвищий high від початку спостереження до екстремуму (і ціна входу в моніторинг)
+    top = max([bars[i]['h'] for i in idx if i <= ei] + ([_f(px0)] if _f(px0) else []))
+    leg = top - ext
+    if leg > 0 and ph - ext > POST_MAX_RETRACE * leg:
+        out['stage'] = 'invalid'
+        out['why'] = f'відкат перекрив {(ph - ext) / leg * 100:.0f}% руху — тренд зламано'
+        return out
+    if atr <= 0 or ph - ext < PULL_ATR * atr:
+        out['why'] = f'екстремум {ext:.6g} · відкат ще замалий ({(ph - ext) / atr if atr else 0:.1f}·ATR)'
+        return out
+    lows = [i for i in _pivots(bars, 'l', high=False) if ei < i < pi]
+    if lows:
+        lvl = bars[lows[-1]]['l']
+    else:
+        # монотонний відкат без свінгу → останній «higher low»: мінімум двох свічок біля вершини
+        seg = bars[max(ei + 1, pi - 1):pi + 1]
+        lvl = min(b['l'] for b in seg)
+    out['level'] = lvl
+    out['stage'] = 'pull'
+    out['why'] = f'відкат до {ph:.6g} ({(ph - ext) / atr:.1f}·ATR) — чекаємо злам нижче {lvl:.6g}'
+    for b in bars[pi + 1:]:
+        if b['c'] < lvl:
+            out['mss_t'] = b['t']
+            break
+    if out['mss_t'] is not None and (now is None or now - out['mss_t'] <= MSS_FRESH_SEC):
+        out['stage'] = 'pentry'
+        out['why'] = f'злам відкату: закриття 15m нижче {lvl:.6g} — продовження руху'
+    return out
+
+
+def post_plan(side: str, price: float, ps: Dict) -> Optional[Dict]:
+    """ЧИСТА: вхід «після зламу». Стоп — за вершиною відкату ± 0.1·ATR, ціль 2R,
+    TP-1 (для статистики) — екстремум тренду."""
+    ph, atr = _f(ps.get('pull_hi')), _f(ps.get('atr'), 0.0) or 0.0
+    if not price or ph is None:
+        return None
+    sl = ph + SL_ATR_BUF * atr if side == 'SHORT' else ph - SL_ATR_BUF * atr
+    risk = (sl - price) if side == 'SHORT' else (price - sl)
+    if risk <= 0:
+        return None
+    tp = price - TARGET_R * risk if side == 'SHORT' else price + TARGET_R * risk
+    return {'entry': price, 'sl': sl, 'tp': tp, 'tp1': _f(ps.get('ext')),
+            'risk_pct': risk / price * 100.0}
+
+
 # ── рушій ──────────────────────────────────────────────────────────────────
 class FundingWatch:
     def __init__(self, db=None, get_symbols: Callable = None, tickers: Callable = None,
@@ -558,7 +668,8 @@ class FundingWatch:
         self._lock = threading.RLock()
         self._coins: Dict[str, Dict] = {}
         self._shadow: List[Dict] = []
-        self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT}
+        self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT,
+                          'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES)}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -579,7 +690,8 @@ class FundingWatch:
             if isinstance(s, str):
                 s = json.loads(s)
             if isinstance(s, dict):
-                self._settings.update({k: v for k, v in s.items() if k in ('enabled', 'show_min_pct')})
+                self._settings.update({k: v for k, v in s.items()
+                                       if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides')})
         except Exception:
             pass
         try:
@@ -613,7 +725,7 @@ class FundingWatch:
                     # 22.12: старий запис, що потрапив у моніторинг, не досягнувши
                     # порогу (до 22.12 c) → назад у «збираємо дані»
                     fm = _f(c.get('fmax'))
-                    if (c.get('promoted') and c.get('stage') not in ('entry', 'exit')
+                    if (c.get('promoted') and c.get('stage') not in ('entry', 'exit') + POST
                             and (fm is None or abs(fm) < self.show_min() - 1e-9)):
                         c['promoted'] = False
                         c.pop('promoted_at', None)
@@ -674,7 +786,16 @@ class FundingWatch:
     def show_min(self) -> float:
         return max(0.0, _f(self._settings.get('show_min_pct'), SHOW_MIN_PCT))
 
+    def sides(self, key: str) -> Tuple[str, ...]:
+        v = self._settings.get(key)
+        dfl = MAIN_SIDES if key == 'main_sides' else POST_SIDES
+        out = tuple(x for x in (v if isinstance(v, (list, tuple)) else dfl) if x in ('LONG', 'SHORT'))
+        return out
+
     def update_settings(self, patch: Dict) -> Dict:
+        for k in ('main_sides', 'post_sides'):
+            if k in (patch or {}) and isinstance(patch[k], (list, tuple)):
+                self._settings[k] = [x for x in ('LONG', 'SHORT') if x in patch[k]]
         if 'enabled' in (patch or {}):
             self._settings['enabled'] = bool(patch['enabled'])
         if 'show_min_pct' in (patch or {}):
@@ -777,9 +898,10 @@ class FundingWatch:
     def _promote(self, c: Dict, rate, now: float) -> None:
         if c.get('promoted') or not promote_ok(rate, self.show_min()):
             return
-        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE) >= MAX_COINS:
+        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE + POST) >= MAX_COINS:
             return
         c['promoted'], c['promoted_at'] = True, now
+        c['px0'] = (c['samples'][-1][2] if c.get('samples') and len(c['samples'][-1]) > 2 else None)
         c['stage'], c['stage_t'] = 'watch', {'watch': now}
         self._set_stage(c, 'watch', now, f'фандінг {_f(rate):+.3f}% ≥ {self.show_min():g}% — у моніторинг'
                         + (f' (у сканері з {time.strftime("%d.%m %H:%M", time.gmtime(c["added_at"]))} UTC)'
@@ -849,6 +971,9 @@ class FundingWatch:
                 rate = m.get('rate')
                 if c.get('crowd') is None:
                     c['crowd'] = crowd_side(rate if rate is not None else c.get('entry_thr'))
+                if c['stage'] in POST:
+                    self._post_decide(c, m, now, rate)
+                    continue
                 side = opp_side(c.get('crowd'))
                 if side is None:
                     continue
@@ -885,6 +1010,17 @@ class FundingWatch:
                                       now - (c.get('promoted_at') or c['added_at']), now)
                 if nxt == prev:
                     continue
+                if nxt == 'invalid' and why.startswith('дисбаланс зник'):
+                    if self._post_start(c, m, now, why):
+                        continue
+                if nxt == 'entry' and side not in self.sides('main_sides'):
+                    # 22.12: основний сценарій — лише дозволений бік; монета чекає далі на ⚡
+                    if c.get('side_block') != side:
+                        c['side_block'] = side
+                        self._ev(c, now, 'pre', f'сигнал {side} пропущено — основний сценарій лише '
+                                 + ('/'.join(self.sides('main_sides')) or 'вимкнено'))
+                        self._dirty = True
+                    continue
                 if nxt == 'entry':
                     plan = entry_plan(side, m.get('price'), st)
                     if not plan:
@@ -896,6 +1032,108 @@ class FundingWatch:
                     self._persist_at = 0   # 📸 сигнал записуємо в БД одразу
                     why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
                 self._set_stage(c, nxt, now, why)
+
+    # ── 📉 після зламу ─────────────────────────────────────────────────────
+    def _px0(self, c):
+        if _f(c.get('px0')):
+            return c['px0']
+        t0 = c.get('promoted_at') or c.get('added_at') or 0
+        for smp in c.get('samples') or []:
+            if smp[0] >= t0 and len(smp) > 2 and _f(smp[2]):
+                return smp[2]
+        return None
+
+    def _post_start(self, c, m, now, why) -> bool:
+        """Злам без сквізу, ціна пішла ЗА натовпом → «після зламу» (True); інакше ✕."""
+        kind, mv = break_kind(c.get('crowd'), self._px0(c), m.get('price'))
+        if kind == 'trend' and c.get('crowd') not in self.sides('post_sides'):
+            kind = 'side_off'
+        self._stats['brk_' + kind] = self._stats.get('brk_' + kind, 0) + 1
+        if kind != 'trend':
+            tail = {'squeezed': ' · ціна вже пішла проти натовпу — сквіз пройшов без нас',
+                    'flat': ' · ціна стоїть — продовження немає',
+                    'side_off': f' · продовження {c.get("crowd")} не ведемо (після зламу лише '
+                                + ('/'.join(self.sides('post_sides')) or 'вимкнено') + ')'}[kind]
+            self._set_stage(c, 'invalid', now, why + (f' (рух {mv:+.2f}%)' if mv is not None else '') + tail)
+            return True
+        c['post'] = {'t': now, 'side': c.get('crowd'), 'px0': self._px0(c), 'brk_px': m.get('price'),
+                     'move': mv, 'thr': c.get('entry_thr'), 'rate': m.get('rate')}
+        c['side'] = c.get('crowd')
+        c.pop('trade', None)
+        self._set_stage(c, 'brk', now, why + f' · ціна пішла за натовпом {mv:+.2f}% — '
+                        f'шукаємо продовження {c["side"]} після відкату')
+        return True
+
+    def _post_decide(self, c, m, now, rate):
+        p = c.get('post') or {}
+        side = c['side'] = p.get('side') or c.get('crowd')
+        px = m.get('price')
+        if c['stage'] == 'pentry':
+            plo, phi = c.pop('px_lo', px), c.pop('px_hi', px)
+            tr = c.get('trade') or {}
+            if px and tr:
+                tr['r'] = result_r(side, tr, px)
+                tr['mfe_r'] = max(tr.get('mfe_r') or 0.0,
+                                  result_r(side, tr, plo if side == 'SHORT' else phi) or 0.0)
+                why_k, why = exit_step(side, tr, px, plo, phi, None, None)
+                if not why_k and now - (tr.get('t') or now) >= SHADOW_SEC:
+                    why_k, why = 'time', 'тінь 24 год завершена'
+                if why_k:
+                    if why_k == 'tp':
+                        why = f'ціль {TARGET_R:g}R досягнута — продовження відпрацювало'
+                    elif why_k == 'sl':
+                        why = 'стоп: ціна повернулась за вершину відкату'
+                    exit_px = tr['sl'] if why_k == 'sl' else (tr['tp'] if why_k == 'tp' else px)
+                    tr['res'], tr['r'], tr['exit'], tr['exit_t'] = why_k, result_r(side, tr, exit_px), exit_px, now
+                    self._set_stage(c, 'exit', now, why + f' · {tr["r"]:+.2f}R')
+                    self._shadow.append(dict(tr, symbol=c['symbol'], side=side))
+                    self._shadow = self._shadow[-SHADOW_MAX:]
+            return
+        c.pop('px_lo', None)
+        c.pop('px_hi', None)
+        thr = _f(p.get('thr'))
+        # 🔁 фандінг знову екстремальний у той самий бік → повторна хвиля
+        if rate is not None and thr and (rate < 0) == (thr < 0) and is_extreme(rate, None):
+            c['repeat'] = (c.get('repeat') or 0) + 1
+            self._stats['repeat'] = self._stats.get('repeat', 0) + 1
+            c.pop('post', None)
+            c['crowd'] = crowd_side(rate)
+            c['side'] = opp_side(c['crowd'])
+            c['promoted_at'], c['px0'] = now, px
+            c['stage_t'] = {}
+            self._set_stage(c, 'watch', now, f'🔁 повторна хвиля: фандінг знову {rate:+.3f}% — назад у моніторинг')
+            return
+        if now - (p.get('t') or now) > POST_SEC:
+            self._set_stage(c, 'invalid', now, 'після зламу 72 год без входу')
+            return
+        ps = post_step(c.get('bars') or [], side, c.get('promoted_at') or c.get('added_at') or 0,
+                       p.get('px0'), now)
+        p['view'] = {k: ps.get(k) for k in ('ext', 'ext_t', 'pull_hi', 'pull_t', 'level', 'atr', 'mss_t')}
+        nxt, why = ps.get('stage') or c['stage'], ps.get('why') or ''
+        if nxt == c['stage']:
+            return
+        if nxt == 'brk':
+            # новий екстремум перекреслив відкат — тихо назад (без рядка в лозі: це стан)
+            c['stage'] = 'brk'
+            self._ev(c, now, 'brk', why)
+            self._dirty = True
+            return
+        if nxt == 'pentry':
+            plan = post_plan(side, px, ps)
+            if not plan:
+                return
+            fh = fund_history_stats(c.get('fhist'), rate)
+            st = {'ext': ps.get('ext'), 'mss_level': ps.get('level'), 'no_ext': None}
+            vv = volume_view(c.get('bars') or [], side)
+            _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
+            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, {},
+                                   plan, c.get('added_at'), c.get('stage_t'), _oi)
+            snap.update({'kind': 'post', 'pull_hi': ps.get('pull_hi'), 'brk_t': p.get('t'),
+                         'move': p.get('move')})
+            c['trade'] = dict(plan, t=now, kind='post', rate=rate, mfe_r=0.0, snap=snap)
+            self._persist_at = 0
+            why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
+        self._set_stage(c, nxt, now, why)
 
     def _ev(self, c, now, stage, why):
         c.setdefault('events', []).append({'t': now, 'stage': stage, 'why': why})
@@ -951,20 +1189,23 @@ class FundingWatch:
                              'f0': c.get('f0'), 'f0_t': c.get('f0_t'), 'fmax': c.get('fmax'),
                              'fmax_t': c.get('fmax_t'), 'promoted_at': c.get('promoted_at'),
                              'rate_now': (c['samples'][-1][1] if c['samples'] else None),
-                             'restored': bool(c.get('restored')), 'spark': spark})
+                             'restored': bool(c.get('restored')), 'spark': spark,
+                             'post': c.get('post'), 'repeat': c.get('repeat') or 0})
             sh = list(self._shadow)
             sigs = [dict(c['trade'], symbol=S, side=c.get('side'), open=True)
                     for S, c in self._coins.items()
-                    if c.get('trade') and c.get('stage') == 'entry']
+                    if c.get('trade') and c.get('stage') in ('entry', 'pentry')]
         sigs = sorted(sigs + [dict(x) for x in sh if x.get('snap')],
                       key=lambda x: -(x.get('t') or 0))[:30]
-        order = {k: i for i, k in enumerate(('entry', 'pre', 'accum', 'watch', 'exit', 'invalid'))}
+        order = {k: i for i, k in enumerate(('pentry', 'entry', 'pull', 'pre', 'brk', 'accum', 'watch',
+                                             'exit', 'invalid'))}
         rows.sort(key=lambda r: (order.get(r['stage'], 9), -(r['sc'].get('score') or 0)))
         cnt = {k: sum(1 for r in rows if r['stage'] == k) for k in STAGES}
         pre.sort(key=lambda x: -abs(x.get('rate') or 0))
         return {'ok': True, 'enabled': self.is_enabled(), 'rows': rows, 'counts': cnt,
+                'main_sides': list(self.sides('main_sides')), 'post_sides': list(self.sides('post_sides')),
                 'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
-                'stats': dict(self._stats), 'shadow': shadow_stats(sh),
+                'stats': dict(self._stats), 'shadow': shadow_stats(sh), 'shadow_kind': shadow_by_kind(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
 
@@ -973,7 +1214,7 @@ class FundingWatch:
         with self._lock:
             rows = [dict(x) for x in self._shadow]
             rows += [dict(c['trade'], symbol=S, side=c.get('side'), res='open')
-                     for S, c in self._coins.items() if c.get('trade') and c.get('stage') == 'entry']
+                     for S, c in self._coins.items() if c.get('trade') and c.get('stage') in ('entry', 'pentry')]
         for r in rows:
             for k, v in (r.pop('snap', None) or {}).items():
                 r['s_' + k] = v
