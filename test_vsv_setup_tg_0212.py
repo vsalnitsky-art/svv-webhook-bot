@@ -88,7 +88,8 @@ def test_toggle_is_per_coin():
     assert '_is_active' in seg and 'sec_signals' in seg and 'telegram_chat_id' in seg
     j = src.index('def vsv_setup_tick')
     tick = src[j:src.index('def _vsv_tg_loop')]
-    assert 'tg_send' in tick and 'notify_category' not in tick and 'vsv_setup_recipients' in tick
+    # 👥 23.12: особисто, через спільну чергу Telegram (web/tg_outbox), не в групу
+    assert 'tg_outbox' in tick and 'notify_category' not in tick and 'vsv_setup_recipients' in tick
 
 
 def test_tick_sends_only_to_coin_subscribers():

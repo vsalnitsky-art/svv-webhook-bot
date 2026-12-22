@@ -417,13 +417,13 @@ def _default_universe(s):
 
 def _default_send(chats_text):
     try:
-        from web import tg_bot
+        from web import tg_outbox      # 👥 23.12: спільна черга — рушій не чекає Telegram
     except Exception:
         return 0
     n = 0
     for chat, text in chats_text:
         try:
-            if tg_bot.tg_send(chat, text):
+            if tg_outbox.send(chat, text):
                 n += 1
         except Exception:
             pass

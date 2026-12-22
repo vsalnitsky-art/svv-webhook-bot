@@ -54,6 +54,7 @@ POC_DAYS_DEFAULT = 7
 POC_TFS = ('15m', '1h', '4h')
 POC_TF_DEFAULT = '1h'
 COIN_TTL = 3.0               # спільний кеш відповіді графіка (клієнт опитує кожні 5 с)
+COIN_WAIT_TTL = 1.0          # 👥 23.12: відповідь «рахується» — спільна на 1 с (не рахуємо її для кожного)
 OHLC_BARS = 2000             # скільки барів віддаємо на графік (02.12: було 400 — «урізаний графік»)
 CHART_TAIL = 200             # повторні оновлення свічок — лише хвіст, історія з кешу
 VOL_BARS = 400               # розклад обсягу (покупці/продавці) — останні N свічок
@@ -71,6 +72,7 @@ PD_BARS = 3000
 _lock = threading.Lock()
 _poc_cache = {}              # (SYM, днів, TF) → (ts, view|None)
 _coin_cache = {}             # (SYM, tf, ob_tf, vob_tf) → (ts, payload)
+_coin_wait = {}              # 👥 той самий ключ → (ts, payload «рахується»)
 _comp = {}                   # (kind, SYM, tf) → {'data','at','until','err','err_at'}
 _want = {}                   # (kind, SYM, tf) → коли востаннє просили
 _poc_want = {}               # (SYM, днів, TF) → коли востаннє просили POC
@@ -1504,7 +1506,7 @@ def anom_marks_of(sym, ohlc=None):
     return out
 
 
-def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, poc_tf=None,
+def _coin_payload_build(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, poc_tf=None,
                  hl_tf=None, vol=False, sbr_tf=None, shl_tfv=None, anom=False,
                  poc=None, sbr=None):
     sc = sc or _scanner()
@@ -1554,6 +1556,10 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
     now = time.time()
     with _lock:
         hit = _coin_cache.get(ck)
+        if not (hit and now - hit[0] < COIN_TTL):
+            hit = _coin_wait.get(ck)
+            if hit and now - hit[0] >= COIN_WAIT_TTL:
+                hit = None
     if hit and now - hit[0] < COIN_TTL:
         # частини все одно «просимо», інакше кеш потоку їх забуде
         for k, t in (('bars', tf), ('ob', ob_tf), ('vob', vob_tf if _vp['on'] else OFF),
@@ -1664,7 +1670,13 @@ def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, 
                             'src': _sm().SRC}
     payload['sig'] = sig_of(payload)
     if not ohlc or ob_wait or vob_wait or hl_wait or vol_wait or sbr_wait:
-        return payload                 # «рахується» не кешуємо
+        # «рахується»: у повний кеш не кладемо, але на COIN_WAIT_TTL ділимо
+        # між користувачами — інакше кожен полл кожного перераховує FVG / SBR
+        with _lock:
+            _coin_wait[ck] = (now, payload)
+            if len(_coin_wait) > 1200:
+                _coin_wait.clear()
+        return payload
     with _lock:
         _coin_cache[ck] = (now, payload)
         if len(_coin_cache) > 1200:
@@ -2006,7 +2018,7 @@ def sbr_personal_send(symbol, items):
         return 0, 0
     try:
         from detection.sbr_signals import tg_text
-        from web.tg_bot import tg_send
+        from web.tg_outbox import send as tg_send   # 👥 23.12: черга, не блокує рушій
     except Exception:
         return 0, len(rc)
     ok = bad = 0
@@ -2101,7 +2113,7 @@ def anom_personal_send(symbol, text):
     if not rc:
         return 0, 0
     try:
-        from web.tg_bot import tg_send
+        from web.tg_outbox import send as tg_send   # 👥 23.12: черга, не блокує рушій ШІ
     except Exception:
         return 0, len(rc)
     ok = bad = 0
@@ -2234,7 +2246,7 @@ def paper_book_sig(tm, book='paper'):
         return None
 
 
-def _paper_snapshot(tm, book='paper'):
+def _paper_snapshot_build(tm, book='paper'):
     """Знімок paper-книги з TM (ТІ САМІ числа, що таблиця бота) + кеш.
     Кеш живе ≤ PAPER_TTL І лише поки склад книги не змінився.
     🏦 22.12: `book='real'` — РЕАЛЬНА книга того самого TM тим самим кодом:
@@ -3069,7 +3081,7 @@ def spring_banners(sc, eng, now):
     return _sb().compute(sc, eng, now)
 
 
-def recommended_payload(now=None):
+def _recommended_payload_build(now=None):
     now = time.time() if now is None else now
     hit = _rec_cache.get('p')
     if hit and now - hit[0] < REC_TTL:
@@ -3755,7 +3767,7 @@ def vsv_setup_tick(now=None, send=None):
     if not subs:
         return []
     if send is None:
-        from web.tg_bot import tg_send as send
+        from web.tg_outbox import send   # 👥 23.12: спільна черга Telegram
     done = []
     for r, side, a in new:
         chats = vsv_setup_recipients(subs, r.get('symbol'))
@@ -3998,7 +4010,7 @@ def qm_near_rows(rows, now, fresh=QM_SIG_FRESH, limit=QM_SHOW, prices=None):
     return out[:limit]
 
 
-def qm_payload(now=None):
+def _qm_payload_build(now=None):
     now = time.time() if now is None else now
     c = _qm_cache
     if c['data'] is not None and now - c['at'] < QM_TTL:
@@ -4072,7 +4084,7 @@ def rdy_sig_rows(rows):
     return out
 
 
-def rdy_payload(now=None):
+def _rdy_payload_build(now=None):
     now = time.time() if now is None else now
     c = _rdy_cache
     if c['data'] is not None and now - c['at'] < RDY_TTL:
@@ -4103,7 +4115,7 @@ PUMP_TTL = 5.0
 _pump_cache = {'at': 0.0, 'data': None}
 
 
-def pump_payload(now=None):
+def _pump_payload_build(now=None):
     """Знімок рушія Пампометра (лише читання памʼяті, кеш 5с)."""
     now = time.time() if now is None else now
     c = _pump_cache
@@ -4159,7 +4171,7 @@ def fund_filter(rows, hide):
     return [r for r in rows or [] if r.get('symbol') not in h]
 
 
-def fund_payload(now=None):
+def _fund_payload_build(now=None):
     now = time.time() if now is None else now
     c = _fund_cache
     if c['data'] is not None and now - c['at'] < FUND_TTL:
@@ -4239,7 +4251,11 @@ def qm_map_from_arch(r, sym):
             'entered': bool(plan)}
 
 
-def qm_map_payload(sym, with_trades=False, now=None, hist=False):
+QM_MAP_TTL = 5.0              # 👥 23.12: карта QM монети — спільна на всіх
+_qm_map_cache = {}
+
+
+def _qm_map_payload_build(sym, with_trades=False, now=None, hist=False):
     """🔱 Карта QM монети: активні патерни рушія (як таблиця) + за правом — угоди
     бота з контекстом патерну (відкриті й закриті за QM_MAP_DAYS). Лише читання."""
     now = time.time() if now is None else now
@@ -4333,7 +4349,7 @@ def decision_view(dec):
             'prob_long': dec.get('prob_long'), 'prob_short': dec.get('prob_short')}
 
 
-def decision_payload(sym, now=None):
+def _decision_payload_build(sym, now=None):
     now = time.time() if now is None else now
     S = str(sym or '').upper().strip()
     if not S:
@@ -4491,7 +4507,7 @@ def qm_tg_tick(now=None, send=None, rows=None):
     if not chats:
         return []
     if send is None:
-        from web.tg_bot import tg_send as send
+        from web.tg_outbox import send   # 👥 23.12: спільна черга Telegram
     done = []
     for r in new:
         txt = qm_tg_text(r)
@@ -4907,3 +4923,86 @@ def register_info_portal(app):
         return jsonify({'ok': True, 'language': current, 'set': explicit,
                         'source': 'profile',
                         'supported': list(SUPPORTED_LANGUAGES)})
+
+
+# ═══ 👥 23.12: БАГАТОКОРИСТУВАЦЬКИЙ РЕЖИМ — «ОДИН РОЗРАХУНОК НА ВСІХ» ═══════
+# Кожен спільний знімок має кеш, але без замка кілька користувачів, що
+# прийшли в мить, коли кеш протух, рахували ТЕ САМЕ одночасно (сотні
+# користувачів → сотні однакових розрахунків). Тепер на кожен ключ — замок:
+# перший рахує і кладе в кеш, решта чекають і беруть готове. Сам розрахунок
+# не змінено — обгортки кличуть ті самі функції з тими самими аргументами.
+FLIGHT_WAIT = 20.0            # не чекаємо довше — рахуємо самі (без зависання)
+_flight = {}
+_flight_lock = threading.Lock()
+
+
+def _once(key, fn):
+    """Single-flight: одночасні виклики з тим самим ключем → один розрахунок."""
+    with _flight_lock:
+        lk = _flight.get(key)
+        if lk is None:
+            if len(_flight) > 5000:
+                _flight.clear()
+            lk = _flight[key] = threading.Lock()
+    got = lk.acquire(timeout=FLIGHT_WAIT)
+    try:
+        return fn()
+    finally:
+        if got:
+            lk.release()
+
+
+def recommended_payload(now=None):
+    return _once(('rec',), lambda: _recommended_payload_build(now))
+
+
+def qm_payload(now=None):
+    return _once(('qm',), lambda: _qm_payload_build(now))
+
+
+def rdy_payload(now=None):
+    return _once(('rdy',), lambda: _rdy_payload_build(now))
+
+
+def pump_payload(now=None):
+    return _once(('pump',), lambda: _pump_payload_build(now))
+
+
+def fund_payload(now=None):
+    return _once(('fund',), lambda: _fund_payload_build(now))
+
+
+def decision_payload(sym, now=None):
+    return _once(('dec', str(sym or '').upper().strip()), lambda: _decision_payload_build(sym, now))
+
+
+def coin_payload(sym, sc=None, tf=None, ob_tf=None, vob_tf=None, poc_days=None, poc_tf=None,
+                 hl_tf=None, vol=False, sbr_tf=None, shl_tfv=None, anom=False,
+                 poc=None, sbr=None):
+    key = ('coin', str(sym or '').upper().strip(), tf, ob_tf, vob_tf, poc_days, poc_tf, hl_tf,
+           bool(vol), sbr_tf, shl_tfv, bool(anom), poc, sbr)
+    return _once(key, lambda: _coin_payload_build(sym, sc=sc, tf=tf, ob_tf=ob_tf, vob_tf=vob_tf,
+                                                  poc_days=poc_days, poc_tf=poc_tf, hl_tf=hl_tf,
+                                                  vol=vol, sbr_tf=sbr_tf, shl_tfv=shl_tfv,
+                                                  anom=anom, poc=poc, sbr=sbr))
+
+
+def _paper_snapshot(tm, book='paper'):
+    return _once(('paper', id(tm), book), lambda: _paper_snapshot_build(tm, book))
+
+
+def qm_map_payload(sym, with_trades=False, now=None, hist=False):
+    """Карта QM монети — спільний кеш QM_MAP_TTL на (монета, з угодами, історія)."""
+    t = time.time() if now is None else now
+    ck = (str(sym or '').upper().strip(), bool(with_trades), bool(hist))
+
+    def _run():
+        hit = _qm_map_cache.get(ck)
+        if hit and t - hit[0] < QM_MAP_TTL:
+            return hit[1]
+        d = _qm_map_payload_build(sym, with_trades=with_trades, now=now, hist=hist)
+        if len(_qm_map_cache) > 500:
+            _qm_map_cache.clear()
+        _qm_map_cache[ck] = (t, d)
+        return d
+    return _once(('qmmap',) + ck, _run)

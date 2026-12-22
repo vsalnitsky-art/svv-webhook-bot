@@ -23,6 +23,9 @@ import importlib.util  # noqa: E402
 _spec = importlib.util.spec_from_file_location('info_portal', os.path.join(_HERE, 'web', 'info_portal.py'))
 ip = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ip)
+# 👥 23.12: спільна відповідь «рахується» (1 с) тут вимкнена — тести міняють частини
+# в межах тієї самої секунди; саму механіку стереже test_multiuser_2312.py
+ip.COIN_WAIT_TTL = 0.0
 
 
 def _check(c, m):
@@ -214,6 +217,7 @@ def test_compute_uses_the_scanner_functions():
         ip._comp[('ob', 'PEPEUSDT', '1h')] = {'data': {'zones': {}}, 'at': now}
         ip._comp[('vob', 'PEPEUSDT', '5m')] = {'data': {'vz': []}, 'at': now}
         ip._comp[('pd', 'PEPEUSDT', '1h')] = {'data': {'pd_pct': 81.0}, 'at': now}
+        ip._coin_wait.clear()     # 👥 23.12: «рахується» спільне на 1 с — тут частини вже готові
     p = ip.coin_payload('PEPEUSDT', sc)
     _check(p['ok'] and p['pd']['pct'] == 81.0 and p['pd']['zone'] == 'premium', p)
     print('✓ розрахунок — ті самі функції детекції й параметри сканера')

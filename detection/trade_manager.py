@@ -4754,6 +4754,13 @@ class TradeManager:
                 f"після входу — проти {str(pos.get('side') or '').upper()}")
 
     SPRING_FIRE_TTL = 10       # с — як часто дивимось живий 1h-бар по угоді
+    # 👥 23.12: кеш живого бару — СПІЛЬНИЙ для всіх Trade Manager процесу (бот +
+    # особисті TM користувачів): дані ринкові, однакові для всіх. Раніше кожен
+    # TM тягнув ті самі 300 свічок 1h по своїй угоді → N користувачів з угодою
+    # по BTC = N запитів раз на 10 с. Атрибут екземпляра (тести) — сильніший.
+    _spring_fire_cache = {}
+    _spring_bar_rec = {}
+    _spring_fire_locks = {}
     SPRING_FIRE_DIRS = ('any', 'with', 'against')
 
     @staticmethod
@@ -4805,6 +4812,15 @@ class TradeManager:
             return hit[1]
         if not fetch:
             return None
+        # 👥 одночасні запити тієї самої монети від різних TM → один похід на біржу
+        lk = self._spring_fire_locks.setdefault(S, threading.Lock())
+        with lk:
+            hit = cache.get(S)
+            if hit and time.time() - hit[0] < self.SPRING_FIRE_TTL:
+                return hit[1]
+            return self._spring_fire_fetch(S, cache, now)
+
+    def _spring_fire_fetch(self, S, cache, now):
         vw = None
         try:
             from detection import spring_coil

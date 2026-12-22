@@ -172,6 +172,39 @@ def get_user_by_email(email):
         s.close()
 
 
+# 👥 23.12: інфосайт опитує сервер кілька разів на секунду з кожної вкладки, і
+# КОЖЕН запит робив окремий запит до БД за користувачем. Короткий кеш (лише для
+# входу токеном інфосайту — там немає перевірки «одна сесія»): зміни акаунта
+# (будь-який commit у цьому модулі) кеш одразу скидають, тож блокування,
+# права й вихід діють без затримки.
+USER_CACHE_TTL = 3.0
+_ucache = {}
+_ucache_lock = threading.Lock()
+
+
+def _ucache_drop():
+    with _ucache_lock:
+        _ucache.clear()
+
+
+def _user_cached(uid):
+    try:
+        k = int(uid)
+    except (TypeError, ValueError):
+        return None
+    now = time.time()
+    with _ucache_lock:
+        hit = _ucache.get(k)
+        if hit and now - hit[0] < USER_CACHE_TTL:
+            return hit[1]
+    u = get_user_by_id(k)
+    with _ucache_lock:
+        if len(_ucache) > 20000:
+            _ucache.clear()
+        _ucache[k] = (now, u)
+    return u
+
+
 def get_user_by_id(uid):
     s = get_session()
     try:
@@ -455,6 +488,7 @@ def create_user(email, password, is_admin=False, email_confirmed=False,
                  created_at=datetime.utcnow())
         s.add(u)
         s.commit()
+        _ucache_drop()
         return u.id
     except Exception as e:
         s.rollback()
@@ -473,6 +507,7 @@ def _update_user(uid, **fields):
         for k, v in fields.items():
             setattr(u, k, v)
         s.commit()
+        _ucache_drop()
         return True
     except Exception as e:
         s.rollback()
@@ -515,6 +550,7 @@ def migrate_perms_1512():
             u.prefs = json.dumps(p)[:20000]
             n += 1
         s.commit()
+        _ucache_drop()
     except Exception as e:
         s.rollback()
         print(f"[AUTH] migrate_perms_1512 error: {e}")
@@ -859,6 +895,7 @@ def info_vsv_setup_prune(gone):
                         [str(x).upper() for x in syms if str(x).upper() in gone]))
         if out:
             s.commit()
+            _ucache_drop()
         return out
     except Exception:
         s.rollback()
@@ -1119,6 +1156,7 @@ def tg_link_consume(code, chat_id, username=None, name=None, now=None):
         if name and hasattr(target, 'telegram_name'):
             target.telegram_name = name
         s.commit()
+        _ucache_drop()
         return True, target.email, target.id
     except Exception as e:
         s.rollback()
@@ -1337,7 +1375,7 @@ def current_user():
         if tok:
             v = _read_info_token_ts(tok)
             if v:
-                u = get_user_by_id(v[0])
+                u = _user_cached(v[0])
                 if u is not None:
                     try:
                         _pr = json.loads(u.prefs or '{}')
@@ -2758,6 +2796,7 @@ def _delete_user(uid):
         if u:
             s.delete(u)
             s.commit()
+            _ucache_drop()
     except Exception:
         s.rollback()
     finally:
