@@ -2014,3 +2014,12 @@ body.pp-none .pm-pp{display:none!important}
 
 /* 22.12: кільце SCORE — орбіта (обертання квадрата 40px) не роздуває таблицю */
 .rec-score-ring{overflow:clip;overflow-clip-margin:4px}
+
+/* 22.12: вердикт Decision — стисло, в один рядок, дрібніший шрифт */
+.iw-head .iw-dec{flex-wrap:nowrap;padding:2px 8px;gap:8px}
+.iw-head .iw-dec .iw-dec-h{font-size:11px}
+.iw-head .iw-dec .iw-dec-v{font-size:8px;padding:0 5px}
+.iw-head .iw-dec .iw-dec-l2{flex-wrap:nowrap;white-space:nowrap;overflow:hidden;font-size:9.5px;line-height:1.25;gap:2px 8px}
+.iw-head .iw-dec .iw-dec-pro,.iw-head .iw-dec .iw-dec-why,.iw-head .iw-dec .iw-dec-lim{white-space:nowrap;flex:0 0 auto}
+.iw-head .iw-dec .iw-dec-lim{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:760px){.iw-head .iw-dec .iw-dec-l2{flex-wrap:wrap;white-space:normal}}

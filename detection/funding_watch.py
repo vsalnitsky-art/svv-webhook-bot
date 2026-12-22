@@ -75,7 +75,8 @@ MAX_COINS = 80
 SHOW_MIN_PCT = 1.0         # у таблицю моніторингу — коли |фандінг| ≥ 1% (до того лише збираємо дані)
 PRE_MAX = 250              # стеля монет «збираємо дані, ще не в моніторингу»
 PRE_DROP_SEC = 6 * 3600    # монета зникла зі сканера й не дійшла до порогу → забуваємо через 6 год
-PERSIST_SEC = 120          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
+PERSIST_SEC = 120
+IGNORE_SEC = 24 * 3600   # 22.12: видалена вручну монета не повертається 24 год          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
 PRE_KEEP_SEC = 24 * 3600   # до моніторингу: історія 24 год (1-хв — остання година, далі раз на 5 хв)
 DB_KEY = 'funding_watch_v1'
 DB_SETTINGS = 'funding_watch_settings'
@@ -163,6 +164,18 @@ def fund_track(c: Dict, rate, now: float) -> None:
         c['f0'], c['f0_t'] = r, now
     if c.get('fmax') is None or abs(r) > abs(c['fmax']):
         c['fmax'], c['fmax_t'] = r, now
+
+
+def row_ok(c, show_min) -> bool:
+    """ЧИСТА (22.12): чи показувати монету в таблиці моніторингу.
+    ✕ злам — ні (критерії відбору вже не виконуються). Решта — лише коли
+    найекстремальніший фандінг досягав порогу (вхід / тінь — завжди)."""
+    if not c.get('promoted') or c.get('stage') == 'invalid':
+        return False
+    if c.get('stage') in ('entry', 'exit'):
+        return True
+    fm = _f(c.get('fmax'))
+    return fm is not None and abs(fm) >= (show_min or 0) - 1e-9
 
 
 def promote_ok(rate, show_min: float) -> bool:
@@ -552,6 +565,7 @@ class FundingWatch:
         self._bars_mark = 0
         self._dirty = False
         self._persist_at = 0.0
+        self._ignore: Dict[str, float] = {}
         self._thread = None
         self._stop = threading.Event()
         self._load()
@@ -585,6 +599,9 @@ class FundingWatch:
                             continue
                     elif now - (c.get('seen_at') or c.get('added_at') or 0) > PRE_DROP_SEC:
                         continue
+                    if c.get('stage') == 'invalid':
+                        continue
+                    c.setdefault('stage', 'watch')
                     c.setdefault('samples', [])
                     c.setdefault('events', [])
                     c['bars'] = []
@@ -593,7 +610,18 @@ class FundingWatch:
                     if c.get('f0') is None:
                         for smp in c['samples']:
                             fund_track(c, smp[1] if len(smp) > 1 else None, smp[0])
+                    # 22.12: старий запис, що потрапив у моніторинг, не досягнувши
+                    # порогу (до 22.12 c) → назад у «збираємо дані»
+                    fm = _f(c.get('fmax'))
+                    if (c.get('promoted') and c.get('stage') not in ('entry', 'exit')
+                            and (fm is None or abs(fm) < self.show_min() - 1e-9)):
+                        c['promoted'] = False
+                        c.pop('promoted_at', None)
+                        c['stage'] = 'watch'
+                        c['seen_at'] = now
                     self._coins[S] = c
+                self._ignore = {str(k): _f(v) for k, v in (raw.get('ignore') or {}).items()
+                                if _f(v) and now - _f(v) < IGNORE_SEC}
                 self._stats['restored'] = len(self._coins)
                 self._stats['restored_ts'] = _f(raw.get('ts'))
                 self._shadow = [x for x in (raw.get('shadow') or []) if isinstance(x, dict)][-SHADOW_MAX:]
@@ -612,7 +640,7 @@ class FundingWatch:
                 d = {k: v for k, v in c.items() if k not in ('bars', 'restored', 'samples')}
                 d['samples'] = [[int(smp[0])] + [_rnd(x) for x in smp[1:]] for smp in c.get('samples') or [] if smp]
                 coins[S] = d
-            blob = {'coins': coins,
+            blob = {'coins': coins, 'ignore': dict(self._ignore),
                     'shadow': self._shadow[-SHADOW_MAX:], 'ts': now}
         try:
             self._db.set_setting(DB_KEY, blob)
@@ -620,6 +648,25 @@ class FundingWatch:
             self._persist_at = now
         except Exception as e:
             print(f'[FUND-WATCH] persist error: {e}')
+
+    def remove(self, symbol: str, now: Optional[float] = None) -> Dict:
+        """22.12: ✕ видалити монету з моніторингу вручну. Сканер не поверне
+        її IGNORE_SEC (24 год); тінь угоди, якщо була, лишається в журналі."""
+        now = time.time() if now is None else now
+        S = str(symbol or '').upper().strip()
+        if not S:
+            return {'ok': False, 'error': 'symbol'}
+        with self._lock:
+            had = self._coins.pop(S, None) is not None
+            self._ignore[S] = now
+            self._dirty = True
+        try:
+            self._log(S, 'fund_stage', '💰 Funding: ✕ видалено з моніторингу вручну', source='FUND',
+                      extra={'stage': 'removed'})
+        except Exception:
+            pass
+        self._persist(force=True)
+        return {'ok': True, 'symbol': S, 'removed': had}
 
     def is_enabled(self) -> bool:
         return bool(self._settings.get('enabled', True))
@@ -659,7 +706,11 @@ class FundingWatch:
         #    Монету в моніторингу ведемо й тоді, коли сканер її прибрав.
         scan = [str(s).upper() for s in (self._get_symbols() or [])]
         with self._lock:
+            for S in [k for k, t in self._ignore.items() if now - t > IGNORE_SEC]:
+                del self._ignore[S]
             for S in scan:
+                if S in self._ignore:
+                    continue
                 c = self._coins.get(S)
                 if c is None:
                     if sum(1 for x in self._coins.values() if not x.get('promoted')) >= PRE_MAX:
@@ -685,10 +736,12 @@ class FundingWatch:
         self._fetch_extras(now)
         # 4. стани
         self._decide(now, thr)
-        # 5. прибирання завершених
+        # 5. прибирання завершених: ✕ злам — одразу (критерії вже не виконуються),
+        #    🏁 тінь — показуємо ще LINGER_SEC
         with self._lock:
             for S in [S for S, c in self._coins.items()
-                      if c['stage'] in DONE and now - (c.get('done_at') or now) > LINGER_SEC]:
+                      if c['stage'] == 'invalid'
+                      or (c['stage'] in DONE and now - (c.get('done_at') or now) > LINGER_SEC)]:
                 del self._coins[S]
                 self._dirty = True
         self._persist()
@@ -871,7 +924,10 @@ class FundingWatch:
         rows = []
         pre = []
         with self._lock:
+            smin = self.show_min()
             for S, c in self._coins.items():
+                if c.get('promoted') and not row_ok(c, smin):
+                    continue
                 if not c.get('promoted'):
                     last = c['samples'][-1] if c['samples'] else None
                     pre.append({'symbol': S, 'rate': last[1] if last else None,

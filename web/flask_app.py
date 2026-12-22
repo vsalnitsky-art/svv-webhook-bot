@@ -3211,6 +3211,15 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
+    @app.route('/api/funding-watch/remove', methods=['POST'])
+    def api_funding_watch_remove():
+        """22.12: ✕ видалити монету з моніторингу (сканер не поверне її 24 год)."""
+        try:
+            data = request.get_json(silent=True) or {}
+            return jsonify(_fwatch().remove(data.get('symbol')))
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
     @app.route('/api/funding-watch/export')
     def api_funding_watch_export():
         """⬇ Тінь входів монітора (що дав би кожен ВХІД): CSV або JSON."""

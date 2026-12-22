@@ -2974,9 +2974,11 @@
       h += '<span class="iw-dec-pro">' + decSeg(p.plain) + "</span>";
     }
     (p.pros || []).forEach(function (x) { h += '<span class="iw-dec-pro"><i>✓</i>' + decPh(x) + "</span>"; });
-    if (p.against) h += '<span class="iw-dec-why"><i>✗</i>' + decSeg("проти", " m") + decPh(p.against, " neg") + "</span>";
-    if (p.risk) h += '<span class="iw-dec-lim"><i>⚠</i>' + decSeg("ризик", " w") + decSeg(p.risk.lead, " w") +
-      (p.risk.zone ? decSeg(p.risk.zone, decSideCls(p.risk.zone) + " z") : "") + decSeg(p.risk.tail, " m") + "</span>";
+    /* 22.12: значення «проти» — кольором СВОГО напрямку (LONG зелений / SHORT червоний). */
+    if (p.against) h += '<span class="iw-dec-why"><i>✗</i>' + decSeg("проти", " m") + decPh(p.against) + "</span>";
+    /* 22.12: ризик — стисло, в один рядок із рештою; пояснення — у підказці. */
+    if (p.risk) h += '<span class="iw-dec-lim" title="' + esc(p.risk.tail || "") + '"><i>⚠</i>' + decSeg(p.risk.lead, " w") +
+      (p.risk.zone ? decSeg(p.risk.zone, decSideCls(p.risk.zone) + " z") : "") + "</span>";
     return h;
   }
   function decHead(sym) {

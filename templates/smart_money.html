@@ -1527,6 +1527,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .fw-fund-l b{color:#cbd5e1;font-weight:600}
 .fw-pre-chip{font-size:0.64rem;font-family:monospace;padding:1px 6px;border:1px solid rgba(255,255,255,0.08);border-radius:4px;color:#9aa3b5}
 .fw-pre-chip b{color:#f87171;font-weight:600}
+.fw-del{background:transparent;border:1px solid #3a3f4b;color:#9aa3b5;border-radius:4px;padding:0 6px;font-size:0.7rem;line-height:1.5;cursor:pointer}.fw-del:hover{border-color:#ef4444;color:#ef4444}
 .fw-next{font-size:0.7rem;color:#9aa3b5;font-family:monospace;white-space:nowrap}
 @media (max-width:900px){.fw-charts{grid-template-columns:minmax(0,1fr)}}
 .fw-pipe { display:flex; align-items:center; gap:4px; flex-wrap:wrap; margin:6px 0 8px; }
@@ -5063,8 +5064,9 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <th title="ВХІД (тінь): ціна входу · стоп за екстремумом · ціль 2R · поточний результат у R. Угод не відкриває.">Вхід (тінь)</th>
                     <th title="Скільки монета в моніторі">⏱</th>
                     <th title="Де монета зараз: у відкритій угоді / у черзі">📍</th>
+                    <th title="Видалити монету з моніторингу">✕</th>
                 </tr></thead>
-                <tbody id="fw-tbody"><tr><td colspan="14" class="tm-empty-msg">Завантаження…</td></tr></tbody>
+                <tbody id="fw-tbody"><tr><td colspan="15" class="tm-empty-msg">Завантаження…</td></tr></tbody>
             </table>
             </div>
             <div id="fw-shadow" style="font-size:0.7rem;color:#8b93a7;margin-top:6px"></div>
@@ -19884,7 +19886,7 @@ function _fwStatusPaint() {
     const st = _fwMeta.stats || {};
     const ok = _fwMeta.running && st.tick_at && (_nowS() - st.tick_at) < 60;
     el.innerHTML = `<div class="spr-row"><span class="spr-dot ${ok ? 'live' : 'idle'}"></span><span>${ok ? '🟢 моніторинг працює' : '⏸ рушій не відповідає'}`
-        + ` · тікери <span class="ff-timer" data-since="${Math.floor(st.sample_at || 0)}"></span> тому · 15m <span class="ff-timer" data-since="${Math.floor(st.bars_at || 0)}"></span> тому`
+        + ` · тікери ${st.sample_at ? `<span class="ff-timer" data-since="${Math.floor(st.sample_at)}"></span> тому` : '—'} · 15m ${st.bars_at ? `<span class="ff-timer" data-since="${Math.floor(st.bars_at)}"></span> тому` : 'ще не тягнулись'}`
         + `${st.errors ? ` · <span style="color:#f87171" title="${(st.last_err || '').replace(/"/g, '')}">помилок ${st.errors}</span>` : ''}</span></div>`
         + _fwPreLine();
 }
@@ -19900,7 +19902,18 @@ function _fwPreLine() {
         + `<span>· 👁 у сканері, збираємо дані: <b>${pre.length}</b>${rs}</span></div>`
         + (pre.length ? `<div class="spr-row" style="flex-wrap:wrap;gap:4px">${chips}${rest}</div>` : '');
 }
-async function fwSaveShowMin() {
+async async function fwRemove(sym) {
+    if (!confirm(`Видалити ${sym} з моніторингу фандінгу?\n💰 Сканер не поверне її 24 год.`)) return;
+    try {
+        const r = await (await fetch('/api/funding-watch/remove', {method: 'POST',
+            headers: {'Content-Type': 'application/json'}, body: JSON.stringify({symbol: sym})})).json();
+        if (!r.ok) { alert('Не видалено: ' + (r.reason || r.error || 'помилка')); return; }
+        _fwRows = (_fwRows || []).filter(x => x.symbol !== sym);
+        _fwOpen.delete(sym);
+        if (typeof fwLoad === 'function') fwLoad(true);
+    } catch (e) { alert('Не видалено: немає звʼязку з сервером'); }
+}
+function fwSaveShowMin() {
     const el = document.getElementById('fw-show-min'); if (!el) return;
     const v = parseFloat(String(el.value).replace(',', '.'));
     if (!isFinite(v) || v < 0) { alert('⚠️ Поріг — число ≥ 0'); return; }
@@ -19972,7 +19985,8 @@ function _fwRowHTML(r) {
             + `<td>${_fwScore(r.sc)}</td>`
             + `<td>${_fwTrade(r)}</td>`
             + `<td title="${r.promoted_at && r.added_at && r.promoted_at - r.added_at > 120 ? 'У моніторингу з ' + _pcDM(r.promoted_at) + ' ' + _pcHM(r.promoted_at) + ' · у 💰 сканері з ' + _pcDM(r.added_at) + ' ' + _pcHM(r.added_at) : 'Скільки монета в моніторингу'}"><span class="ff-timer" data-since="${Math.floor(r.promoted_at || r.added_at || 0)}"></span></td>`
-            + `<td>${_fwWhere(r)}</td></tr>`;
+            + `<td>${_fwWhere(r)}</td>`
+            + `<td style="text-align:center"><button class="fw-del" title="Видалити монету з моніторингу (💰 сканер не поверне її 24 год)" onclick="event.stopPropagation();fwRemove('${r.symbol}')">✕</button></td></tr>`;
 }
 function fwRender(force) {
     const tb = document.getElementById('fw-tbody'); if (!tb) return;
@@ -19992,9 +20006,9 @@ function fwRender(force) {
     const order = JSON.stringify([_fwStage, keys]);
     if (!rows.length) {
         tb.dataset.sig = order;
-        tb.innerHTML = `<tr><td colspan="14" class="tm-empty-msg">${_fwRows.length ? 'Немає монет на цьому етапі' : ((_fwMeta.pre_n || 0) ? `Монет із |фандінг| ≥ ${_fwMeta.show_min}% ще немає — 👁 у сканері ${_fwMeta.pre_n}, збираємо по них дані` : 'У 💰 Funding Rate Scanner зараз немає монет (або сканер вимкнено) — монітор чекає')}</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="15" class="tm-empty-msg">${_fwRows.length ? 'Немає монет на цьому етапі' : ((_fwMeta.pre_n || 0) ? `Монет із |фандінг| ≥ ${_fwMeta.show_min}% ще немає — 👁 у сканері ${_fwMeta.pre_n}, збираємо по них дані` : 'У 💰 Funding Rate Scanner зараз немає монет (або сканер вимкнено) — монітор чекає')}</td></tr>`;
     } else {
-        const html = rows.map(r => [r, _fwRowHTML(r), _fwOpen.has(r.symbol) ? _fwDetail(r, 14) : '']);
+        const html = rows.map(r => [r, _fwRowHTML(r), _fwOpen.has(r.symbol) ? _fwDetail(r, 15) : '']);
         if (force || tb.dataset.sig !== order) {
             // склад / порядок / розгорнуті змінились → одна перебудова
             tb.dataset.sig = order;

@@ -173,6 +173,29 @@ def factor_phrase(lbl: str) -> Dict:
     return {'k': '', 'v': t}
 
 
+def ctr_conflict_of(recommended, long_eval, short_eval, ctr) -> bool:
+    """ЧИСТА (22.12): рекомендований бік іде в зону розвороту CTR —
+    SHORT на перепроданості / LONG на перекупленості. Прапорець береться з
+    оцінки САМЕ цього боку; STC (коли є) ще раз звіряє напрямок."""
+    if recommended == 'LONG':
+        flag = bool((long_eval or {}).get('ctr_conflict'))
+    elif recommended == 'SHORT':
+        flag = bool((short_eval or {}).get('ctr_conflict'))
+    else:
+        return False
+    stc = (ctr or {}).get('stc')
+    try:
+        stc = float(stc) if stc is not None else None
+    except Exception:
+        stc = None
+    if flag and stc is not None:
+        if recommended == 'SHORT' and stc > 50:
+            return False
+        if recommended == 'LONG' and stc < 50:
+            return False
+    return flag
+
+
 def rationale_parts(recommended: str,
                     long_components: List[Dict],
                     short_components: List[Dict],
@@ -304,14 +327,14 @@ def build_decision(
     short_components = (short_eval or {}).get('components', [])
     # Conviction-cap flag: set when the winning side rides into a CTR cycle
     # extreme (mean-reversion risk). Surfaced in the rationale + headline.
-    ctr_conflict = bool((long_eval or {}).get('ctr_conflict')
-                        or (short_eval or {}).get('ctr_conflict'))
-    
     # Probabilities via softmax
     prob_long, prob_short = _softmax2(long_score, short_score)
     
     # Recommendation
     recommended = _resolve_recommended(long_score, short_score)
+    # 22.12: ризик CTR — ЛИШЕ рекомендованого боку (раніше — будь-якого, і
+    # конфлікт LONG на вершині циклу підписувався як «SHORT на дні циклу»).
+    ctr_conflict = ctr_conflict_of(recommended, long_eval, short_eval, ctr)
     
     # Verdict — derive from the recommended side's evaluator output.
     # (When NEUTRAL, we report "marginal" since neither side is decisively

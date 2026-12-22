@@ -324,11 +324,75 @@ def test_ui_funding_gradient_and_countdown():
     assert 'ff-fundnext' in r                                     # відлік до виплати — той самий тікер
     row = _HTML[_HTML.index('function _fwRowHTML'):_HTML.index('function fwRender')]
     assert '_fwFundCell(r)' in row and '_fwNextCell(r.next_ms)' in row
-    assert '⏳ До виплати' in _HTML and 'colspan="14"' in _HTML
+    assert '⏳ До виплати' in _HTML and 'colspan="15"' in _HTML
     assert '.fw-fund-bar>i{' in _HTML and 'linear-gradient' in _HTML[_HTML.index('.fw-fund-bar>i{'):][:200]
     assert 'fwSaveShowMin' in _HTML and 'show_min_pct' in _HTML
     print('✓ фандінг із градієнтом (старт · зараз · макс) і відлік до виплати')
 
+
+
+def test_invalid_and_below_threshold_rows_are_not_shown_2212():
+    # ✕ злам — не в таблиці; запис, що досягав лише −0.8%, — не в таблиці
+    assert not fw.row_ok({'promoted': True, 'stage': 'invalid', 'fmax': -2.5}, 1.0)
+    assert not fw.row_ok({'promoted': True, 'stage': 'watch', 'fmax': -0.8}, 1.0)
+    assert fw.row_ok({'promoted': True, 'stage': 'accum', 'fmax': -1.4}, 1.0)
+    assert fw.row_ok({'promoted': True, 'stage': 'exit', 'fmax': -0.5}, 1.0)
+    # відновлення старого блобу: промоутнута без порогу → «збираємо дані», invalid — геть
+    db = _MemDB()
+    db.d[fw.DB_KEY] = {'ts': T0, 'coins': {
+        'AUSDT': {'symbol': 'AUSDT', 'added_at': T0, 'promoted': True, 'stage': 'watch',
+                  'fmax': -0.79, 'samples': [], 'events': [], 'seen_at': T0},
+        'BUSDT': {'symbol': 'BUSDT', 'added_at': T0, 'promoted': True, 'stage': 'invalid',
+                  'fmax': -2.5, 'samples': [], 'events': []},
+        'CUSDT': {'symbol': 'CUSDT', 'added_at': T0, 'promoted': True, 'stage': 'accum',
+                  'fmax': -1.6, 'samples': [], 'events': []}}}
+    import time as _t
+    db.d[fw.DB_KEY]['ts'] = _t.time()
+    for c in db.d[fw.DB_KEY]['coins'].values():
+        c['added_at'] = c['seen_at'] = _t.time()
+    e = fw.FundingWatch(db, get_symbols=lambda: [], tickers=lambda: {})
+    assert 'BUSDT' not in e._coins
+    assert e._coins['AUSDT']['promoted'] is False
+    st = e.state()
+    assert [r['symbol'] for r in st['rows']] == ['CUSDT'] and st['pre_n'] == 1
+    print('✓ ✕ злам і монети без порогу в таблиці не показуються')
+
+
+def test_manual_remove_and_ignore_2212():
+    db = _MemDB()
+    mk = _Mkt()
+    e = mk.eng(db)
+    _run(e, mk, 3)
+    assert 'ABCUSDT' in e._coins
+    r = e.remove('abcusdt', now=mk.now)
+    assert r['ok'] and r['removed'] and 'ABCUSDT' not in e._coins
+    _run(e, mk, 3)                       # сканер і далі віддає монету — не повертаємо
+    assert 'ABCUSDT' not in e._coins
+    assert db.d[fw.DB_KEY]['ignore'].get('ABCUSDT')
+    mk.now += fw.IGNORE_SEC + 60
+    _run(e, mk, 1)
+    assert 'ABCUSDT' in e._coins          # через 24 год — знову стежимо
+    assert "/api/funding-watch/remove" in open('web/flask_app.py', encoding='utf-8').read()
+    assert 'fwRemove(' in _HTML and 'class="fw-del"' in _HTML
+    print('✓ ✕ видалення вручну, 24 год не повертається')
+
+
+def test_decision_ctr_risk_only_for_recommended_side_2212():
+    import importlib.util as _u
+    sp = _u.spec_from_file_location('dc_t', 'detection/decision_center.py')
+    dc = _u.module_from_spec(sp); sp.loader.exec_module(dc)
+    # LONG-оцінка на перекупленості має конфлікт, але рекомендовано SHORT → ризику немає
+    assert dc.ctr_conflict_of('SHORT', {'ctr_conflict': True}, {'ctr_conflict': False}, {'stc': 98}) is False
+    assert dc.ctr_conflict_of('SHORT', {}, {'ctr_conflict': True}, {'stc': 2}) is True
+    assert dc.ctr_conflict_of('SHORT', {}, {'ctr_conflict': True}, {'stc': 98}) is False
+    assert dc.ctr_conflict_of('LONG', {'ctr_conflict': True}, {}, {'stc': 97}) is True
+    assert dc.ctr_conflict_of('NEUTRAL', {'ctr_conflict': True}, {'ctr_conflict': True}, {}) is False
+    js = open('infosite/js/app.js', encoding='utf-8').read()
+    fn = js[js.index('function decPartsHTML'):js.index('function decHead')]
+    assert 'decPh(p.against, " neg")' not in fn and 'decPh(p.against)' in fn
+    css = open('infosite/css/style.css', encoding='utf-8').read()
+    assert '.iw-head .iw-dec .iw-dec-l2{flex-wrap:nowrap' in css
+    print('✓ Decision: ризик CTR лише рекомендованого боку, «проти» кольором напрямку')
 
 if __name__ == '__main__':
     n = 0
