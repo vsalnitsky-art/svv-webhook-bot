@@ -5178,6 +5178,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Скільки угод ШІ може бути відкрито одночасно">одночасно ≤ <input type="number" id="aip-max-open" min="1" max="50" step="1" style="width:46px" onchange="aipSave()"></label>
             <label title="Нових угод ШІ за 30 хв (кілька монет одночасно = одна подія ринку)">за 30 хв ≤ <input type="number" id="aip-max-30" min="1" max="20" step="1" style="width:46px" onchange="aipSave()"></label>
             <label title="Протилежний бік по тій самій монеті — не раніше ніж через N хв">фліп ≥ <input type="number" id="aip-flip" min="0" max="1440" step="10" style="width:56px" onchange="aipSave()"> хв</label>
+            <label title="🧲 Пачка однобічних входів: не більше N нових угод ШІ в один бік за M хв. Одна свічка ринку дає «пробій» багатьом монетам одразу — це одна ставка на BTC. За історією: ≥7 однобічних входів за 10 хв — 0% у плюсі (кейс 22.12 07:00: 11 SHORT, усі в SL). 0 = вимкнено.">🧲 в один бік ≤ <input type="number" id="aip-burst" min="0" max="50" step="1" style="width:44px" onchange="aipSave()"> за <input type="number" id="aip-burst-min" min="1" max="240" step="5" style="width:48px" onchange="aipSave()"> хв</label>
+            <label title="🌋 BTC уже дав свічку-кульмінацію (обсяг ≥ ×3 медіани) у бік угоди за останні N год → рух BTC видихся, вхід на виснаженні. Такі угоди ШІ: +0.03% у середньому (52% у плюсі) проти +0.56…+1.02% решти. 0 = вимкнено.">🌋 BTC кульмінація ≤ <input type="number" id="aip-btc-cl" min="0" max="24" step="0.5" style="width:48px" onchange="aipSave()"> год</label>
             <label title="Стоп для «SL з: % від входу» і запасний, коли іншого стопа немає">стоп % <input type="number" id="aip-slfb" min="0.2" max="20" step="0.1" style="width:52px" onchange="aipSave()"> %</label>
         </div>
         <div class="aip-grid" style="margin-top:8px;padding-top:8px;border-top:1px solid #2a2a2a">
@@ -7662,7 +7664,7 @@ function aipApply(d) {
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
-        vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf); vl('aip-chase', a.chase_btc_pct); vl('aip-loss-cd', a.loss_cooldown_min);
+        vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf); vl('aip-chase', a.chase_btc_pct); vl('aip-loss-cd', a.loss_cooldown_min); vl('aip-burst', a.burst_max); vl('aip-burst-min', a.burst_min); vl('aip-btc-cl', a.btc_climax_h);
         vl('aip-et-sim', a.etalon_min_sim); vl('aip-et-p', a.etalon_min_p);
         document.querySelectorAll('[data-aip-side]').forEach(c => c.classList.toggle('on', a[c.dataset.aipSide] !== false));
         const sc = g('aip-scen');
@@ -7959,7 +7961,7 @@ async function aipSave() {
         discharge_tf: (g('aip-dis-tf') || {}).value || '1h', discharge_bars_15m: n('aip-dis-bars15', 2),
         rdy_filter: (g('aip-rdy') || {}).value || 'off',
         banner_filter: (g('aip-banner') || {}).value || 'smc_rdy',
-        sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 2), min_conf: n('aip-min-conf', 40), chase_btc_pct: n('aip-chase', 2), loss_cooldown_min: n('aip-loss-cd', 60), learning_enabled: !!(g('aip-learn') || {}).checked,
+        sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 2), min_conf: n('aip-min-conf', 40), chase_btc_pct: n('aip-chase', 2), loss_cooldown_min: n('aip-loss-cd', 60), burst_max: n('aip-burst', 3), burst_min: n('aip-burst-min', 10), btc_climax_h: n('aip-btc-cl', 3), learning_enabled: !!(g('aip-learn') || {}).checked,
         etalon_enabled: !!(g('aip-etalon') || {}).checked, etalon_min_r: n('aip-et-r', 1.5),
         etalon_min_sim: n('aip-et-sim', 0.35), etalon_min_p: n('aip-et-p', 0.6), cleanup_enabled: !!(g('aip-clean') || {}).checked,
         self_learning: !!(g('aip-self') || {}).checked,

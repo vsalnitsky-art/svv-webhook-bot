@@ -90,18 +90,20 @@ _CLASSES = (
     ('flip', ('перевертання',)),
     ('chase', ('🏃 погоня',)),
     ('cooldown', ('⏸ пауза після збитку',)),
+    ('burst', ('🧲 пачка',)),
+    ('btc_climax', ('🌋 BTC',)),
     ('charge', ('монета не в роботі ШІ',)),
 )
 # ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
 OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
-               'discharge', 'conf', 'flip', 'chase', 'cooldown')
-NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'banner')
+               'discharge', 'conf', 'flip', 'chase', 'cooldown', 'btc_climax')
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'banner', 'burst')
 CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
             'discharge': '💥 розряд не підтверджено', 'conf': '🎯 впевненість', 'flip': 'перевертання',
-            'charge': 'заряд', 'chase': '🏃 погоня за рухом BTC', 'cooldown': '⏸ пауза після збитку',
+            'charge': 'заряд', 'chase': '🏃 погоня за рухом BTC', 'cooldown': '⏸ пауза після збитку', 'burst': '🧲 пачка однобічних входів', 'btc_climax': '🌋 BTC уже дав кульмінацію',
             'other': 'інше'}
 
 
