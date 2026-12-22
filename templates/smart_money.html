@@ -5039,12 +5039,11 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <!-- 🎢 ПАМПОМЕТР (23.12): етапи пампу монет — перед пампом → старт → памп → виснаження → розворот -->
     <div class="tm-panel" id="pump-panel" style="margin-top:14px;padding:12px 16px;border:1px solid rgba(251,146,60,0.28);border-radius:8px;background:rgba(251,146,60,0.04)">
         <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;gap:10px;flex-wrap:wrap">
-            <div style="font-size:0.74rem;font-weight:700;color:#fb923c;cursor:pointer;user-select:none" onclick="togglePanel('pump')"><span id="pump-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🎢 Пампометр <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— етапи пампу: 🟡 перед пампом · 🚀 старт · 📈 памп · 🔥 виснаження · 📉 розворот</span></div>
+            <div style="font-size:0.74rem;font-weight:700;color:#fb923c;cursor:pointer;user-select:none" onclick="togglePanel('pump')"><span id="pump-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🎢 Пампометр <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— етапи пампу монет 💰 Funding-моніторингу: 🟡 перед пампом · 🚀 старт · 📈 памп · 🔥 виснаження · 📉 розворот</span></div>
             <div style="display:flex;align-items:center;gap:10px;font-size:0.7rem;color:#8b93a7">
                 <label title="Мін. готовність «перед пампом» для сигналу">🟡 ≥ <input type="number" id="pump-min-pre" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
                 <label title="Мін. виснаження для сигналу">🔥 ≥ <input type="number" id="pump-min-exh" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
                 <label title="Повідомляти і про 🚀 старт пампу"><input type="checkbox" id="pump-ign" onchange="pumpSave()"> 🚀</label>
-                <label title="Брати ще монети 🔭 скану біржі (крім WATCHLIST)"><input type="checkbox" id="pump-scan" onchange="pumpSave()"> 🔭</label>
                 <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="Увімк/вимк Пампометр. Нічого не відкриває — лише етапи, тінь і особисті повідомлення (тумблер у кабінеті користувача).">
                     <input type="checkbox" id="pump-enabled" onchange="pumpSave()">
                     <span class="slider"></span>
@@ -5082,7 +5081,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <div id="fw-pipe" class="fw-pipe"></div>
             <div class="tm-hscroll" style="max-height:520px;overflow:auto">
             <table class="tm-table" id="fw-table">
-                <colgroup><col style="width:150px"><col style="width:150px"><col style="width:170px"><col style="width:90px"><col style="width:80px"><col style="width:80px"><col style="width:80px"><col style="width:60px"><col style="width:150px"><col style="width:70px"><col style="width:70px"><col style="width:120px"><col style="width:70px"><col style="width:60px"><col style="width:36px"></colgroup>
+                <colgroup><col style="width:150px"><col style="width:150px"><col style="width:170px"><col style="width:90px"><col style="width:80px"><col style="width:80px"><col style="width:80px"><col style="width:60px"><col style="width:150px"><col style="width:70px"><col style="width:70px"><col style="width:96px"><col style="width:120px"><col style="width:70px"><col style="width:60px"><col style="width:36px"></colgroup>
                 <thead><tr>
                     <th>Монета</th>
                     <th title="Шлях монети: 👁 спостереження → 📥 накопичення дисбалансу → ⚡ перед-сигнал (ціна перестала йти за натовпом) → 🎯 вхід (MSS на 15m) → 🏁 завершено. ✕ — сценарій зламано без входу.">Етап</th>
@@ -5095,12 +5094,13 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <th title="Структура на закритих 15m: скільки свічок ціна не оновлює екстремум · зняття ліквідності (sweep) · MSS — злам останнього свінгу проти натовпу.">Структура</th>
                     <th style="text-align:right" title="Обсяг останньої закритої 15m проти середнього 20 · тиск свічок за 4 свічки (оцінка CVD: обсяг × положення закриття в діапазоні; + = у бік угоди).">Обсяг</th>
                     <th title="Бал 0–100 за блоками (фандінг 15 · OI 15 · L/S 10 · ціна/SMC 20 · обсяг 15 · ліквідації 10 · базис 10), нормований на доступні. Бал НЕ відкриває угоду — рішення ухвалює етап.">Бал</th>
+                    <th title="🎢 Пампометр: етап пампу монети (🟡 перед пампом → 🚀 старт → 📈 памп → 🔥 виснаження → 📉 розворот) і бал. Ті самі дані, що в панелі «🎢 Пампометр».">🎢 Памп</th>
                     <th title="ВХІД (тінь): ціна входу · стоп за екстремумом · ціль 2R · поточний результат у R. Угод не відкриває.">Вхід (тінь)</th>
                     <th title="Скільки монета в моніторі">⏱</th>
                     <th title="Де монета зараз: у відкритій угоді / у черзі">📍</th>
                     <th title="Видалити монету з моніторингу">✕</th>
                 </tr></thead>
-                <tbody id="fw-tbody"><tr><td colspan="15" class="tm-empty-msg">Завантаження…</td></tr></tbody>
+                <tbody id="fw-tbody"><tr><td colspan="16" class="tm-empty-msg">Завантаження…</td></tr></tbody>
             </table>
             </div>
             <div id="fw-shadow" style="font-size:0.7rem;color:#8b93a7;margin-top:6px"></div>
@@ -8191,7 +8191,7 @@ function pumpRender(d) {
     if (se) se.innerHTML = '🌑 Тінь: ' + Object.keys(nm).map(k => { const x = sh[k] || {}; return `${nm[k]} ${x.n || 0}` + (x.win_pct != null ? ` (вдалих ${x.win_pct}%)` : '') + (x.open ? ` · йде ${x.open}` : ''); }).join(' · ') + ' · <a href="/api/pump/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>';
     if (Date.now() - _pumpSettingsAt > 4000) {
         const set = (id, k, chk) => { const e = document.getElementById(id); if (e && document.activeElement !== e) { if (chk) e.checked = !!s[k]; else e.value = s[k]; } };
-        set('pump-enabled', 'enabled', 1); set('pump-ign', 'ignite_tg', 1); set('pump-scan', 'scan_coins', 1);
+        set('pump-enabled', 'enabled', 1); set('pump-ign', 'ignite_tg', 1);
         set('pump-min-pre', 'min_pre'); set('pump-min-exh', 'min_exh');
     }
 }
@@ -8201,7 +8201,7 @@ async function pumpLoad() {
 async function pumpSave() {
     _pumpSettingsAt = Date.now();
     const g = id => document.getElementById(id);
-    const body = {enabled: g('pump-enabled').checked, ignite_tg: g('pump-ign').checked, scan_coins: g('pump-scan').checked,
+    const body = {enabled: g('pump-enabled').checked, ignite_tg: g('pump-ign').checked,
                   min_pre: Number(g('pump-min-pre').value) || 65, min_exh: Number(g('pump-min-exh').value) || 65};
     try { const r = await fetch('/api/pump/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
           const d = await r.json(); if (!r.ok || !d.ok) alert('Не збережено: ' + (d.reason || r.status)); } catch (e) { alert('Немає звʼязку з сервером'); }
@@ -20132,6 +20132,16 @@ function _fwNextCell(ms) {
     // текст малює глобальний 1с-тікер (.ff-fundnext) — HTML рядка стабільний, полл його не перебудовує
     return `<span class="ff-fundnext fw-next" data-next="${ms}"></span>`;
 }
+// 🎢 23.12: етап Пампометра в рядку Funding-монітора
+const _FW_PUMP = {pre: ['🟡', 'перед пампом', '#fbbf24'], ignite: ['🚀', 'старт пампу', '#4ade80'], pump: ['📈', 'памп іде', '#4ade80'],
+                  exhaust: ['🔥', 'виснаження', '#f87171'], drop: ['📉', 'розворот', '#94a3b8']};
+function _fwPumpCell(p) {
+    if (!p || !_FW_PUMP[p.stage]) return '<span style="color:#6b7280" title="Пампометр не бачить етапу пампу">—</span>';
+    const [ic, nm, col] = _FW_PUMP[p.stage];
+    const v = p.stage === 'pre' || p.stage === 'ignite' ? p.pre : p.exh;
+    const tip = nm + (p.move != null ? ` · рух від бази ${p.move > 0 ? '+' : ''}${Number(p.move).toFixed(1)}%` : '') + ((p.parts || []).length ? ' · ' + p.parts.join(' · ') : '');
+    return `<span title="${tip}" style="color:${col};font-weight:600">${ic} ${nm}</span>` + (v != null ? `<div style="font-size:0.64rem;color:#8b93a7;font-family:monospace">бал ${v}</div>` : '');
+}
 function _fwRowHTML(r) {
         const m = r.m || {}, fh = r.fh || {}, vv = r.vv || {}, ls = r.ls || {};
         const done = r.stage === 'exit' || r.stage === 'invalid';
@@ -20150,6 +20160,7 @@ function _fwRowHTML(r) {
             + `<td style="font-size:0.68rem">${r.post ? _fwPostStruct(r.post, r.side) : _fwStruct(r.st, r.side)}</td>`
             + `<td style="text-align:right;font-family:monospace">${vv.vol_x != null ? '×' + Number(vv.vol_x).toFixed(1) : '—'}<div style="font-size:0.66rem;color:${(vv.press || 0) > 0 ? '#4ade80' : '#f87171'}">${vv.press != null ? (vv.press > 0 ? '+' : '') + Number(vv.press).toFixed(2) : ''}</div></td>`
             + `<td>${_fwScore(r.sc)}</td>`
+            + `<td>${_fwPumpCell(r.pump)}</td>`
             + `<td>${_fwTrade(r)}</td>`
             + `<td title="${r.promoted_at && r.added_at && r.promoted_at - r.added_at > 120 ? 'У моніторингу з ' + _pcDM(r.promoted_at) + ' ' + _pcHM(r.promoted_at) + ' · у 💰 сканері з ' + _pcDM(r.added_at) + ' ' + _pcHM(r.added_at) : 'Скільки монета в моніторингу'}"><span class="ff-timer" data-since="${Math.floor(r.promoted_at || r.added_at || 0)}"></span></td>`
             + `<td>${_fwWhere(r)}</td>`
@@ -20174,9 +20185,9 @@ function fwRender(force) {
     const order = JSON.stringify([_fwStage, keys]);
     if (!rows.length) {
         tb.dataset.sig = order;
-        tb.innerHTML = `<tr><td colspan="15" class="tm-empty-msg">${_fwRows.length ? 'Немає монет на цьому етапі' : ((_fwMeta.pre_n || 0) ? `Монет із |фандінг| ≥ ${_fwMeta.show_min}% ще немає — 👁 у сканері ${_fwMeta.pre_n}, збираємо по них дані` : 'У 💰 Funding Rate Scanner зараз немає монет (або сканер вимкнено) — монітор чекає')}</td></tr>`;
+        tb.innerHTML = `<tr><td colspan="16" class="tm-empty-msg">${_fwRows.length ? 'Немає монет на цьому етапі' : ((_fwMeta.pre_n || 0) ? `Монет із |фандінг| ≥ ${_fwMeta.show_min}% ще немає — 👁 у сканері ${_fwMeta.pre_n}, збираємо по них дані` : 'У 💰 Funding Rate Scanner зараз немає монет (або сканер вимкнено) — монітор чекає')}</td></tr>`;
     } else {
-        const html = rows.map(r => [r, _fwRowHTML(r), _fwOpen.has(r.symbol) ? _fwDetail(r, 15) : '']);
+        const html = rows.map(r => [r, _fwRowHTML(r), _fwOpen.has(r.symbol) ? _fwDetail(r, 16) : '']);
         if (force || tb.dataset.sig !== order) {
             // склад / порядок / розгорнуті змінились → одна перебудова
             tb.dataset.sig = order;

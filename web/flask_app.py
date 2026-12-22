@@ -3243,7 +3243,16 @@ def register_api_routes(app):
                         queues = ff._mm_queue_map() or {}
             except Exception:
                 pass
+            pv = {}
+            try:
+                from detection.pump_phase import get_pump_radar
+                _pr = get_pump_radar()
+                if _pr is not None:
+                    pv = _pr.view([r['symbol'] for r in st.get('rows') or []])
+            except Exception:
+                pv = {}
             for r in st.get('rows') or []:
+                r['pump'] = pv.get(r['symbol'])
                 r['trade_side'] = sides.get(r['symbol'])
                 r['queues'] = list(queues.get(r['symbol']) or [])
             return jsonify(st)

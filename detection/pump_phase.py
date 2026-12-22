@@ -1,5 +1,7 @@
 """🎢 ПАМПОМЕТР (23.12) — етапи пампу монети: перед пампом → старт → памп →
-виснаження (пік) → розворот.
+виснаження (пік) → розворот. Працює ЛИШЕ з монетами «💰 Funding — моніторинг
+дисбалансу» (уточнення користувача: «саме із Funding монетами, в процесі
+Funding монітора»).
 
 Вимога користувача дослівно: «відслідковувати моменти, етапи, коли монета перед
 пампом, а коли на максимальному піку, пампі (тобто виснажена) і ось-ось вже
@@ -49,8 +51,7 @@ DROP_HOLD_SEC = 12 * 3600
 WIN_UP_PCT, WIN_DN_PCT, LOSE_PCT = 5.0, 3.0, 3.0
 PRE_HORIZON_SEC, EXH_HORIZON_SEC = 24 * 3600, 12 * 3600
 
-DEFAULTS = {'enabled': True, 'min_pre': 65, 'min_exh': 65, 'ignite_tg': True,
-            'scan_coins': True, 'cooldown_h': 6}
+DEFAULTS = {'enabled': True, 'min_pre': 65, 'min_exh': 65, 'ignite_tg': True, 'cooldown_h': 6}
 DB_STATE = 'pump_phase_v1'
 DB_SETTINGS = 'pump_phase_settings'
 
@@ -402,29 +403,16 @@ def _default_fetch(sym, tf, limit):
 
 
 def _default_universe(s):
-    out = []
+    """🎢 23.12 (уточнення): Пампометр працює ЛИШЕ з монетами «💰 Funding —
+    моніторинг дисбалансу» (і ті, що в сканері, і в моніторингу)."""
     try:
-        from detection.smc_scanner import get_smc_scanner
-        sc = get_smc_scanner()
-        if sc is not None:
-            out += list(sc.get_watchlist() or [])
+        from detection.funding_watch import get_funding_watch
+        fw = get_funding_watch()
+        if fw is None or not fw.is_enabled():
+            return []
+        return [str(x).upper() for x in (fw.symbols() or []) if x and not str(x).upper().endswith('.FX')]
     except Exception:
-        pass
-    if s.get('scan_coins'):
-        try:
-            import sys
-            m = sys.modules.get('detection.spring_scan')
-            if m is not None:
-                out += list(m.signal_symbols(40) or [])
-        except Exception:
-            pass
-    seen, res = set(), []
-    for x in out:
-        X = str(x).upper()
-        if X and X not in seen and not X.endswith('.FX'):
-            seen.add(X)
-            res.append(X)
-    return res
+        return []
 
 
 def _default_send(chats_text):
@@ -504,7 +492,7 @@ class PumpRadar:
     def update_settings(self, d) -> Dict:
         d = d or {}
         s = dict(self.settings)
-        for k in ('enabled', 'ignite_tg', 'scan_coins'):
+        for k in ('enabled', 'ignite_tg'):
             if k in d:
                 s[k] = bool(d[k])
         for k, lo_, hi_ in (('min_pre', 40, 95), ('min_exh', 40, 95), ('cooldown_h', 1, 48)):
@@ -616,6 +604,21 @@ class PumpRadar:
             except Exception as e:
                 print(f'[PUMP] tick: {e}')
             time.sleep(self.TICK_SEC)
+
+    def view(self, symbols=None) -> Dict[str, Dict]:
+        """Стислий етап монет для таблиць Funding-монітора (лише памʼять)."""
+        want = {str(x).upper() for x in symbols} if symbols else None
+        out = {}
+        with self._lock:
+            for S, r in self._rows.items():
+                if want is not None and S not in want:
+                    continue
+                L = r.get('last') or {}
+                out[S] = {'stage': r.get('stage') or 'calm', 'times': dict(r.get('times') or {}),
+                          'pre': L.get('pre'), 'exh': L.get('exh'), 'move': L.get('move'), 'give': L.get('give'),
+                          'parts': [p[2] for p in sorted((r.get('exh_parts') if r.get('stage') in ('pump', 'exhaust', 'drop')
+                                                          else r.get('pre_parts')) or [], key=lambda p: -p[1])[:3] if p[1] > 0]}
+        return out
 
     def state(self, now=None) -> Dict:
         now = time.time() if now is None else now

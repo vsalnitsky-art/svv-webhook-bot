@@ -470,7 +470,7 @@
     if (was === now) return;
     if (!started) return;
     if (p.ly_liq === false && typeof LQ !== "undefined" && LQ.on && typeof liqOff === "function") liqOff();
-    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadRdy(); loadPump(); loadPaper(); loadRows();
+    renderTfBar(); renderList(); IW.sig = ""; loadCoin(true); loadRec(); loadQm(); loadRdy(); loadPaper(); loadRows();
   }
 
   /* 📈 15.12: ТЕРМІНАЛ — угода з об'єкта Long / Short на графіку. Книги дає
@@ -4793,11 +4793,10 @@
 
   /* ── Вибір джерела сигналів: завжди активний лише один режим. ── */
   /* 15.12: третє джерело — VSV READY (сетапи банера готовності бота). */
-  var SIG_KINDS = ["rdy", "qm", "vsv", "pump"];
+  var SIG_KINDS = ["rdy", "qm", "vsv"];
   function sigOne(k) { var o = {}; SIG_KINDS.forEach(function (x) { o[x] = x === k; }); return o; }
   function sigPick(o) {   // ЧИСТА: {kind: bool} → обране джерело (одне)
     o = o || {};
-    if (o.pump === true && o.vsv !== true && o.qm !== true && o.rdy !== true) return "pump";
     if (o.rdy === true && o.vsv !== true && o.qm !== true) return "rdy";
     if (o.qm === true && o.vsv !== true) return "qm";
     return "vsv";
@@ -4806,18 +4805,17 @@
   try { var _sk = localStorage.getItem("vsv_sig_source"); if (SIG_KINDS.indexOf(_sk) >= 0) SIG_SHOW = sigOne(_sk); } catch (e) {}
   /* Окрема видима кнопка згортає таблицю активного джерела, як accordion.
      Стан окремий для кожного джерела й не змінює серверні налаштування сигналів. */
-  var SIG_FOLD_KEY = "vsv_sig_accordion_v1", SIG_FOLD = { vsv: false, qm: false, rdy: false, pump: false };
+  var SIG_FOLD_KEY = "vsv_sig_accordion_v1", SIG_FOLD = { vsv: false, qm: false, rdy: false };
   try {
     var _sf = JSON.parse(localStorage.getItem(SIG_FOLD_KEY) || "{}");
     SIG_KINDS.forEach(function (k) { SIG_FOLD[k] = !!(_sf && _sf[k]); });
   } catch (e) {}
   function sigFoldSave() { try { localStorage.setItem(SIG_FOLD_KEY, JSON.stringify(SIG_FOLD)); } catch (e) {} }
-  function sigSectionCard(k) { return $(k === "vsv" ? "#rec-card" : k === "qm" ? "#qm-card" : k === "pump" ? "#pmp-card" : "#rdy-card"); }
+  function sigSectionCard(k) { return $(k === "vsv" ? "#rec-card" : k === "qm" ? "#qm-card" : "#rdy-card"); }
   /* 14.12: лічильники на перемикачі «Показувати сигнали» — лише коли сигнали є. */
   function sigCounts() {
     return { vsv: (REC && REC.rows) ? REC.rows.length : 0, qm: (QM && QM.rows) ? QM.rows.length : 0,
-             rdy: (RDY && RDY.rows) ? rdyBanner(RDY.rows, (RDY.meta || {}).bias).length : 0,
-             pump: (PMP && PMP.rows) ? PMP.rows.filter(function (r) { return r.stage === "pre" || r.stage === "exhaust" || r.stage === "ignite"; }).length : 0 };
+             rdy: (RDY && RDY.rows) ? rdyBanner(RDY.rows, (RDY.meta || {}).bias).length : 0 };
   }
   function sigCountPaint() {
     var n = sigCounts();
@@ -4838,7 +4836,7 @@
       b.classList.toggle("is-collapsed", folded);
       b.setAttribute("aria-checked", on ? "true" : "false");
       b.removeAttribute("aria-expanded");
-      b.setAttribute("aria-controls", k === "vsv" ? "rec-card" : k === "qm" ? "qm-card" : k === "pump" ? "pmp-card" : "rdy-card");
+      b.setAttribute("aria-controls", k === "vsv" ? "rec-card" : k === "qm" ? "qm-card" : "rdy-card");
       b.setAttribute("tabindex", on ? "0" : "-1");
     });
     var fold = $("#sig-fold-main"), body = $("#sig-show-body"), foldedNow = !!SIG_FOLD[selected];
@@ -4854,8 +4852,6 @@
     if (rc) rc.classList.toggle("sig-off", !SIG_SHOW.vsv || !!SIG_FOLD.vsv);
     if (qc) qc.classList.toggle("sig-off", !SIG_SHOW.qm || !!SIG_FOLD.qm);
     if (dc) dc.classList.toggle("sig-off", !SIG_SHOW.rdy || !!SIG_FOLD.rdy);
-    var pc = $("#pmp-card");
-    if (pc) pc.classList.toggle("sig-off", !SIG_SHOW.pump || !!SIG_FOLD.pump);
   }
   function sigFoldCleanup(card) {
     card.style.removeProperty("height"); card.style.removeProperty("overflow"); card.style.removeProperty("opacity");
@@ -4900,7 +4896,6 @@
     sigShowApply();
     if (k === "qm") loadQm();
     if (k === "rdy") loadRdy();
-    if (k === "pump") loadPump();
     saveMine({ sig_show: SIG_SHOW });
   });
   document.addEventListener("keydown", function (e) {
@@ -5289,69 +5284,18 @@
   document.addEventListener("vsv:language", function () { if (RDY.rows.length) rdyRender(); });
 
 
-  /* ── 🎢 ПАМПОМЕТР (23.12): етапи пампу монет — перед пампом → старт → памп → виснаження → розворот ── */
-  var PMP = { rows: [], meta: null, busy: false };
-  var PMP_ST = [["pre", "🟡", "перед пампом"], ["ignite", "🚀", "старт"], ["pump", "📈", "памп іде"], ["exhaust", "🔥", "виснаження"], ["drop", "📉", "розворот"]];
-  function pmpStages(r) {
-    var ord = PMP_ST.map(function (x) { return x[0]; }), cur = ord.indexOf(r.stage), nm = "";
-    var dots = PMP_ST.map(function (x, i) {
-      var t = (r.times || {})[x[0]], on = i <= cur;
-      if (x[0] === r.stage) nm = x[2];
-      return '<span class="qm-step' + (on ? " on" : "") + (x[0] === r.stage ? " cur" : "") + '" title="' + esc(x[2] + (t ? " · " + locHM(t) : "")) + '">' + x[1] + "</span>";
-    }).join("");
-    var cls = r.stage === "exhaust" ? "neg" : r.stage === "pre" ? "warn" : r.stage === "drop" ? "muted" : "pos";
-    return '<span class="qm-steps pmp-steps">' + dots + '</span><br><small class="pmp-stage ' + cls + '">' + esc(nm) + "</small>";
+  /* ── 🎢 23.12: Пампометр — етап пампу монети в таблиці Funding-моніторингу ── */
+  var PMP_UA = { pre: ["🟡", "перед пампом", "warn"], ignite: ["🚀", "старт пампу", "pos"], pump: ["📈", "памп іде", "pos"],
+                 exhaust: ["🔥", "виснаження", "neg"], drop: ["📉", "розворот", "muted"] };
+  function fndPump(p) {
+    var x = p && PMP_UA[p.stage];
+    if (!x) return '<span class="muted" title="' + esc("Етапу пампу зараз немає") + '">—</span>';
+    var v = (p.stage === "pre" || p.stage === "ignite") ? p.pre : p.exh;
+    var tip = x[1] + ((p.parts || []).length ? " · " + p.parts.join(" · ") : "");
+    var bar = v == null ? "" : '<br><span class="pmp-bar ' + (p.stage === "pre" || p.stage === "ignite" ? "pre" : "exh") + '"><i style="width:' +
+      Math.max(0, Math.min(100, Number(v) || 0)) + '%"></i></span> <small class="num">' + Number(v).toFixed(0) + "</small>";
+    return '<span class="pmp-stage ' + x[2] + '" title="' + esc(tip) + '">' + x[0] + " <span>" + esc(x[1]) + "</span></span>" + bar;
   }
-  function pmpBar(v, cls) {
-    if (v == null) return '<span class="muted">—</span>';
-    var x = Math.max(0, Math.min(100, Number(v) || 0));
-    return '<span class="pmp-bar ' + cls + '"><i style="width:' + x + '%"></i></span> <b class="num">' + x.toFixed(0) + "</b>";
-  }
-  function pmpParts(r) {
-    var ps = (r.stage === "pre" || r.stage === "ignite") ? r.pre_parts : r.exh_parts;
-    var top = (ps || []).filter(function (p) { return p[1] > 0; }).sort(function (a, b) { return b[1] - a[1]; }).slice(0, 3);
-    return top.length ? top.map(function (p) { return '<span class="pmp-chip">' + esc(p[2]) + "</span>"; }).join("") : '<span class="muted">—</span>';
-  }
-  function pmpRow(r) {
-    var mv = r.move == null ? "—" : (r.move > 0 ? "+" : "") + Number(r.move).toFixed(1) + "%";
-    var gv = r.give ? '<br><small class="neg">' + esc("віддано " + Math.round(r.give * 100) + "%") + "</small>" : "";
-    var rc = r.stage === "exhaust" ? "qm-short" : "qm-long";
-    return '<tr class="qm-row pmp-row ' + rc + '" data-sym="' + esc(r.symbol) + '">' +
-      '<td class="sym"><span class="rec-symw">' + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span></td>" +
-      "<td>" + pmpStages(r) + "</td><td>" + pmpBar(r.pre, "pre") + "</td><td>" + pmpBar(r.exh, "exh") + "</td>" +
-      '<td class="r">' + mv + gv + "</td><td>" + pmpParts(r) + "</td></tr>";
-  }
-  function pmpRender() {
-    var tb = $("#pmp-body"); if (!tb) return;
-    var m = PMP.meta || {}, rows = PMP.rows || [];
-    vsvPreserveScroll(tb, function () {
-      tb.innerHTML = rows.length ? rows.map(pmpRow).join("") :
-        '<tr><td colspan="6" class="muted">' + esc(m.enabled === false ? "Пампометр вимкнено в боті" : "Зараз монет у етапах пампу немає") + "</td></tr>";
-    });
-    var note = $("#pmp-note");
-    if (note) note.innerHTML = m.pass_at ? "<span>" + esc("оновлено") + "</span> " + esc(locHM(m.pass_at)) + " · <span>" + esc("кожні 15 хв") + "</span>" : "";
-  }
-  function loadPump() {
-    var card = $("#pmp-card"); if (!card || PMP.busy || !pOk("sec_signals")) return Promise.resolve(null);
-    PMP.busy = true;
-    return api("/api/info/pump").then(function (d) {
-      if (!d || !d.ok) { if (SIG_SHOW.pump) card.style.display = "none"; return d; }
-      PMP.rows = d.rows || []; PMP.meta = d; card.style.display = ""; sigCountPaint();
-      if (SIG_SHOW.pump) pmpRender();
-      return d;
-    }).catch(function () { return null; }).then(function (d) { PMP.busy = false; return d; });
-  }
-  document.addEventListener("click", function (e) {
-    if (!e.target.closest) return;
-    var ib = e.target.closest("#pmp-info-btn");
-    if (ib) { var box = $("#pmp-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } }
-  });
-  document.addEventListener("dblclick", function (e) {
-    var tr = e.target.closest ? e.target.closest("#pmp-body tr[data-sym]") : null; if (!tr) return;
-    if (e.target.closest("a,button")) return;
-    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
-  });
-  document.addEventListener("vsv:language", function () { if (PMP.rows.length) pmpRender(); });
 
   /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
      Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
@@ -5473,7 +5417,7 @@
   function fndCharts(r) {
     var fr = function (v) { return (v > 0 ? "+" : "") + Number(v).toFixed(3) + "%"; };
     var fo = function (v) { return "$" + fmtVol(v); };
-    return '<tr class="fnd-x" data-fndx="' + esc(r.symbol) + '"><td colspan="10"><div class="fnd-charts">' +
+    return '<tr class="fnd-x" data-fndx="' + esc(r.symbol) + '"><td colspan="11"><div class="fnd-charts">' +
       fndChart(r.spark, 1, "#fbbf24", "Фандінг", fr, true) + fndChart(r.spark, 2, "#93c5fd", "Ціна", fmtPrice) +
       fndChart(r.spark, 3, "#a78bfa", "OI", fo) + '</div><div class="fnd-x-note muted">' + esc("за 24 год · подвійний клік по рядку — головний графік монети") + "</div></td></tr>";
   }
@@ -5488,6 +5432,7 @@
       '<td class="r">' + fndWinTxt(m.oi_1h, m.oi_0, m.span, 3600, 1) + "<br><small>" + fndWinTxt(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1) + "</small></td>" +
       '<td class="r">' + fndWinTxt(m.p_1h, m.p_0, m.span, 3600) + "<br><small>" + fndWinTxt(m.p_4h, m.p_1h != null ? m.p_0 : null, m.span, 14400) + "</small></td>" +
       '<td class="r">' + fndScore(r) + "</td>" +
+      "<td>" + fndPump(r.pump) + "</td>" +
       "<td>" + fndEntry(r) + "</td>" +
       '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "") + "</td>" +
       '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)">✕</button></td></tr>' +
@@ -5499,12 +5444,12 @@
     card.style.display = on ? "" : "none";
     if (!on) return;
     var m = FND.meta || {}, rows = FND.rows || [];
-    var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat, r.f_1h, r.parts, FND.open.has(r.symbol) && r.spark]; })) + "|" + (m.enabled === false);
+    var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat, r.f_1h, r.parts, r.pump && [r.pump.stage, r.pump.pre, r.pump.exh], FND.open.has(r.symbol) && r.spark]; })) + "|" + (m.enabled === false);
     if (sig !== FND.sig) {
       FND.sig = sig;
       vsvPreserveScroll(tb, function () {
         tb.innerHTML = rows.length ? rows.map(fndRow).join("") :
-          '<tr><td colspan="10" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : "Зараз немає монет з екстремальним фандінгом") + "</td></tr>";
+          '<tr><td colspan="11" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : "Зараз немає монет з екстремальним фандінгом") + "</td></tr>";
       });
     }
     var note = $("#fnd-note");
@@ -5580,7 +5525,6 @@
     if (!ok) { var pc = $("#pp-card"); if (pc) pc.style.display = "none"; }
     if (!ok) { var rc = $("#rec-card"); if (rc) rc.style.display = "none"; }
     if (!ok) { var dc = $("#rdy-card"); if (dc) dc.style.display = "none"; }
-    if (!ok) { var pmc = $("#pmp-card"); if (pmc) pmc.style.display = "none"; }
     if (!ok) { var fc = $("#fnd-card"); if (fc) fc.style.display = "none"; }
     if (!ok) { var sb = $("#spb-card"); if (sb) sb.style.display = "none"; }
     var tb = $(".topbar"); if (tb) tb.style.display = ok ? "" : "none";
@@ -5650,7 +5594,7 @@
   function syncAccount() { return Promise.all([refreshNotify(), refreshTrade()]); }
   function syncAll() {
     if (document.hidden) return Promise.resolve([]);
-    return Promise.all([syncMarket(), loadRec(), loadQm(), loadRdy(), loadPump(), syncProfile(), syncAccount(), loadUniverse()]);
+    return Promise.all([syncMarket(), loadRec(), loadQm(), loadRdy(), syncProfile(), syncAccount(), loadUniverse()]);
   }
 
   var started = false;
@@ -5661,7 +5605,6 @@
     setInterval(function () { if (!document.hidden) loadRec(); }, REC_MS);
     setInterval(function () { if (!document.hidden) loadQm(); }, QM_MS);
     setInterval(function () { if (!document.hidden) loadRdy(); }, QM_MS);
-    setInterval(function () { if (!document.hidden) loadPump(); }, QM_MS);
     setInterval(function () { if (!document.hidden) syncProfile(); }, PROFILE_MS);
     setInterval(function () { if (!document.hidden) syncAccount(); }, ACCOUNT_MS);
     setInterval(function () { if (!document.hidden) loadUniverse(); }, UNIVERSE_MS);
@@ -5676,7 +5619,7 @@
       var first = !started;
       startSync();
       if (first) syncAccount();
-      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy(), loadPump()])
+      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy()])
         .then(waitInitialCoin)
         .then(revealApp);
     }).catch(function (e) {

@@ -1232,6 +1232,12 @@ class FundingWatch:
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
 
+    def symbols(self) -> List[str]:
+        """🎢 23.12: монети, які монітор зараз веде (у сканері й у моніторингу,
+        крім ✕ зламу) — їх і аналізує Пампометр. Лише читання памʼяті."""
+        with self._lock:
+            return [S for S, c in self._coins.items() if c.get('stage') != 'invalid']
+
     def export_rows(self) -> List[Dict]:
         """Тінь входів + ВІДКРИТІ сигнали; знімок 📸 розкладено в колонки `s_*`."""
         with self._lock:

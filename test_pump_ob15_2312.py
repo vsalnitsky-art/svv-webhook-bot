@@ -101,20 +101,43 @@ class PumpTests(unittest.TestCase):
         for bad in ('on_signal', 'manual_open', '_open(', 'notify_category'):
             self.assertNotIn(bad, src)
 
+    def test_only_funding_monitor_coins(self):
+        """Уточнення 23.12: Пампометр працює ЛИШЕ з монетами Funding-монітора."""
+        src = open(pp.__file__, encoding='utf-8').read()
+        body = src[src.index('def _default_universe'):src.index('def _default_send')]
+        self.assertIn('get_funding_watch', body)
+        self.assertNotIn('get_watchlist', body)
+        self.assertNotIn('spring_scan', body)
+        fw = open('detection/funding_watch.py', encoding='utf-8').read()
+        self.assertIn('def symbols(self)', fw)
+        eng = pp.PumpRadar(fetch=lambda *a: [], universe=lambda s: [], send=lambda x: 0, subscribers=lambda: [])
+        eng._rows['XUSDT'] = {'stage': 'pre', 'times': {'pre': 1}, 'last': {'pre': 70}, 'pre_parts': [('vol', 20, 'обсяг')]}
+        v = eng.view(['XUSDT'])
+        self.assertEqual(v['XUSDT']['stage'], 'pre')
+        self.assertEqual(v['XUSDT']['parts'], ['обсяг'])
+
     def test_wiring(self):
         ip = open('web/info_portal.py', encoding='utf-8').read()
-        self.assertIn("SIG_KINDS = ('vsv', 'qm', 'rdy', 'pump')", ip)
-        self.assertIn("/api/info/pump", ip)
+        self.assertIn("SIG_KINDS = ('vsv', 'qm', 'rdy')", ip)     # окремого джерела PUMP немає
+        self.assertIn("r['pump'] = pv.get(r['symbol'])", ip)
         au = open('web/auth.py', encoding='utf-8').read()
         self.assertIn("'notify_pump'", au)
         self.assertIn('def info_pump_subscribers', au)
         ap = open('web/admin_pages.py', encoding='utf-8').read()
         self.assertIn('id="npump"', ap)
         js = open('infosite/js/app.js', encoding='utf-8').read()
-        self.assertIn('var SIG_KINDS = ["rdy", "qm", "vsv", "pump"];', js)
-        self.assertIn('/api/info/pump', js)
-        self.assertIn('id="pmp-card"', open('infosite/index.html', encoding='utf-8').read())
-        self.assertIn("init_pump_radar", open('web/flask_app.py', encoding='utf-8').read())
+        self.assertIn('var SIG_KINDS = ["rdy", "qm", "vsv"];', js)
+        self.assertIn('"<td>" + fndPump(r.pump) + "</td>"', js)
+        html = open('infosite/index.html', encoding='utf-8').read()
+        self.assertNotIn('pmp-card', html)
+        self.assertIn('>Пампометр</th>', html)
+        fa = open('web/flask_app.py', encoding='utf-8').read()
+        self.assertIn("init_pump_radar", fa)
+        self.assertIn("r['pump'] = pv.get(r['symbol'])", fa)
+        sm = open('templates/smart_money.html', encoding='utf-8').read()
+        self.assertIn('${_fwPumpCell(r.pump)}', sm)
+        head = sm[sm.index('id="fw-table"'):sm.index('id="fw-tbody"')]
+        self.assertEqual(head.count('<col '), head.count('<th>') + head.count('<th '))
 
 
 class Ob15Tests(unittest.TestCase):

@@ -1752,7 +1752,7 @@ def user_info(prefs, uni, dfl=None):
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
-SIG_KINDS = ('vsv', 'qm', 'rdy', 'pump')
+SIG_KINDS = ('vsv', 'qm', 'rdy')
 
 
 def sig_show_norm(v):
@@ -4170,7 +4170,16 @@ def fund_payload(now=None):
         eng = get_funding_watch()
         if eng is not None:
             st = eng.state(now)
-            data.update({'rows': fund_rows(st.get('rows')), 'enabled': bool(st.get('enabled')),
+            rows_ = fund_rows(st.get('rows'))
+            try:
+                from detection.pump_phase import get_pump_radar
+                _pr = get_pump_radar()
+                pv = _pr.view([r['symbol'] for r in rows_]) if _pr is not None else {}
+            except Exception:
+                pv = {}
+            for r in rows_:
+                r['pump'] = pv.get(r['symbol'])
+            data.update({'rows': rows_, 'enabled': bool(st.get('enabled')),
                          'stages': st.get('stages') or {}, 'show_min_pct': st.get('show_min_pct'),
                          'pre_n': st.get('pre_n') or 0, 'server_now': now})
     except Exception as e:
