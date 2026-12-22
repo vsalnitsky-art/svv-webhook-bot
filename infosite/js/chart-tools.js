@@ -740,7 +740,7 @@
      але НЕ зберігаються (ні localStorage, ні сервер) і не редагуються. */
   function setOverlay(sym,items){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.sig=null;watchMap();render()}
   function clearOverlay(){if(!T.overlay.length)return;T.overlay=[];render()}
-  window.VSV_TOOLS={chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,openPositionSettings:openPositionSettings,addMeasure:function(m){
+  window.VSV_TOOLS={makeDialogDraggable:makeDialogDraggable,chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,openPositionSettings:openPositionSettings,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};

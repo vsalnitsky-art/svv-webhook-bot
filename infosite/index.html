@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=368">
+  <link rel="stylesheet" href="css/style.css?v=370">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -178,6 +178,7 @@
                 <label><input type="checkbox" data-indicator="ema200"><span>EMA</span><b>200</b></label>
                 <label class="pm-ly_vol"><input type="checkbox" data-indicator="volume"><span>Обсяг</span><b>покупці / продавці</b></label>
                 <label class="pm-ly_vol" title="Маркери аномального обсягу (до медіани 20 свічок): ABS — абсорбція · CLX — climax-обсяг · AGG — одностороння агресія (дисбаланс дельти) · VOL — сплеск обсягу. Розшифровка — у статус-рядку під графіком при наведенні на свічку."><input type="checkbox" data-indicator="volanom"><span>Аномалії обсягу</span><b>сигнали</b></label>
+                <div class="ind-row"><label><input type="checkbox" data-sessions-on><span>Sessions</span><b>SVV</b></label><button type="button" class="ind-cfg" data-sessions-cfg title="Налаштування сесій" aria-label="Налаштування сесій"><svg><use href="#i-sliders"/></svg></button></div>
                 <div class="menu-title menu-separator">Вигляд свічок</div>
                 <label><input type="checkbox" id="tv-standard-candles"><span>Біржові кольори</span><b>Green / Red</b></label>
               </div>
@@ -384,11 +385,12 @@
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=326"></script>
+  <script src="js/i18n-ui.js?v=327"></script>
   <script src="js/i18n.js?v=275"></script>
   <script src="js/app.js?v=377"></script>
   <script src="js/chart-pro.js?v=230"></script>
-  <script src="js/chart-tools.js?v=284"></script>
+  <script src="js/chart-tools.js?v=285"></script>
+  <script src="js/sessions.js?v=2"></script>
   <script src="js/trade-panel.js?v=5"></script>
   <script src="js/ui.js?v=330"></script>
 </body>
