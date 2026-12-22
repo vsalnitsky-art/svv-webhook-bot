@@ -45,6 +45,14 @@ class T(unittest.TestCase):
         self.assertIn('FND.open.has(S)', APP)
         self.assertIn('clearTimeout(fndClickT)', APP)
 
+    def test_duration_in_hours(self):
+        r = subprocess.run(['node', '-e', "const s=require('fs').readFileSync(process.argv[1],'utf8');const i=s.indexOf('function fndDur');eval(s.slice(i,s.indexOf('function fndWin',i)));console.log([fndDur(3900),fndDur(7200),fndDur(2520)].join('|'))",
+                            os.path.join(ROOT, 'infosite/js/app.js')], capture_output=True, text=True)
+        self.assertEqual(r.stdout.strip(), '1 год 5 хв|2 год|42 хв')
+        h = open(os.path.join(ROOT, 'templates/smart_money.html'), encoding='utf-8').read()
+        self.assertIn('function _fwDur(sec)', h)
+        self.assertNotIn("Math.round(sp / 60)}хв", h)
+
     def test_script_parses(self):
         for f in ('infosite/js/app.js', 'infosite/js/i18n-ui.js', 'infosite/js/demo.js'):
             r = subprocess.run(['node', '--check', os.path.join(ROOT, f)], capture_output=True, text=True)

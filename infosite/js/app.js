@@ -5227,11 +5227,18 @@
     return '<span class="' + (n > 0 ? "pos" : n < 0 ? "neg" : "muted") + '">' + (n > 0 ? "+" : "") + n.toFixed(d == null ? 2 : d) + "%</span>";
   }
   /* ЧИСТА: зміна за вікно; вікно ще не накрите історією → зміна від першого запису з тривалістю. */
+  /* тривалість: до години — «N хв», далі «H год M хв» */
+  function fndDur(sec) {
+    var m = Math.round(Number(sec) / 60); if (!isFinite(m) || m < 0) return "";
+    if (m < 60) return m + " хв";
+    var h = Math.floor(m / 60), mm = m % 60;
+    return mm ? h + " год " + mm + " хв" : h + " год";
+  }
   function fndWin(v, v0, span, need, d) {
     if (fndN(v) != null) return fndPct(v, d);
     var sp = fndN(span);
     if (fndN(v0) != null && sp != null && sp >= 300 && sp < need)
-      return '<span class="fnd-dim">' + fndPct(v0, d) + " <small>" + Math.round(sp / 60) + " хв</small></span>";
+      return '<span class="fnd-dim">' + fndPct(v0, d) + " <small>" + fndDur(sp) + "</small></span>";
     return '<span class="muted">—</span>';
   }
   function fndRate(v) { var n = fndN(v); return n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(3) + "%"; }

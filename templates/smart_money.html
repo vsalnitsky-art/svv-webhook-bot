@@ -19993,12 +19993,19 @@ function _fwFillLive(root) {
 }
 // 23.12: зміна за вікно 1 / 4 год; вікно ще не накрите історією → зміна від
 // першого семпла (приглушено, «за N хв»), а не порожня комірка.
+// тривалість: до години — «N хв», далі «H год M хв»
+function _fwDur(sec) {
+    const m = Math.round(Number(sec) / 60); if (!isFinite(m) || m < 0) return '';
+    if (m < 60) return m + ' хв';
+    const h = Math.floor(m / 60), mm = m % 60;
+    return mm ? `${h} год ${mm} хв` : `${h} год`;
+}
 function _fwWin(v, v0, span, need, d) {
     if (_fwN(v) != null) return _fwPct(v, d);
     const sp = _fwN(span);
     if (_fwN(v0) != null && sp != null && sp >= 300 && sp < need)
-        return `<span style="opacity:0.6" title="Історії ще ${Math.round(sp / 60)} хв — зміна від першого запису">${_fwPct(v0, d)}<small> ${Math.round(sp / 60)}хв</small></span>`;
-    return `<span style="color:#6b7280" title="${sp != null && sp < need ? 'Збираємо історію: ' + Math.round(sp / 60) + ' хв з ' + Math.round(need / 60) : 'Немає даних'}">—</span>`;
+        return `<span style="opacity:0.6" title="Історії ще ${_fwDur(sp)} — зміна від першого запису">${_fwPct(v0, d)}<small> ${_fwDur(sp)}</small></span>`;
+    return `<span style="color:#6b7280" title="${sp != null && sp < need ? 'Збираємо історію: ' + _fwDur(sp) + ' з ' + _fwDur(need) : 'Немає даних'}">—</span>`;
 }
 function _fwPatch(tr, html) {
     if (!tr) return;
