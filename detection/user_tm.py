@@ -828,7 +828,7 @@ def hand_bot_control(uid, email, symbol, book, on) -> Dict:
             restored = t.restore_manual_tps(S, is_shadow=(book == 'paper')) or []
         except Exception:
             restored = []
-    t.log(S, 'sltp', ('🤖 бот контролює угоду (супровід ШІ)' if on else
+    t.log(S, 'sltp', ('🤖 бот контролює угоду (супровід ШІ) · SL / TP далі веде бот' if on else
                       '✋ угода лише за вашими рівнями (Manual SL / TP)') + f' · {book}'
           + (' · очищено ' + ', '.join(cleared) if cleared else '')
           + (' · повернуто ' + ', '.join(restored) if restored else ''))

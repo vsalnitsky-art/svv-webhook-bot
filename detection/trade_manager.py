@@ -1537,6 +1537,27 @@ def lot_fit_min(qty: float, price: float, step: float, min_qty: float = 0.0,
                  f'(${max(mn, mq * price):.2f}) — збільште розмір угоди')
 
 # ↩ 15.12: поля Manual TP, які зберігає «бот контролює» на випадок повернення тумблера
+def hand_over_levels(pos: Dict, src: str) -> List[str]:
+    """🤖 24.12: ЄДИНЕ правило передачі керування рівнями угоди (ЧИСТА над dict).
+    src='auto' — бот контролює: позначки Manual SL / TP-1 / TP-2 → `auto`
+    («🤖 передано боту»), знімаються заборони людини (`sl_cleared_by_user`,
+    `pilot_tp_cleared`), тож автоматичні шляхи далі змінюють рівні.
+    src='user' — назад до ручного: рівні, що стоять, знову позначені як людини.
+    → список переданих рівнів."""
+    moved = []
+    for k, lbl in (('manual_sl', 'SL'), ('manual_tp1', 'TP-1'), ('manual_tp', 'TP-2')):
+        if not pos.get(k):
+            continue
+        if pos.get(k + '_src') != src:
+            moved.append(lbl)
+        pos[k + '_src'] = src
+        pos[k + '_by'] = ('🤖 передано боту' if src == 'auto' else '✏️ ручне керування')
+    if src == 'auto':
+        pos.pop('sl_cleared_by_user', None)
+        pos.pop('pilot_tp_cleared', None)
+    return moved
+
+
 TP_SAVE_KEYS = ('manual_tp1', 'manual_tp', 'manual_tp1_src', 'manual_tp1_by',
                 'manual_tp_src', 'manual_tp_by')
 
@@ -12151,9 +12172,16 @@ class TradeManager:
             if on:
                 pos['ai_escort'] = True
                 pos.setdefault('ai_escort_at', time.time())
+                # 🤖 24.12 (вимога): «бот контролює» = керування рівнями ПЕРЕХОДИТЬ
+                # до бота. Рівні людини стають рівнями бота (позначка `auto`),
+                # заборони «людина зняла SL / TP» знімаються — далі SL / TP
+                # бот змінює сам (трейл, беззбиток, фіксація, OB-нагляд).
+                hand_over_levels(pos, self.SRC_AUTO)
             else:
                 pos.pop('ai_escort', None)
                 pos.pop('ai_escort_at', None)
+                # ✋ назад до ручного керування: рівні, що стоять, — знову рівні людини
+                hand_over_levels(pos, self.SRC_USER)
         try:
             (self._persist_shadow_positions if is_shadow else self._persist_positions)()
         except Exception:
