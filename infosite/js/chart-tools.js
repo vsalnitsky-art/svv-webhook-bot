@@ -329,7 +329,7 @@
     return list;
   }
   function chipsHTML(){
-    if(!T.chips.length){legendPaint([]);return""}
+    if(!T.chips.length||(T.ovMeta&&T.ovMeta.lgKey&&!legendOn(T.ovMeta.lgKey))){legendPaint([]);return""}
     var list=markList(T.chips);
     var res=chipLayout(T.chips,T.svg.clientWidth,T.svg.clientHeight,chipObstacles());
     res.forEach(function(o){if(list[o.c.n-1])list[o.c.n-1].vis=true});

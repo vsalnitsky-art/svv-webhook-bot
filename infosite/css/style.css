@@ -2162,3 +2162,10 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 .lg-tgl.on{color:var(--text,#e2e8f0);border-color:#2dd4bf66}
 .lg-tgl.on .lg-sw{background:#14b8a6}
 .lg-tgl.on .lg-sw::after{left:14px;background:#fff}
+/* 24.12: відсотки фандінгу на кривій — маленькі яскраві підписи */
+.fm-lbls{position:absolute;inset:0;pointer-events:none;z-index:18;overflow:hidden}
+.fm-lbl{position:absolute;transform:translate(-50%,-140%);font:700 9.5px/1 "IBM Plex Mono",monospace;padding:2px 4px;border-radius:3px;background:rgba(10,14,22,.82);white-space:nowrap;text-shadow:0 0 2px #000}
+.fm-l0{transform:translate(-50%,6px);color:#ffe14d;border:1px solid rgba(255,225,77,.55)}
+.fm-l1{transform:translate(7px,-50%);color:#40e0ff;border:1px solid rgba(64,224,255,.55)}
+.fm-dot{position:absolute;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;border:none;box-shadow:0 0 0 1.5px rgba(10,14,22,.9)}
+.fm-dot.fm-l0{background:#ffe14d;transform:none}.fm-dot.fm-l1{background:#40e0ff;transform:none}

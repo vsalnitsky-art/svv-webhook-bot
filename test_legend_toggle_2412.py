@@ -13,7 +13,8 @@ def test_toggles_on_both_panels():
 
 def test_maps_pass_legend_key_and_tools_gate_it():
     a = rd('infosite/js/app.js'); t = rd('infosite/js/chart-tools.js')
-    assert a.count('lgKey: "qm"') == 2 and a.count('lgKey: "fund"') == 1
+    assert a.count('lgKey: "qm"') == 2
+    assert 'legendOn(T.ovMeta.lgKey)' in t.split('function chipsHTML')[1].split('function legendOn')[0]   # вимкнено → і мітки не малюємо
     assert 'T.ovMeta.lgKey&&!legendOn(T.ovMeta.lgKey)' in t
     assert 'localStorage.getItem("vsv_lg_"+k)==="1"' in t  # лише явне «1» = увімкнено
     assert 'legendRefresh' in t and 'VSV_TOOLS.legendRefresh' in a

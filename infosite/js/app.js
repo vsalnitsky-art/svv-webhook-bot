@@ -5837,7 +5837,8 @@
     FM.series = null; FM.chart = null; FM.zero = null;
     if (VP && VP.removeTag) VP.removeTag("fund");
     if (FM.sym && VT && VT.clearOverlay && !(typeof QM !== "undefined" && QM.map)) VT.clearOverlay();
-    FM.sym = ""; FM.map = null; FM.sig = "";
+    FM.sym = ""; FM.map = null; FM.sig = ""; FM.lbls = [];
+    var fl = document.querySelector("#iw-box .fm-lbls"); if (fl) fl.remove();
   }
   function fmOpen(sym) {
     fmClear(); FM.sym = String(sym || "").toUpperCase(); if (!FM.sym) return;
@@ -5874,28 +5875,50 @@
     }
     try { IW.chart.priceScale("fund").applyOptions({ scaleMargins: fmBand(), visible: false }); } catch (e) {}
     try { FM.series.setData(pts); } catch (e) {}
-    /* старт і поточне значення — мітки на самій кривій */
+    /* 24.12: на кривій — лише відсотки (старт і зараз) маленькими яскравими
+       підписами; міток подій, легенди й підписів «старт / зараз» немає. */
     var f0 = m.f0 != null ? Number(m.f0) : (pts.length ? pts[0].value : null);
     var cur = (m.curve && m.curve.length) ? Number(m.curve[m.curve.length - 1][1]) : (pts.length ? pts[pts.length - 1].value : null);
-    var t0 = m.promoted_at || m.added_at, mks = [];
+    var t0 = m.promoted_at || m.added_at;
+    FM.lbls = [];
     if (pts.length) {
       var at0 = t0 ? snapSec(t0, ohlc) : pts[0].time;
       if (at0 < pts[0].time) at0 = pts[0].time;
-      mks.push({ time: at0, position: "inBar", color: "#f5b83d", shape: "circle", size: 0.6, text: cvT("старт") + " " + fmFmt(f0) });
+      var v0 = null; pts.forEach(function (p) { if (p.time <= at0) v0 = p.value; }); if (v0 == null) v0 = pts[0].value;
+      FM.lbls.push({ time: at0, value: v0, text: fmFmt(f0), cls: "fm-l0" });
       var lt = pts[pts.length - 1].time;
-      if (lt !== at0) mks.push({ time: lt, position: "inBar", color: cur < 0 ? "#ef5350" : "#26a69a", shape: "circle", size: 0.6, text: cvT("зараз") + " " + fmFmt(cur) });
+      if (lt !== at0) FM.lbls.push({ time: lt, value: pts[pts.length - 1].value, text: fmFmt(cur), cls: "fm-l1" });
     }
-    try { if (FM.series.setMarkers) FM.series.setMarkers(mks); } catch (e) {}
-    var head = ["💰 фандінг · старт " + fmFmt(f0) + " · зараз " + fmFmt(cur) + (m.fmax != null ? " · пік " + fmFmt(Number(m.fmax)) : "")];
-    if (m.stage_ua) head.push(m.stage_ua);
-    var sig = JSON.stringify([m.stage, (m.events || []).length, m.trade && m.trade.t, m.trade && m.trade.exit_t, ohlc[0].time, head]);
+    try { if (FM.series.setMarkers) FM.series.setMarkers([]); } catch (e) {}
+    fmLblLoop();
+    var sig = JSON.stringify([m.stage, m.trade && m.trade.t, m.trade && m.trade.exit_t, ohlc[0].time]);
     if (sig === FM.sig) return;
     FM.sig = sig;
     var r = fmItems(m, ohlc), VT = window.VSV_TOOLS, VP = window.VSV_PRO;
-    if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
-    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items, { lgKey: "fund", title: "💰 Funding · " + String(FM.sym).replace(/USDT$/, ""), head: head });
+    if (VT && VT.clearOverlay && !(typeof QM !== "undefined" && QM.map)) VT.clearOverlay();
     if (VP && VP.removeTag) VP.removeTag("fund");
     if (VP && VP.place && r.pos) VP.place(r.pos);
+  }
+  /* підписи відсотків на кривій — HTML поверх графіка, щокадру за координатами */
+  function fmLblLoop() {
+    if (FM.raf) return;
+    var step = function () {
+      FM.raf = 0;
+      var box = document.getElementById("iw-box"), lay = box && box.querySelector(".fm-lbls");
+      if (!FM.series || !FM.lbls || !FM.lbls.length || !box || FM.chart !== IW.chart) { if (lay) lay.remove(); return; }
+      if (!lay) { lay = document.createElement("div"); lay.className = "fm-lbls"; lay.setAttribute("data-i18n-ignore", ""); box.appendChild(lay); }
+      var W = box.clientWidth - ((window.VSV_LIQ_W && window.VSV_LIQ_W()) || 0), html = "";
+      FM.lbls.forEach(function (l) {
+        var x = null, y = null;
+        try { x = IW.chart.timeScale().timeToCoordinate(l.time); y = FM.series.priceToCoordinate(l.value); } catch (e) {}
+        if (x == null || y == null || x < 0 || x > W) return;
+        var pos = 'left:' + Math.round(x) + 'px;top:' + Math.round(y) + 'px';
+        html += '<i class="fm-dot ' + l.cls + '" style="' + pos + '"></i><span class="fm-lbl ' + l.cls + '" style="' + pos + '">' + esc(l.text) + "</span>";
+      });
+      if (lay.innerHTML !== html) lay.innerHTML = html;
+      FM.raf = requestAnimationFrame(step);
+    };
+    FM.raf = requestAnimationFrame(step);
   }
   setInterval(function () { if (FM.sym && curSym() !== FM.sym) fmClear(); }, 2000);
   setInterval(function () { if (FM.sym && !document.hidden) fmLoad(); }, 30000);

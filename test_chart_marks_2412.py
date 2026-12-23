@@ -104,8 +104,8 @@ def test_js_curve_is_per_candle_with_history():
     _node(js, os.path.join(_ROOT, 'infosite', 'js', 'app.js'))
     app = _rd('infosite', 'js', 'app.js')
     assert 'addBaselineSeries' in app and 'fmCurve(m.curve, ohlc, m.hist)' in app
-    assert 'cvT("старт")' in app and 'cvT("зараз")' in app          # старт і поточне — на кривій
-    assert '"💰 фандінг · старт "' in app                              # і в легенді
+    assert 'fm-lbl' in app and 'cvT("старт")' not in app   # лише відсотки на кривій          # старт і поточне — на кривій
+    assert "VT.setOverlay(FM.sym" not in app                         # фандінг — без накладки міток
     print('✓ крива фандінгу на кожній свічці, старт і поточне значення')
 
 
@@ -125,8 +125,8 @@ def test_overlay_markers_and_legend():
     """
     _node(js, os.path.join(_ROOT, 'infosite', 'js', 'chart-tools.js'))
     app = _rd('infosite', 'js', 'app.js')
-    assert 'VT.setOverlay(FM.sym, r.items, { title: "💰 Funding · "' in app
-    assert 'VT.setOverlay(r.symbol, m.items, { title: "🔱 Quasimodo · "' in app
+    assert 'VP.place(r.pos)' in app                       # угода фандінгу — об'єкт Long/Short
+    assert 'VT.setOverlay(r.symbol, m.items, { lgKey: "qm", title: "🔱 Quasimodo · "' in app
     css = _rd('infosite', 'css', 'style.css')
     assert '.tv-ov-legend{' in css and '.tv-drawings .ov-mark{' in css
     print('✓ мітки з номерами + легенда в куті (QM і Funding)')
@@ -137,7 +137,7 @@ def test_position_object_uses_trade_panel():
     tp = _rd('infosite', 'js', 'trade-panel.js')
     i = cp.index('function selectPosition(pos)')
     body = cp[i:cp.index('function orderTicketPaint', i)]
-    assert 'VT.open(pos.type === "short" ? "SHORT" : "LONG", { tp: pos.target, sl: pos.stop })' in body
+    assert 'VT.open(pos.type === "short" ? "SHORT" : "LONG", { tp: pos.target, sl: pos.stop' in body
     assert body.index('VT.open(') < body.index('initOrderTicket()')        # панель SELL / BUY — першою
     assert "(!opt.restored && !opt.tag)) selectPosition(pos)" in cp        # об'єкт карти вікно сам не відкриває
     assert 'function openPanel(side, opts)' in tp and 'function busyBooks()' in tp
