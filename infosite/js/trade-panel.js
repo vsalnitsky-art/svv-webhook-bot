@@ -16,8 +16,12 @@
     open: false, side: "LONG", kind: "market", book: "", margin: "", pct: 25,
     tpOn: false, slOn: false, tp: null, sl: null, price: null,
     st: null, stSym: "", stAt: 0, evSince: Date.now() / 1000,
-    bid: null, ask: null, last: null, ws: null, wsSym: "", busy: false
+    bid: null, ask: null, last: null, ws: null, wsSym: "", busy: false,
+    /* 23.12: плече (на кожну книгу), одиниця маржі USD / %, «SL на біржі», об'єкт графіка */
+    lev: lsGet("vsv_tp_lev", {}), mUnit: lsGet("vsv_tp_munit", "usd"), slEx: lsGet("vsv_tp_slex", false), posId: null
   };
+  function lsGet(k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   var box = null, quick = null, panel = null, layer = null, dlg = null, lastSig = "", drag = null;
 
   function T() { var h = H(); return h && h.term ? h.term() : { books: [] }; }
@@ -40,6 +44,20 @@
   function ask() { return TP.ask || lastPx(); }
   function sidePx(side) { return side === "LONG" ? ask() : bid(); }
   function acc(bk) { return (TP.st && TP.st.account && TP.st.account[bk || TP.book]) || {}; }
+  /* 23.12: плече заявки — вибір людини для книги, інакше налаштування Trade Manager */
+  function levMax() { return Number(acc().lev_max) || 100; }
+  function levOf() {
+    var v = Number(TP.lev && TP.lev[TP.book]) || Number(acc().lev) || 1;
+    return Math.max(1, Math.min(levMax(), Math.round(v)));
+  }
+  function avail() { var v = Number(acc().available); return isFinite(v) && v > 0 ? v : 0; }
+  /* ЧИСТА: маржа в $ з поля (USD або % доступних коштів). */
+  function marginOf(unit, val, av) {
+    var n = num(val); if (!n) return null;
+    if (unit === "pct") { if (!(av > 0)) return null; return Math.round(av * Math.min(100, n) / 100 * 100) / 100; }
+    return n;
+  }
+  function marginUsd() { return marginOf(TP.mUnit, TP.margin, avail()); }
 
   /* ── bid / ask: публічний потік тікера Bybit (з IP користувача) ── */
   function wsSet(s) {
@@ -132,6 +150,7 @@
     opts = opts || {};
     if (num(opts.tp)) { TP.tp = num(opts.tp); TP.tpOn = true; }
     if (num(opts.sl)) { TP.sl = num(opts.sl); TP.slOn = true; }
+    TP.posId = opts.posId || null;
     panelPaint(); poll(true); redraw(true);
     return true;
   }
@@ -139,7 +158,7 @@
 
   function panelPaint() {
     if (!panel) return;
-    var bk = books(), a = acc(), lev = a.lev || 1;
+    var bk = books(), lev = levOf();
     if (TP.kind === "stop") TP.kind = "market";   /* 21.12: вкладку «Стоп» прибрано */
     var kindTab = function (k, t) { return '<button type="button" class="tp-kind' + (TP.kind === k ? " on" : "") + '" data-tpkind="' + k + '">' + t + "</button>"; };
     var bookSeg = bk.length > 1 ? '<div class="tp-books">' + bk.map(function (b) {
@@ -152,20 +171,59 @@
       '<button type="button" class="tp-side buy' + (TP.side === "LONG" ? " on" : "") + '" data-tpside="LONG"><span>Купити</span><b data-tp-ask>—</b></button></div>' +
       '<div class="tp-kinds">' + kindTab("market", "Ринок") + kindTab("limit", "Ліміт") + "</div>" +
       (TP.kind !== "market" ? '<label class="tp-f"><span>Ціна</span><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="price" autocomplete="off"><small data-tp-pricehint></small></span></label>' : "") +
-      '<label class="tp-f"><span>Маржа USD</span><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="margin" autocomplete="off"><small>×' + esc(lev) + "</small></span></label>" +
-      '<div class="tp-slider"><input type="range" min="0" max="100" step="1" data-tpin="pct" aria-label="Частка доступної маржі"><span class="tp-ticks"><i></i><i></i><i></i><i></i><i></i></span><output data-tp-pct></output></div>' +
-      '<div class="tp-sum"><div><span>Сума угоди (×' + esc(lev) + ')</span><b data-tp-notional>—</b></div><div><span>Доступна маржа</span><b data-tp-avail>—</b></div></div>' +
+      accHTML() +
+      '<div class="tp-f"><span>Плече</span><span class="tp-in tp-lev"><button type="button" class="tp-lev-b" data-tplev="-" aria-label="Менше плече">−</button>' +
+        '<input type="text" inputmode="numeric" data-tpin="lev" autocomplete="off" aria-label="Плече"><small>×</small>' +
+        '<button type="button" class="tp-lev-b" data-tplev="+" aria-label="Більше плече">+</button></span></div>' +
+      '<div class="tp-levs">' + [1, 3, 5, 10, 20, 50].filter(function (x) { return x <= levMax(); }).map(function (x) {
+        return '<button type="button" class="tp-levq' + (levOf() === x ? " on" : "") + '" data-tplevq="' + x + '">' + x + "×</button>"; }).join("") + "</div>" +
+      '<div class="tp-f"><span>Маржа</span><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="margin" autocomplete="off">' +
+        '<span class="tp-units"><button type="button" class="tp-unit' + (TP.mUnit !== "pct" ? " on" : "") + '" data-tpunit="usd">USD</button>' +
+        '<button type="button" class="tp-unit' + (TP.mUnit === "pct" ? " on" : "") + '" data-tpunit="pct">%</button></span></span></div>' +
+      '<div class="tp-slider"><input type="range" min="0" max="100" step="1" data-tpin="pct" aria-label="Частка доступних коштів"><span class="tp-ticks"><i></i><i></i><i></i><i></i><i></i></span><output data-tp-pct></output></div>' +
+      '<div class="tp-sum"><div><span>Маржа угоди</span><b data-tp-mgn>—</b></div><div><span>Сума угоди</span><b data-tp-notional>—</b></div></div>' +
       '<div class="tp-exits"><div class="tp-exits-h">Рівні виходу</div>' +
       '<div class="tp-ex"><label class="tp-sw"><input type="checkbox" data-tpin="tpOn"' + (TP.tpOn ? " checked" : "") + '><span>Тейк-профіт</span></label><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="tp" autocomplete="off"' + (TP.tpOn ? "" : " disabled") + '><small data-tp-tppct></small></span></div>' +
-      '<div class="tp-ex"><label class="tp-sw"><input type="checkbox" data-tpin="slOn"' + (TP.slOn ? " checked" : "") + '><span>Стоп-лосс</span></label><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="sl" autocomplete="off"' + (TP.slOn ? "" : " disabled") + '><small data-tp-slpct></small></span></div></div>' +
+      '<div class="tp-ex"><label class="tp-sw"><input type="checkbox" data-tpin="slOn"' + (TP.slOn ? " checked" : "") + '><span>Стоп-лосс</span></label><span class="tp-in"><input type="text" inputmode="decimal" data-tpin="sl" autocomplete="off"' + (TP.slOn ? "" : " disabled") + '><small data-tp-slpct></small></span></div>' +
+      (TP.book === "real" ? '<label class="tp-sw tp-slex" title="Стоп-лосс ставиться ще й на Bybit: спрацює навіть якщо бот недоступний. Кожна зміна SL (вручну, трейл, беззбиток) переноситься на біржу."><input type="checkbox" data-tpin="slEx"' + (TP.slEx ? " checked" : "") + (TP.slOn ? "" : " disabled") + '><span>SL на біржі</span></label>' : "") +
+      "</div>" +
+      (TP.posId && window.VSV_PRO && window.VSV_PRO.posLabels && window.VSV_PRO.posLabels(TP.posId) != null ?
+        '<label class="tp-sw tp-lbl" title="Показувати або сховати підписи Entry, Target і Stop на об’єкті"><input type="checkbox" data-tpin="labels"' + (window.VSV_PRO.posLabels(TP.posId) ? " checked" : "") + '><span>Показувати підпис на об’єкті</span></label>' : "") +
       '<div class="tp-err" data-tp-err hidden></div>' +
       '<button type="button" class="tp-go ' + (TP.side === "LONG" ? "buy" : "sell") + '" data-tpgo>' + goText() + "</button>" +
       (TP.kind !== "market" ? '<div class="tp-note">Відкладену заявку тримає бот: коли ціна дійде до рівня, угоду буде відкрито за ринком.</div>' : "");
     setVal("margin", TP.margin);
+    setVal("lev", String(levOf()));
     setVal("price", TP.price != null ? pfix(TP.price) : "");
     setVal("tp", TP.tp != null ? pfix(TP.tp) : "");
     setVal("sl", TP.sl != null ? pfix(TP.sl) : "");
     panelLive();
+  }
+  /* 23.12: кошти рахунку — тестовий (налаштування торгівлі) або Bybit (біржа). */
+  function accHTML() {
+    var paper = TP.book === "paper";
+    return '<div class="tp-acc ' + (paper ? "paper" : "real") + '"><div class="tp-acc-h"><span>' +
+      (paper ? "Тестовий рахунок" : "Рахунок Bybit") + '</span><small data-tp-accsrc>' +
+      (paper ? "налаштування торгівлі" : "дані біржі") + "</small></div>" +
+      '<div class="tp-acc-g"><div><span>Доступно</span><b data-tp-avail>…</b></div>' +
+      '<div><span>Капітал</span><b data-tp-eq>…</b></div>' +
+      '<div><span>У відкритих угодах</span><b data-tp-used>…</b></div></div>' +
+      '<div class="tp-acc-n" data-tp-accnote hidden></div></div>';
+  }
+  function accLive() {
+    var a = acc(), av = Number(a.available);
+    var has = TP.st && TP.stSym === sym();
+    txt("avail", isFinite(av) && av >= 0 && a.available != null ? usd(av) : (has ? "—" : "…"));
+    txt("eq", a.equity != null ? usd(a.equity) : (has ? "—" : "…"));
+    var used = a.margin_used != null ? usd(a.margin_used) : "—";
+    txt("used", used + (a.open_n ? " · " + a.open_n : ""));
+    var n = panel && panel.querySelector("[data-tp-accnote]");
+    if (n) {
+      var t = "";
+      if (has && a.ok === false) t = a.reason || (TP.book === "real" ? "біржа не віддала баланс" : "немає даних рахунку");
+      else if (a.stale) t = "біржа не відповіла — показано останній знімок";
+      n.textContent = t; n.hidden = !t;
+    }
   }
   function goText() {
     var s = TP.side === "LONG" ? "Купити" : "Продати";
@@ -176,11 +234,12 @@
   function entryRef() { return TP.kind === "market" ? sidePx(TP.side) : (num(TP.price) || sidePx(TP.side)); }
   function panelLive() {
     if (!panel || panel.hidden) return;
-    var a = acc(), lev = Number(a.lev) || 1, av = Number(a.available);
+    var lev = levOf(), av = avail();
     txt("bid", bid() ? pfix(bid()) : "—"); txt("ask", ask() ? pfix(ask()) : "—");
-    var m = num(TP.margin);
-    txt("notional", m ? usd(m * lev) : "—");
-    txt("avail", isFinite(av) && av > 0 ? usd(av) : (a.reason ? "—" : "…"));
+    var m = marginUsd();
+    txt("notional", m ? usd(m * lev) + " · ×" + lev : "—");
+    txt("mgn", m ? usd(m) : "—");
+    accLive();
     var pct = (m && av > 0) ? Math.min(100, Math.round(m / av * 100)) : 0;
     var sl = panel.querySelector('[data-tpin="pct"]'); if (sl && document.activeElement !== sl) sl.value = pct;
     txt("pct", pct + "%");
@@ -197,8 +256,25 @@
     if (t.closest("[data-tpclose]")) { closePanel(); return; }
     var b = t.closest("[data-tpbook]"); if (b) { TP.book = b.getAttribute("data-tpbook"); panelPaint(); poll(true); return; }
     var s = t.closest("[data-tpside]"); if (s) { TP.side = s.getAttribute("data-tpside"); TP.tp = TP.sl = null; panelPaint(); redraw(true); return; }
+    var lb = t.closest("[data-tplev]"); if (lb) { setLev(levOf() + (lb.getAttribute("data-tplev") === "+" ? 1 : -1)); return; }
+    var lq = t.closest("[data-tplevq]"); if (lq) { setLev(Number(lq.getAttribute("data-tplevq"))); return; }
+    var un = t.closest("[data-tpunit]"); if (un) {
+      var nu = un.getAttribute("data-tpunit"); if (nu === TP.mUnit) return;
+      var mu = marginUsd(), av = avail();
+      TP.mUnit = nu; lsSet("vsv_tp_munit", nu);
+      TP.margin = mu ? (nu === "pct" ? (av > 0 ? String(Math.round(mu / av * 1000) / 10) : "") : mu.toFixed(2)) : "";
+      panelPaint(); return;
+    }
     var k = t.closest("[data-tpkind]"); if (k) { TP.kind = k.getAttribute("data-tpkind"); if (TP.kind !== "market" && !TP.price) TP.price = defaultPrice(); panelPaint(); redraw(true); return; }
     if (t.closest("[data-tpgo]")) submit();
+  }
+  function setLev(v) {
+    v = Math.max(1, Math.min(levMax(), Math.round(Number(v) || 1)));
+    TP.lev = TP.lev || {}; TP.lev[TP.book] = v; lsSet("vsv_tp_lev", TP.lev);
+    setVal("lev", String(v));
+    var qs = panel ? panel.querySelectorAll("[data-tplevq]") : [];
+    for (var i = 0; i < qs.length; i++) qs[i].classList.toggle("on", Number(qs[i].getAttribute("data-tplevq")) === v);
+    err(""); panelLive();
   }
   function defaultPrice() {
     var c = sidePx(TP.side); if (!c) return null;
@@ -214,23 +290,30 @@
     var k = e.target.getAttribute && e.target.getAttribute("data-tpin"); if (!k) return;
     var v = e.target.value;
     if (k === "margin") { TP.margin = v; }
+    else if (k === "lev") { var lv = Number(String(v).replace(/[^\d]/g, "")); if (lv >= 1) setLev(lv); return; }
+    else if (k === "slEx") { TP.slEx = !!e.target.checked; lsSet("vsv_tp_slex", TP.slEx); }
+    else if (k === "labels") { if (window.VSV_PRO && window.VSV_PRO.posLabelsSet) window.VSV_PRO.posLabelsSet(TP.posId, !!e.target.checked); return; }
     else if (k === "pct") {
-      var av = Number(acc().available) || 0; TP.pct = Number(v) || 0;
-      TP.margin = av > 0 ? (av * TP.pct / 100).toFixed(2) : ""; setVal("margin", TP.margin);
+      var av = avail(); TP.pct = Number(v) || 0;
+      TP.margin = TP.mUnit === "pct" ? String(TP.pct) : (av > 0 ? (av * TP.pct / 100).toFixed(2) : "");
+      setVal("margin", TP.margin);
     } else if (k === "price") { TP.price = num(v); redraw(true); }
     else if (k === "tp" || k === "sl") { TP[k] = num(v); redraw(true); }
     else if (k === "tpOn" || k === "slOn") {
       TP[k] = !!e.target.checked; var lk = k === "tpOn" ? "tp" : "sl";
       if (TP[k] && !TP[lk]) TP[lk] = defaultLevel(lk);
       var inp = panel.querySelector('[data-tpin="' + lk + '"]'); if (inp) { inp.disabled = !TP[k]; inp.value = TP[k] && TP[lk] ? pfix(TP[lk]) : ""; }
+      var sx = k === "slOn" && panel.querySelector('[data-tpin="slEx"]'); if (sx) sx.disabled = !TP.slOn;
       redraw(true);
     }
     err(""); panelLive();
   }
   /* ЧИСТА перевірка заявки перед відправкою (дзеркало order_check / levels_check бота). */
-  function validate(o, cur) {
+  function validate(o, cur, av) {
     if (!o.book) return "Оберіть рахунок";
     if (!(o.margin_usd > 0)) return "Вкажіть маржу USD";
+    if (o.leverage != null && !(o.leverage >= 1)) return "Вкажіть плече";
+    if (av > 0 && o.margin_usd > av + 0.005) return "Маржа більша за доступні кошти рахунку";
     if (o.kind !== "market") {
       if (!(o.price > 0)) return "Вкажіть ціну заявки";
       if (cur) {
@@ -248,9 +331,10 @@
   }
   function submit() {
     if (TP.busy) return;
-    var o = { symbol: sym(), side: TP.side, book: TP.book, kind: TP.kind, margin_usd: num(TP.margin),
+    var o = { symbol: sym(), side: TP.side, book: TP.book, kind: TP.kind, margin_usd: marginUsd(), leverage: levOf(),
       price: TP.kind === "market" ? null : num(TP.price), tp: TP.tpOn ? TP.tp : null, sl: TP.slOn ? TP.sl : null };
-    var why = validate(o, sidePx(TP.side)); if (why) { err(why); return; }
+    o.sl_exchange = !!(o.book === "real" && TP.slEx && o.sl);
+    var why = validate(o, sidePx(TP.side), avail()); if (why) { err(why); return; }
     var real = o.book === "real";
     var go = function () {
       TP.busy = true; err("");
@@ -271,7 +355,8 @@
       sub: T().owner === "bot" ? "На рахунку БОТА" : "На вашому рахунку Bybit, вашими ключами",
       rows: [["Тип", o.kind === "market" ? "Ринок" : o.kind === "limit" ? "Ліміт" : "Стоп", ""],
         ["Ціна", o.price ? fp(o.price) : "за поточною ціною", "px"], ["Маржа", usd(o.margin_usd), ""],
-        ["Стоп-лосс", o.sl ? fp(o.sl) : "—", "sl"], ["Тейк-профіт", o.tp ? fp(o.tp) : "—", "tp"]],
+        ["Плече", "×" + o.leverage, ""], ["Сума угоди", usd(o.margin_usd * o.leverage), ""],
+        ["Стоп-лосс", o.sl ? fp(o.sl) + (o.sl_exchange ? " · на біржі" : " · тримає бот") : "—", "sl"], ["Тейк-профіт", o.tp ? fp(o.tp) : "—", "tp"]],
       ok: o.side === "LONG" ? "Купити" : "Продати" }).then(function (y) { if (y) go(); });
   }
 
@@ -324,7 +409,11 @@
              (стане Manual), зняти ✕ — ні: його веде стратегія бота */
           var strat = p[r[0] + "_src"] === "strategy";
           out.push({ id: r[0] + "|" + p.book, kind: "lvl", lvl: r[2], book: p.book, price: v, pin: true, cls: (r[0] === "sl" ? "sl" : "tp") + (strat ? " strat" : ""), drag: true,
-            chip: '<span class="tp-c-side">' + r[1] + (strat ? " · бот" : "") + '</span><span class="tp-c-pnl ' + (pv >= 0 ? "pos" : "neg") + '">' + (pv == null ? "" : usd(pv)) + "</span>" +
+            chip: '<span class="tp-c-side">' + r[1] + (strat ? " · бот" : "") + '</span>' +
+              /* 🏦 23.12: SL тримає ще й біржа (або біржа його не прийняла) */
+              (r[0] === "sl" && p.ex_sl_on ? (p.ex_sl ? '<span class="tp-c-ex" title="Цей стоп стоїть і на Bybit">Bybit</span>' :
+                '<span class="tp-c-ex err" title="' + esc(p.ex_sl_err || "біржа стоп не тримає") + '">Bybit ✕</span>') : "") +
+              '<span class="tp-c-pnl ' + (pv >= 0 ? "pos" : "neg") + '">' + (pv == null ? "" : usd(pv)) + "</span>" +
               (strat ? "" : '<button type="button" class="tp-c-x" data-tpdellvl="' + r[2] + '" data-book="' + p.book + '" title="Зняти рівень" aria-label="Зняти рівень">✕</button>') });
         });
         /* 21.12: стопи, які веде БОТ (фіксація / трейли) — де угоду закриють */
@@ -496,7 +585,7 @@
     if (document.hidden) setTimeout(function () { requestAnimationFrame(frame); }, 1000);
     else requestAnimationFrame(frame);
   }
-  window.VSV_TRADE = { open: openPanel, close: closePanel, validate: validate, hasPos: hasPos,
+  window.VSV_TRADE = { open: openPanel, close: closePanel, validate: validate, marginOf: marginOf, hasPos: hasPos,
     books: books, isOpen: function () { return TP.open; }, state: function () { return TP; } };
   if (typeof requestAnimationFrame !== "undefined" && typeof document !== "undefined") requestAnimationFrame(frame);
 })();

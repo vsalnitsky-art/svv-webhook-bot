@@ -13440,3 +13440,33 @@ restart bot` · Redis на 23.12 НЕ встановлено. Postgres на то
 - Бот (smart_money): під полем Manual SL — `_lvStopLine(p)` (ті самі кольори).
 - Переклад — блок «24.12: джерело рівнів SL / TP» у кінці `i18n-ui.js`.
 Тест: `test_levels_view_2412.py` (5).
+
+## 📈 ВІКНО «ЗАЯВКА»: ПІДПИС ОБ'ЄКТА · КОШТИ РАХУНКУ · ПЛЕЧЕ · МАРЖА % · SL НА БІРЖІ (23.12)
+- **Підпис об'єкта Long / Short** (як у старому «Ордер»): `selectPosition` шле `posId`
+  (не для об'єктів карт `tag`), панель показує «Показувати підпис на об’єкті» →
+  `VSV_PRO.posLabelsSet(id, on)` (той самий `style.showLabels`, збереження позицій).
+- **Кошти** (`accHTML` / `accLive`): Доступно · Капітал · У відкритих угодах (+ к-сть).
+  `term_orders.account_view`: paper — `_paper_ledger_now` (налаштування торгівлі:
+  гаманець − маржа відкритих + їхній збиток); real — біржа, `totalAvailableBalance` UTA
+  (маржа позицій і заявок уже вирахувана; конектор віддає `avail_margin` / `im_used`),
+  знімок ≤ `WALLET_PANEL_AGE` 5с (`wallet_info(max_age=)`), після відкриття кеш скидається.
+  Стан опитується раз на 3с. Немає даних / застарілий знімок — причина під блоком.
+- **Плече:** поле ± і швидкі 1/3/5/10/20/50× (≤ `lev_max`), на кожну книгу окремо
+  (`localStorage['vsv_tp_lev']`), деф. — плече Trade Manager. Сервер: `size_override(margin,
+  leverage)` + `size_override_lev()` (thread-local, ЧИСТА `lev_norm` 1…`LEV_MAX` 100);
+  real — `set_leverage` з цим плечем, біржа не прийняла → угоду НЕ відкриваємо (інакше
+  маржа на біржі була б не та); `pos['leverage']`; paper — `paper_leverage` = плече панелі.
+  Відкладені заявки несуть `leverage`.
+- **Маржа USD / %** (`data-tpunit`, `vsv_tp_munit`): у % — від ДОСТУПНИХ коштів у момент
+  відправки (ЧИСТА JS `marginOf`); повзунок працює в обох одиницях; перевірка «маржа
+  більша за доступні кошти» (`validate(o, cur, av)`).
+- **🏦 SL на біржі** (лише real, `vsv_tp_slex`, деф. вимк): `sl_exchange` у заявці →
+  `pos['exchange_sl_on']`, `_exchange_sl_sync` ставить на Bybit стоп = Manual SL; КОЖНА
+  зміна Manual SL реальної угоди (людина, трейл, беззбиток) — у `update_manual_sl_tp`
+  переноситься на біржу; відмова → `exchange_sl_err` + 🧾 Лог. `set_exchange_sl` +
+  `POST /api/me/terminal/exchange-sl` {symbol, on}. Лінія SL на графіку — мітка «Bybit»
+  (або «Bybit ✕»). ⚠️ Вимкнено — як і раніше (12.10): рівні тримає лише бот.
+  ⚠️ Стопи, які веде бот без Manual SL (🔒 фіксація, трейли), на біржу не йдуть.
+Переклади — останній блок `i18n-ui.js`. Ассети style 383 · i18n-ui 342 · chart-pro 232 ·
+trade-panel 7 (base.html style 290 · i18n-ui 342).
+Тест: `test_order_window_2312.py` (7); замок `test_trade_panel_1612` оновлено.

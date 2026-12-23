@@ -542,7 +542,8 @@ def register_user_trading(app):
         if kind == 'market':
             from detection import user_tm
             r = user_tm.terminal_open(tm, S, sd, bk, d.get('sl'), d.get('tp'), log_sink=sink,
-                                      margin_usd=d.get('margin_usd'))
+                                      margin_usd=d.get('margin_usd'), leverage=d.get('leverage'),
+                                      sl_exchange=bool(d.get('sl_exchange')))
             return jsonify(r), (200 if r.get('ok') else 400)
         eng = _TO.get_term_orders()
         if eng is None:
@@ -587,6 +588,18 @@ def register_user_trading(app):
         except (TypeError, ValueError):
             return jsonify({'ok': False, 'reason': 'невірне значення рівня'}), 400
         r = _TO.set_levels(tm, _norm_symbol(d.get('symbol')), bk, log_sink=sink, **a)
+        return jsonify(r), (200 if r.get('ok') else 400)
+
+    @app.route('/api/me/terminal/exchange-sl', methods=['POST'])
+    def api_me_terminal_exchange_sl():
+        """🏦 23.12: SL реальної угоди тримає ще й біржа (вкл / вимк)."""
+        d = request.get_json(silent=True) or {}
+        u, owner, tm, sink, err = _term_ctx('real')
+        if err:
+            return err
+        from detection.activity_log import owner_scope
+        with owner_scope(sink):
+            r = tm.set_exchange_sl(_norm_symbol(d.get('symbol')), bool(d.get('on')))
         return jsonify(r), (200 if r.get('ok') else 400)
 
     @app.route('/api/me/terminal/close', methods=['POST'])

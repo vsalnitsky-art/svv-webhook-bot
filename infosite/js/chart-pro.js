@@ -195,7 +195,7 @@
       if (activePosId === pos.id && VT.isOpen && VT.isOpen()) return;   // перетягування — вікно вже відкрите
       closeOrderTicket(); activePosId = pos.id;
       posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.toggle("is-active", p.id === pos.id); });
-      VT.open(pos.type === "short" ? "SHORT" : "LONG", { tp: pos.target, sl: pos.stop });
+      VT.open(pos.type === "short" ? "SHORT" : "LONG", { tp: pos.target, sl: pos.stop, posId: pos.tag ? null : pos.id });
       return;
     }
     if (VT && VT.close) VT.close();   // 21.12: одне вікно праворуч
@@ -254,6 +254,18 @@
     }
   }
 
+  /* 23.12: тумблер «Показувати підпис» об'єкта Long / Short — тепер і у вікні «Заявка» */
+  function posLabels(id) {
+    var p = posList.filter(function (x) { return x.id === id; })[0];
+    return p ? !!(p.style && p.style.showLabels === true) : null;
+  }
+  function posLabelsSet(id, on) {
+    var p = posList.filter(function (x) { return x.id === id; })[0]; if (!p) return false;
+    p.style = Object.assign({}, p.style || {}, { showLabels: !!on });
+    savePositions();
+    var IW = window.VSV_HOOK && window.VSV_HOOK.IW; if (IW) renderPositions(IW);
+    return true;
+  }
   function savePositions() {
     try {
       var rows = posList.filter(function (p) { return !p.tag; }).map(function (p) {
@@ -1369,7 +1381,7 @@
 
   function init() {
     if (window.VSV_PRO) return;
-    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag, openRefresh: posOpenRefresh, closeTicket: closeOrderTicket, dockSync: dockSync };
+    window.VSV_PRO = { attach: attach, onData: onData, place: placePos, removeTag: removeTag, openRefresh: posOpenRefresh, closeTicket: closeOrderTicket, dockSync: dockSync, posLabels: posLabels, posLabelsSet: posLabelsSet };
     document.addEventListener("keydown", onKey);
     initTips();
 

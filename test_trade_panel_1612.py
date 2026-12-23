@@ -115,10 +115,10 @@ def test_size_override_thread_local():
         assert size_override_margin() == 25.0
     assert size_override_margin() is None
     t = src('detection/trade_manager.py')
-    assert "_ov * max(1.0, float(s.get('leverage', 10) or 10)) / entry_price" in t   # real: маржа × плече
+    assert "qty = _ov * float(size_override_lev() or max(1.0, float(s.get('leverage', 10) or 10))) / entry_price" in t   # real: маржа × плече
     assert "paper_sizing_mode='fixed', paper_margin_usd=_ov" in t                    # paper: як fixed
     u = src('detection/user_tm.py')
-    assert 'with size_override(margin_usd):' in u
+    assert 'with size_override(margin_usd, leverage):' in u
 
 
 def test_owner_isolation_in_routes():

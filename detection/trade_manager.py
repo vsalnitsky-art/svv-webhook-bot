@@ -460,25 +460,44 @@ class size_override:
     """with size_override(margin_usd): … — усі відкриття в цьому потоці беруть
     маржу людини (real: qty = маржа × плече / ціна; paper: як режим fixed)."""
 
-    def __init__(self, margin_usd):
+    def __init__(self, margin_usd, leverage=None):
         try:
             m = float(margin_usd or 0)
         except (TypeError, ValueError):
             m = 0.0
         self.m = m if m > 0 else None
+        self.lev = lev_norm(leverage)
 
     def __enter__(self):
-        self.prev = getattr(_SIZE_OVR, 'margin', None)
+        self.prev = (getattr(_SIZE_OVR, 'margin', None), getattr(_SIZE_OVR, 'lev', None))
         _SIZE_OVR.margin = self.m
+        _SIZE_OVR.lev = self.lev
         return self
 
     def __exit__(self, *a):
-        _SIZE_OVR.margin = self.prev
+        _SIZE_OVR.margin, _SIZE_OVR.lev = self.prev
         return False
+
+
+LEV_MAX = 100   # 📈 23.12: стеля плеча з торгової панелі (Bybit дає до 100× на мейджорах)
+
+
+def lev_norm(v):
+    """📈 ЧИСТА: плече з торгової панелі → ціле 1…LEV_MAX, або None (не задано)."""
+    try:
+        x = int(round(float(v)))
+    except (TypeError, ValueError):
+        return None
+    return max(1, min(LEV_MAX, x)) if x >= 1 else None
 
 
 def size_override_margin():
     return getattr(_SIZE_OVR, 'margin', None)
+
+
+def size_override_lev():
+    """📈 23.12: плече людини з торгової панелі (у потоці виклику) або None."""
+    return getattr(_SIZE_OVR, 'lev', None)
 
 
 PAPER_MIN_NOTIONAL = 5.0   # 🧪 мін. вартість ордера, як у Bybit USDT-перпах (5 USDT)
@@ -8578,11 +8597,20 @@ class TradeManager:
         tp_price = self._calc_tp_price(side, entry_price) if s.get('use_tp') else None
 
         # Set leverage on Bybit
-        leverage = s.get('leverage', 10)
+        # 📈 23.12: плече людини з торгової панелі. Його біржа МУСИТЬ прийняти —
+        # інакше кількість (маржа × плече) порахована під одне плече, а позиція
+        # відкрилась би з іншим, і маржа на біржі була б не та, що обрала людина.
+        _lev_ov = size_override_lev()
+        leverage = _lev_ov or s.get('leverage', 10)
+        _lev_ok = True
         try:
-            self.bybit.set_leverage(symbol, leverage)
+            _lev_ok = self.bybit.set_leverage(symbol, leverage) is not False
         except Exception as e:
+            _lev_ok = False
             print(f"[TM] Leverage set warn for {symbol}: {e}")
+        if _lev_ov and not _lev_ok:
+            return {'ok': False, 'reason': f'біржа не прийняла плече ×{leverage} для {symbol} '
+                                           f'(перевищує максимум монети або відкрита позиція / заявка)'}
 
         # Place order
         bybit_side = 'Buy' if side == 'LONG' else 'Sell'
@@ -8650,6 +8678,8 @@ class TradeManager:
         position = _new_position(symbol, side, entry_price, qty,
                                    sl_price, tp_price, order_id, opened_by_full)
         position['exchange_sltp'] = False   # 🏦 біржа рівнів не тримає
+        if size_override_lev():
+            position['leverage'] = size_override_lev()
         if decision is not None:
             # Stored under entry_score key for backward-compat with the UI
             # column and legacy load_positions code; the dict shape is the
@@ -10450,6 +10480,8 @@ class TradeManager:
         _ov = size_override_margin()
         if _ov:                                 # 📈 маржа з торгової панелі графіка
             _st = dict(_st, paper_sizing_mode='fixed', paper_margin_usd=_ov)
+        if size_override_lev():                 # 📈 23.12: плече з торгової панелі
+            _st = dict(_st, paper_leverage=size_override_lev())
         sz = paper_size(_st, entry, sl_price,
                         balance=led.get('available'), available=led.get('available'))
         if sz and symbol:
@@ -10591,7 +10623,7 @@ class TradeManager:
         _ov = size_override_margin()
         
         if _ov:                                 # 📈 маржа з торгової панелі × плече
-            qty = _ov * max(1.0, float(s.get('leverage', 10) or 10)) / entry_price
+            qty = _ov * float(size_override_lev() or max(1.0, float(s.get('leverage', 10) or 10))) / entry_price
         elif mode == 'fixed_usd':
             usd = float(s.get('fixed_usd_amount', 100))
             qty = usd / entry_price
@@ -11017,6 +11049,65 @@ class TradeManager:
         в боті — біржа тримає тільки саму позицію. Новий SL уже записано в
         `pos['sl_price']`, і його виконує монітор бота."""
         return None
+
+    def _exchange_sl_sync(self, symbol: str, pos: Dict) -> bool:
+        """🏦 23.12: поставити на Bybit стоп = Manual SL угоди (немає SL → зняти).
+        Результат ЧИТАЄМО: відмова → рядок у 🧾 Лог і `exchange_sl_err` на
+        позиції (лінія на графіку показує, що біржа стоп НЕ тримає)."""
+        if not getattr(self, 'bybit', None):
+            pos['exchange_sl_err'] = 'немає конектора біржі'
+            return False
+        try:
+            want = float(pos.get('manual_sl') or 0)
+        except (TypeError, ValueError):
+            want = 0.0
+        ok = False
+        try:
+            ok = bool(self.bybit.set_trading_stop(symbol=symbol, stop_loss=want if want > 0 else 0))
+        except Exception as e:
+            print(f"[TM] exchange SL sync error for {symbol}: {e}")
+        try:
+            from detection.activity_log import log_activity
+            if ok:
+                pos['exchange_sl'] = want if want > 0 else None
+                pos.pop('exchange_sl_err', None)
+                log_activity(symbol, 'sltp',
+                             (f'🏦 SL на біржі → {want:g}' if want > 0 else '🏦 SL на біржі знято'),
+                             side=pos.get('side'), source='TM')
+            else:
+                pos['exchange_sl_err'] = 'біржа не прийняла стоп'
+                log_activity(symbol, 'skipped',
+                             '🏦 ⚠️ біржа НЕ прийняла SL — стоп тримає лише бот',
+                             side=pos.get('side'), source='TM')
+        except Exception:
+            pass
+        return ok
+
+    def set_exchange_sl(self, symbol: str, on: bool) -> Dict:
+        """🏦 23.12: увімкнути / вимкнути «SL на біржі» для РЕАЛЬНОЇ угоди."""
+        with self._lock:
+            pos = self._positions.get(symbol)
+            if not pos:
+                return {'ok': False, 'reason': f'{symbol}: реальної угоди немає'}
+            pos['exchange_sl_on'] = bool(on)
+        if on:
+            ok = self._exchange_sl_sync(symbol, pos)
+        else:
+            ok = True
+            if pos.get('exchange_sl'):
+                try:
+                    ok = bool(self.bybit.set_trading_stop(symbol=symbol, stop_loss=0))
+                except Exception:
+                    ok = False
+                if ok:
+                    pos['exchange_sl'] = None
+                    pos.pop('exchange_sl_err', None)
+        try:
+            self._persist_positions()
+        except Exception:
+            pass
+        return {'ok': ok, 'reason': '' if ok else 'біржа не прийняла зміну стопу',
+                'exchange_sl': pos.get('exchange_sl')}
 
     def _strip_exchange_sltp(self, symbol: str, pos: Dict) -> None:
         """🏦 Знімає з біржі SL/TP, поставлені ДО вимоги 12.10 (тоді
@@ -11447,13 +11538,15 @@ class TradeManager:
 
     WALLET_TTL_SEC = 30.0
 
-    def wallet_info(self) -> Dict:
+    def wallet_info(self, max_age: float = None) -> Dict:
         """💰 Баланс на біржі (USDT, UNIFIED) з кешем WALLET_TTL_SEC — сторінка
         питає раз на 30с, біржу не смикаємо частіше. Невдача НЕ кешується як
-        «$0»: віддаємо попередній знімок (позначка stale) або ok=False."""
+        «$0»: віддаємо попередній знімок (позначка stale) або ok=False.
+        📈 23.12: `max_age` — свіжіший знімок для торгової панелі (доступна маржа)."""
         now = time.time()
         c = getattr(self, '_wallet_cache', None)
-        if c and now - c['at'] < self.WALLET_TTL_SEC:
+        ttl = self.WALLET_TTL_SEC if max_age is None else float(max_age)
+        if c and now - c['at'] < ttl:
             return dict(c, cached=True)
         info = None
         try:
@@ -11880,6 +11973,12 @@ class TradeManager:
                 self._persist_positions()
         except Exception as e:
             print(f"[TM] manual SL/TP persist warn for {symbol}: {e}")
+
+        # 🏦 23.12: «SL на біржі» (тумблер вікна заявки) — Manual SL дзеркалиться
+        # на Bybit при КОЖНІЙ зміні (людина, трейл бота, беззбиток).
+        if (not is_shadow and sl_op[0] in ('set', 'clear')
+                and updated.get('exchange_sl_on')):
+            self._exchange_sl_sync(symbol, self._positions.get(symbol) or updated)
 
         # 🏦 РЕАЛЬНА КНИГА: знятий TP-2 знімаємо Й НА БІРЖІ.
         # ⚠️ Без цього гейти всередині бота нічого не вартували: тейк, який

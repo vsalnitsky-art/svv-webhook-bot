@@ -382,6 +382,13 @@ class BybitConnector:
                             'equity': f(coin.get('equity')),
                             'upnl': f(coin.get('unrealisedPnl')),
                             'available': f(coin.get('availableToWithdraw')),
+                            # 📈 23.12: ДОСТУПНО ДЛЯ НОВИХ УГОД — рівень акаунта UTA
+                            # (уже за вирахуванням маржі відкритих позицій і заявок);
+                            # 'available' (до виводу) для торгової панелі не годиться.
+                            'avail_margin': (f(acc.get('totalAvailableBalance'))
+                                             if acc.get('totalAvailableBalance') not in (None, '') else None),
+                            'im_used': (f(acc.get('totalInitialMargin'))
+                                        if acc.get('totalInitialMargin') not in (None, '') else None),
                         }
             return None
         except Exception as e:

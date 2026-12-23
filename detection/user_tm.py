@@ -638,7 +638,7 @@ def terminal_levels(side, price, sl=None, tp=None):
 
 
 def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None,
-                  margin_usd=None, opened_by=None) -> Dict:
+                  margin_usd=None, opened_by=None, leverage=None, sl_exchange=False) -> Dict:
     """📈 Угода з об'єкта Long / Short на графіку (вимога 15.12) у ДАНОМУ Trade
     Manager: адміністратор — бот, користувач — його особистий TM.
     Угода в цій книзі вже є → не відкриваємо (без несподіваного реверсу).
@@ -661,12 +661,21 @@ def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None,
 
     def _run():
         from detection.trade_manager import size_override
-        with size_override(margin_usd):        # 📈 16.12: маржа з торгової панелі
+        with size_override(margin_usd, leverage):   # 📈 16.12 / 23.12: маржа і плече з панелі
             r = tm.manual_open(S, sd, bypass_gates=True, opened_by=opened_by or TERM_OPENED_BY,
                                by_hand=True, book=bk) or {}
+        try:
+            tm._wallet_cache = None             # 📈 23.12: доступна маржа — одразу свіжа
+        except Exception:
+            pass
         if not r.get('ok') or r.get('queued'):
             return {'ok': False, 'reason': r.get('reason') or 'не відкрито'}
         note = why
+        if bk == 'real' and sl_exchange:        # 🏦 23.12: стоп тримає ще й біржа
+            with tm._lock:
+                _p = tm._positions.get(S)
+                if _p is not None:
+                    _p['exchange_sl_on'] = True
         if sl or tp:
             try:
                 rr = tm.update_manual_sl_tp(S, manual_sl=sl, manual_tp=tp,
@@ -676,6 +685,16 @@ def terminal_open(tm, symbol, side, book, sl=None, tp=None, log_sink=None,
                                                   + str(rr.get('reason') or rr.get('error') or '')) if x)
             except Exception as e:
                 note = ' · '.join(x for x in (note, f'рівні: {e}') if x)
+        if bk == 'real' and sl_exchange:
+            with tm._lock:
+                _p = tm._positions.get(S)
+            if _p is not None and not _p.get('exchange_sl') and _p.get('manual_sl'):
+                try:
+                    tm._exchange_sl_sync(S, _p)
+                except Exception:
+                    pass
+            if _p is not None and _p.get('exchange_sl_err'):
+                note = ' · '.join(x for x in (note, '🏦 ' + str(_p.get('exchange_sl_err'))) if x)
         if getattr(tm, 'owner_uid', None):      # особистий TM — за рівнями людини
             _hand_manual_default(tm, S, bk)
         return {'ok': True, 'book': bk, 'symbol': S, 'side': sd, 'sl': sl, 'tp': tp, 'note': note}

@@ -101,7 +101,14 @@ def norm_order(d: Dict) -> Optional[Dict]:
         return None
     return {'id': uuid.uuid4().hex[:12], 'symbol': S, 'kind': kind, 'side': sd, 'book': bk,
             'price': px, 'margin_usd': _f(d.get('margin_usd')), 'sl': _f(d.get('sl')),
-            'tp': _f(d.get('tp')), 'created': time.time()}
+            'tp': _f(d.get('tp')), 'created': time.time(),
+            'leverage': _lev(d.get('leverage')),
+            'sl_exchange': bool(d.get('sl_exchange')) and bk == 'real'}
+
+
+def _lev(v):
+    from detection.trade_manager import lev_norm
+    return lev_norm(v)
 
 
 def _pf(v):
@@ -222,7 +229,7 @@ def pos_view(tm, symbol: str, book: str) -> Optional[Dict]:
             coins = float(p.get('remaining_qty', p.get('qty')) or 0)
         except (TypeError, ValueError):
             coins = None
-        lev = (tm._settings or {}).get('leverage')
+        lev = p.get('leverage') or (tm._settings or {}).get('leverage')
     # 21.12: Manual SL / TP — основні; немає їх → стратегічні SL / TP угоди
     # (`sl_price` / `tp_price`, їх теж виконує бот) — на графіку видно, де угоду закриють
     sl, tp2 = _pf(p.get('manual_sl')), _pf(p.get('manual_tp'))
@@ -242,11 +249,25 @@ def pos_view(tm, symbol: str, book: str) -> Optional[Dict]:
             'sl': sl, 'sl_src': sl_src, 'tp1': _pf(p.get('manual_tp1')),
             'tp2': tp2, 'tp2_src': tp2_src, 'tp1_done': bool(p.get('tp1_done')),
             'stops': bot_stops(p, trail_on),
-            'liq': p.get('liq_price') or None, 'manual': bool(p.get('manual_mode'))}
+            'liq': p.get('liq_price') or None, 'manual': bool(p.get('manual_mode')),
+            # 🏦 23.12: стоп на біржі (лише real)
+            'ex_sl_on': bool(p.get('exchange_sl_on')) and not shadow,
+            'ex_sl': _pf(p.get('exchange_sl')) if not shadow else None,
+            'ex_sl_err': (p.get('exchange_sl_err') or '') if not shadow else ''}
+
+
+WALLET_PANEL_AGE = 5.0   # 📈 23.12: доступна маржа реального рахунку — не старша за 5 с
 
 
 def account_view(tm, book: str) -> Dict:
-    """Вільна маржа і плече книги — для поля «Маржа USD» і повзунка %."""
+    """Вільна маржа і плече книги — для поля «Маржа USD», повзунка % і плеча.
+
+    📈 23.12: «доступно» ЗАВЖДИ за вирахуванням відкритих угод:
+    - paper — книга бота (`_paper_ledger_now`: гаманець − маржа відкритих угод
+      + їхній незафіксований ЗБИТОК, прибуток не рахується — як на біржі);
+    - real — біржа (`totalAvailableBalance` UTA: маржа позицій і заявок уже
+      вирахувана), знімок не старший за WALLET_PANEL_AGE."""
+    from detection.trade_manager import LEV_MAX
     s = tm._settings or {}
     if book == 'paper':
         try:
@@ -254,17 +275,40 @@ def account_view(tm, book: str) -> Dict:
         except Exception:
             led = {}
         from detection.trade_manager import fee_pct_sane, FEE_PCT_BYBIT
+        n_open = 0
+        try:
+            with tm._lock:
+                n_open = len(tm._shadow_positions)
+        except Exception:
+            pass
         return {'available': led.get('available'), 'equity': led.get('equity'),
+                'wallet': led.get('wallet'), 'margin_used': led.get('margin_used'),
+                'deposit': led.get('deposit'), 'open_n': n_open, 'src': 'paper',
                 'lev': int(float(s.get('paper_leverage', s.get('leverage', 10)) or 10)),
+                'lev_max': LEV_MAX, 'ok': bool(led),
                 'fee_pct': fee_pct_sane(s.get('paper_fee_pct', FEE_PCT_BYBIT))}
     w = {}
     try:
-        w = tm.wallet_info() or {}
+        try:
+            w = tm.wallet_info(max_age=WALLET_PANEL_AGE) or {}
+        except TypeError:                       # старіший TM без max_age
+            w = tm.wallet_info() or {}
     except Exception:
         w = {}
-    return {'available': w.get('available'), 'equity': w.get('equity'),
-            'lev': int(float(s.get('leverage', 10) or 10)), 'ok': bool(w.get('ok')),
-            'reason': w.get('reason') or ''}
+    n_open = 0
+    try:
+        with tm._lock:
+            n_open = len(tm._positions)
+    except Exception:
+        pass
+    am = w.get('avail_margin')
+    return {'available': am if am is not None else w.get('available'),
+            'equity': w.get('equity'), 'wallet': w.get('wallet'),
+            'margin_used': w.get('im_used'), 'upnl': w.get('upnl'),
+            'open_n': n_open, 'src': 'exchange', 'at': w.get('at'),
+            'stale': bool(w.get('stale')),
+            'lev': int(float(s.get('leverage', 10) or 10)), 'lev_max': LEV_MAX,
+            'ok': bool(w.get('ok')), 'reason': w.get('reason') or ''}
 
 
 def set_levels(tm, symbol, book, sl=None, tp=None, tp1=None, log_sink=None) -> Dict:
@@ -457,7 +501,8 @@ class TermOrders:
         self._px.pop(owner + '|' + o['id'], None)
         r = user_tm.terminal_open(tm, o['symbol'], o['side'], o['book'], o.get('sl'), o.get('tp'),
                                   log_sink=sink, margin_usd=o.get('margin_usd'),
-                                  opened_by=OPENED_BY) or {}
+                                  opened_by=OPENED_BY, leverage=o.get('leverage'),
+                                  sl_exchange=bool(o.get('sl_exchange'))) or {}
         txt = (f"📌 {KIND_UA.get(o['kind'], o['kind'])} заявка {o['side']} "
                f"{o['symbol']} по {o['price']:g} — ціна дійшла ({cur:g}) → "
                + ('угоду відкрито' if r.get('ok') else 'НЕ відкрито: ' + str(r.get('reason') or '')))
