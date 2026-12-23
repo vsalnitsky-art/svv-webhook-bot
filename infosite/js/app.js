@@ -4264,11 +4264,34 @@
     }
     return '<td class="nw"><span class="pp-al pp-al-now muted" title="' + esc(a.text || "активного сигналу SBR немає") + '">SBR · без сигналу</span></td>';
   }
+  // 🎨 24.12: джерело рівня (те саме правило, що в боті: 🤖 бот блакитний · ✏️ ви бурштин · ⚖️ БЗ зелений)
+  var LVL_SRC = {
+    auto: ["бот", "lv-auto", "Рівень виставив бот"], user: ["ви", "lv-user", "Рівень виставили ви вручну"],
+    be: ["БЗ", "lv-be", "Стоп перенесено в беззбиток (вхід + комісії)"], strategy: ["стратегія", "lv-strat", "Стратегічний рівень Trade Manager"],
+    lock: ["фіксація", "lv-lock", "Фіксація прибутку ШІ — стоп підтягнуто в прибуток"], trail: ["трейл ШІ", "lv-trail", "Трейл прибутку ШІ — стоп іде за піком"],
+    sbr_trail: ["трейл SBR", "lv-sbr", "Трейлінг-стоп за зустрічним сигналом SBR"], exh_trail: ["вершина", "lv-exh", "Відкат від вершини — стоп за кульмінацією"]
+  };
+  function lvlTag(l) {
+    if (!l || !l.src || !LVL_SRC[l.src]) return "";
+    var d = LVL_SRC[l.src], tip = d[2] + (l.by ? " · " + l.by : "") + (l.tf ? " · " + l.tf : "");
+    return '<span class="lv-tag ' + d[1] + '" title="' + esc(tip) + '"><span>' + esc(d[0]) + "</span>" + (l.tf && l.src === "auto" ? " " + esc(l.tf) : "") + "</span>";
+  }
+  // Діючий стоп бота, тісніший за Manual SL: «🔒 40.408 · +0.96%» — видно, де угоду закриють зараз.
+  function lvlStopLine(p) {
+    var st = p && p.lvl && p.lvl.stop; if (!st || !st.px) return "";
+    var d = LVL_SRC[st.src] || ["бот", "lv-auto", "Стоп веде бот"];
+    var pct = st.pct != null ? ' <b class="' + (st.pct >= 0 ? "pp-up" : "pp-dn") + '">' + (st.pct >= 0 ? "+" : "−") + Math.abs(st.pct).toFixed(2) + "%</b>" : "";
+    return '<div class="lv-stop ' + d[1] + '" title="' + esc(d[2] + " · діючий стоп: угоду закриє саме він (тісніший за Manual SL)") + '">' +
+      "<span>" + esc(d[0]) + "</span> " + fmtPrice(st.px).replace("$", "") + pct + "</div>";
+  }
+  function lvlTp(p, k) { var l = p && p.lvl && p.lvl[k]; return l && l.px ? " " + lvlTag(l) : ""; }
+  function lvlTpPx(p) { var l = p && p.lvl && p.lvl.tp2; return (l && l.px) || p.manual_tp; }
   function ppSlCell(p) {
-    var v = p.manual_sl; if (!v) return '<td class="r"><span class="muted">—</span></td>';
-    var tag = p.sl_breakeven ? ' <span class="pp-sltf be" title="Стоп перенесено в беззбиток (BE)">⚖️БЗ</span>'
-      : (p.manual_sl_src === "auto" && p.manual_sl_tf ? ' <span class="pp-sltf" title="Стоп за структурою ' + esc(p.manual_sl_tf) + ' (виставив бот)">' + esc(p.manual_sl_tf) + "</span>" : "");
-    return '<td class="r pp-sl-price">' + fmtPrice(v).replace("$", "") + tag + "</td>";
+    var L = (p.lvl && p.lvl.sl) || null, v = L ? L.px : p.manual_sl, stop = lvlStopLine(p);
+    if (!v) return '<td class="r">' + (stop || '<span class="muted">—</span>') + "</td>";
+    var tag = L ? " " + lvlTag(L) : (p.sl_breakeven ? ' <span class="pp-sltf be" title="Стоп перенесено в беззбиток (BE)">⚖️БЗ</span>'
+      : (p.manual_sl_src === "auto" && p.manual_sl_tf ? ' <span class="pp-sltf" title="Стоп за структурою ' + esc(p.manual_sl_tf) + ' (виставив бот)">' + esc(p.manual_sl_tf) + "</span>" : ""));
+    return '<td class="r pp-sl-price' + (stop ? " lv-over" : "") + '">' + fmtPrice(v).replace("$", "") + tag + stop + "</td>";
   }
   // ➕ Усереднення угоди за ⚠ сигналами аномалій (24.11) — дзеркало cabAvgMarkHTML бота.
   function ppAvgMark(p) {
@@ -4289,9 +4312,15 @@
   function utLvlPx(v) { var n = Number(v); return n > 0 ? fmtPrice(n).replace("$", "").replace(/,/g, "") : ""; }
   // ✏️ 15.12: поле рівня СВОЄЇ угоди (Enter / вихід з поля — зберегти, порожньо — зняти)
   function utLvlInput(p, book, key, val, done) {
-    if (done) return '<span class="ut-lvl-' + key + '">' + ppLvl(val, true) + "</span>";
-    var v = utLvlPx(val);
-    return '<input type="text" inputmode="decimal" class="ut-lvl ut-lvl-' + key + '" spellcheck="false" placeholder="—" data-utlvl="' + key +
+    var L = p && p.lvl && p.lvl[key], tag = L && L.px && Number(L.px) === Number(val) ? lvlTag(L) : "";
+    var under = key === "sl" ? lvlStopLine(p) : "";
+    var extra = (tag ? '<div class="lv-under">' + tag + "</div>" : "") + under;
+    if (done) return '<span class="ut-lvl-' + key + '">' + ppLvl(val, true) + "</span>" + extra;
+    return utLvlField(p, book, key, val) + extra;
+  }
+  function utLvlField(p, book, key, val) {
+    var v = utLvlPx(val), L = p && p.lvl && p.lvl[key], sc = L && L.src && v ? " lvs-" + L.src : "";
+    return '<input type="text" inputmode="decimal" class="ut-lvl ut-lvl-' + key + sc + '" spellcheck="false" placeholder="—" data-utlvl="' + key +
       '" data-utsym="' + esc(p.symbol || "") + '" data-utbook="' + book + '" data-orig="' + esc(v) + '" value="' + esc(v) +
       '" title="Впишіть ціну і натисніть Enter · порожнє поле — зняти рівень">';
   }
@@ -4344,7 +4373,7 @@
         ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
         (act ? '<td class="r">' + utLvlInput(p, bk, "sl", p.manual_sl) + '</td><td class="r">' + utLvlInput(p, bk, "tp1", p.manual_tp1, p.tp1_done) +
           '</td><td class="r">' + utLvlInput(p, bk, "tp2", p.manual_tp) + "</td>"
-          : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + '</td><td class="r pp-tp-price">' + ppLvl(p.manual_tp) + "</td>") +
+          : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + lvlTp(p, "tp1") + '</td><td class="r pp-tp-price">' + ppLvl(lvlTpPx(p), false) + lvlTp(p, "tp2") + "</td>") +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td>" +
         (act ? '<td class="c">' + utBotSw(p, bk) + "</td>" : "") +
         (act ? '<td class="r nw"><button type="button" class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Додати до угоди (розмір — як у нової)" aria-label="Додати до угоди">' + uiIcon("i-plus") + '</button> ' +

@@ -6802,6 +6802,11 @@ def register_api_routes(app):
                         _sf = None
                     if _sf:
                         pos['spring_fire'] = _sf
+                    try:            # 🎨 24.12: рівні з джерелом + діючий стоп бота
+                        from detection.term_orders import levels_view as _lvv
+                        pos['lvl'] = _lvv(pos)
+                    except Exception:
+                        pass
                     # 💥 «Виснаження» УГОДИ: вхід → ціль Пружини (те саме, що правило виходу).
                     try:
                         _ex = tm.trade_exh_for(pos, _sf, pos.get('current_price'))

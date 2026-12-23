@@ -2334,6 +2334,11 @@ def paper_pos_view(p, spring=None):
         out['state'] = trade_state_view(p)
     except Exception:
         pass
+    try:                            # 🎨 24.12: рівні з джерелом + діючий стоп бота
+        from detection.term_orders import levels_view as _lv
+        out['lvl'] = _lv(p)
+    except Exception:
+        pass
     if spring:
         out['spring'] = {k: spring.get(k) for k in ('charge', 'state', 'label', 'dir', 'restored')}
     return out

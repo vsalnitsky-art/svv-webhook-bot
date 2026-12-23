@@ -22281,7 +22281,7 @@ function manualSlTpCellsHTML(p, isShadow) {
                    value="${sl}" title="${slSk.title}"
                    style="${slSk.style}"
                    onblur="submitManualSlTp('${sym}', this.value, null, ${shFlag})"
-                   onkeydown="if(event.key==='Enter'){this.blur();}">${slTf}
+                   onkeydown="if(event.key==='Enter'){this.blur();}">${slTf}${_lvStopLine(p)}
         </td>
         <td style="white-space:nowrap">
             <input ${_inp} placeholder="—"
@@ -22305,6 +22305,22 @@ function manualSlTpCellsHTML(p, isShadow) {
 //   ✏️ ручний рівень — TF немає, позначку стирає бекенд;
 //   ⚖️ беззбиток — рівень від входу, а не від блоку, тож бейдж ховаємо тут
 //      теж (подвійний захист: `sl_breakeven` перекриває походження).
+// 🎨 24.12: діючий стоп бота, тісніший за Manual SL (🔒 фіксація / 📈 трейл ШІ /
+// 🔔 трейл SBR / 🎯 вершина). Джерело — те саме `lvl.stop` (term_orders.levels_view),
+// що й на інфосайті, тож обидві таблиці показують один рівень.
+const _LV_STOP = {lock: ['🔒 фіксація', '#a78bfa'], trail: ['📈 трейл ШІ', '#2dd4bf'],
+                  sbr_trail: ['🔔 трейл SBR', '#f472b6'], exh_trail: ['🎯 вершина', '#fb923c']};
+function _lvStopLine(p) {
+    const st = p && p.lvl && p.lvl.stop;
+    if (!st || !st.px) return '';
+    const d = _LV_STOP[st.src] || ['🤖 бот', '#38bdf8'];
+    const pct = (st.pct !== undefined && st.pct !== null)
+        ? ` <b style="color:${st.pct >= 0 ? '#4ade80' : '#f87171'}">${st.pct >= 0 ? '+' : '−'}${Math.abs(st.pct).toFixed(2)}%</b>` : '';
+    return `<div title="Діючий стоп бота — угоду закриє саме він (тісніший за Manual SL)" `
+        + `style="margin-top:2px;font-family:monospace;font-size:0.62rem;font-weight:700;white-space:nowrap;color:${d[1]}">`
+        + `⟶ ${d[0]} ${fmtPriceJS(st.px)}${pct}</div>`;
+}
+
 function _slTfBadge(p) {
     const tf = p && p.manual_sl_tf;
     if (!tf || p.sl_breakeven || p.manual_sl_src !== 'auto'

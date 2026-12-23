@@ -2116,3 +2116,16 @@ body.pp-none .pm-pp{display:none!important}
 .tv-ov-lg-head{color:#f5b83d;font-family:var(--mono,"IBM Plex Mono",monospace);font-size:10px;padding-bottom:3px}
 .tv-ov-lg-r .n{flex:0 0 17px;height:15px;border-radius:8px;color:#0b0e14;font-style:normal;font-weight:700;font-size:9.5px;text-align:center;line-height:15px}
 .tv-ov-lg-r.off{opacity:.42}.tv-ov-legend .sep{font-style:normal;opacity:.45;margin:0 1px}
+
+/* 🎨 24.12: джерело рівня SL / TP і діючий стоп бота */
+.lv-tag{display:inline-block;margin-left:4px;padding:0 4px;border-radius:3px;font:600 9px var(--mono);vertical-align:middle;border:1px solid currentColor;line-height:13px;white-space:nowrap}
+.lv-auto{color:#38bdf8}.lv-user{color:#fbbf24}.lv-be{color:#4ade80}.lv-strat{color:#94a3b8}
+.lv-lock{color:#a78bfa}.lv-trail{color:#2dd4bf}.lv-sbr{color:#f472b6}.lv-exh{color:#fb923c}
+.lv-under{margin-top:2px;text-align:right;line-height:13px}
+.lv-stop{margin-top:2px;font:600 10px var(--mono);white-space:nowrap;text-align:right}
+.lv-stop b{font-weight:700}
+.lv-stop::before{content:"⟶ ";opacity:.7}
+td.lv-over{text-decoration:none}
+td.lv-over>.lv-tag,td.lv-over{opacity:1}
+.pp-tbl input.ut-lvl.lvs-auto{border-color:#38bdf8}.pp-tbl input.ut-lvl.lvs-user{border-color:#fbbf24}
+.pp-tbl input.ut-lvl.lvs-be{border-color:#4ade80;color:#4ade80}.pp-tbl input.ut-lvl.lvs-strategy{border-color:#94a3b8}

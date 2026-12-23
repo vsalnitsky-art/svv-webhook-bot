@@ -151,6 +151,51 @@ def bot_stops(p: Dict, trail_on: bool = True) -> List[Dict]:
     return out
 
 
+# 🎨 24.12: джерело рівня → колір у таблицях (бот і інфосайт — однаково).
+LVL_SRC = ('user', 'auto', 'be', 'lock', 'trail', 'sbr_trail', 'exh_trail', 'strategy')
+
+
+def levels_view(p: Dict, trail_on: bool = True) -> Dict:
+    """ЧИСТА (24.12): рівні угоди для колонок Manual SL / TP-1 / TP-2.
+    `sl` / `tp1` / `tp2` = {px, src, by, tf}; `stop` — ДІЮЧИЙ стоп, коли бот
+    тримає тісніший за Manual SL (🔒 фіксація, 📈 трейл, 🔔 SBR, 🎯 кульмінація):
+    {px, src, label, pct} (pct — у % від входу, + = у прибутку)."""
+    p = p or {}
+    out: Dict = {}
+    side = str(p.get('side') or '').upper()
+    sg = 1.0 if side == 'LONG' else -1.0
+    en = _pf(p.get('entry_price'))
+    msl = _pf(p.get('manual_sl'))
+    if msl:
+        src = 'be' if p.get('sl_breakeven') else (
+            'auto' if p.get('manual_sl_src') == 'auto' else 'user' if p.get('manual_sl_src') == 'user' else '')
+        out['sl'] = {'px': msl, 'src': src, 'by': p.get('manual_sl_by') or '',
+                     'tf': p.get('manual_sl_tf') or ''}
+    elif _pf(p.get('sl_price')):
+        out['sl'] = {'px': _pf(p.get('sl_price')), 'src': 'strategy', 'by': 'Стратегічний SL', 'tf': ''}
+    for key, fld, sfld, bfld in (('tp1', 'manual_tp1', 'manual_tp1_src', 'manual_tp1_by'),
+                                 ('tp2', 'manual_tp', 'manual_tp_src', 'manual_tp_by')):
+        v = _pf(p.get(fld))
+        if v:
+            out[key] = {'px': v, 'src': p.get(sfld) if p.get(sfld) in ('auto', 'user') else '',
+                        'by': p.get(bfld) or ''}
+    if 'tp2' not in out and not out.get('tp1') and _pf(p.get('tp_price')):
+        out['tp2'] = {'px': _pf(p.get('tp_price')), 'src': 'strategy', 'by': 'Стратегічний TP', 'tf': ''}
+    best = None
+    for st in bot_stops(p, trail_on):
+        px = _pf(st.get('price'))
+        if not px:
+            continue
+        if best is None or sg * (px - best['px']) > 0:
+            best = {'px': px, 'src': st.get('kind') or '', 'label': st.get('label') or ''}
+    cur_sl = (out.get('sl') or {}).get('px')
+    if best and (not cur_sl or sg * (best['px'] - cur_sl) > 0):
+        if en:
+            best['pct'] = round(sg * (best['px'] - en) / en * 100.0, 3)
+        out['stop'] = best
+    return out
+
+
 def pos_view(tm, symbol: str, book: str) -> Optional[Dict]:
     """Відкрита угода монети в книзі — для ліній на графіку."""
     shadow = book == 'paper'
