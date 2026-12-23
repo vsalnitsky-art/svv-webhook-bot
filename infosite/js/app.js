@@ -303,9 +303,9 @@
       inner + "</a>";
   }
 
-  var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
-  var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "TERM": "Термінал", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
-  var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
+  var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "fund": "Funding-монітор", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
+  var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "TERM": "Термінал", "FND": "Funding", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
+  var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "fund": "FND", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   var ENGINE_ICON_OVERRIDE_JS = { "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   
   function signalCodeOf(raw) { return raw ? String(raw).split(" · ")[0].split(" → ")[0].trim() : ""; }
@@ -4193,6 +4193,13 @@
     var prog = (e.prog != null && isFinite(Number(e.prog))) ? Number(e.prog) : (Number(e.pct) || 0);
     var pct = Math.max(0, Math.min(100, prog)), col = prog < 0 ? "#f87171" : exhColor(pct);
     var tip = "Ціль (measured move) " + fmtPrice(e.target) + ": " + (prog >= 0 ? "пройдено +" : "просідання −") + Math.abs(Math.round(prog)) + "% шляху від входу";
+    // 24.12: «Ціль» міряє РУХ ціни, PnL — нетто з комісіями; знак може різнитись, коли
+    // рух малий (комісії ще не покриті) — тоді число приглушене і пояснене.
+    var roi = p.pnl_net && p.pnl_net.roi_pct != null ? Number(p.pnl_net.roi_pct) : null;
+    if (roi != null && Math.round(prog) !== 0 && (roi >= 0) !== (prog >= 0)) {
+      col = "#8a94a6";
+      tip += prog > 0 ? "\nЦіна йде до цілі, але комісії ще не покриті — PnL поки в мінусі" : "\nЦіна нижче входу, PnL у плюсі завдяки частковій фіксації";
+    }
     var lab = '<b style="color:' + col + '">' + (prog >= 0 ? "+" : "−") + Math.abs(Math.round(prog)) + "%</b>" + (e.climax ? '<b class="pp-code" style="color:#f472b6" title="Climax-обсяг">CLX</b>' : "") + (fd && fd.side !== p.side ? '<b class="pp-blink pp-code" style="color:#f87171" title="Пружина спрацювала у протилежний бік">!</b>' : "");
     return '<span class="pp-exh' + (prog < 0 ? " neg" : "") + '" title="' + esc(tip) + '"><i><b style="width:' + pct + "%;background-size:" + (pct > 0 ? 10000 / pct : 100) + '% 100%"></b></i>' + lab + (p.exh_trail && p.exh_trail.stop_px != null ? ' <b class="pp-exh-st" title="Climax-трейл: стоп підтягнуто за кульмінацією">TR ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "") + "</span>";
   }
@@ -4219,7 +4226,22 @@
     var tip = "Останній OB " + L + ": " + (bull ? "BULLISH (LONG)" : "BEARISH (SHORT)") + (o.tag ? " · " + o.tag : "") + (o.bar_time ? " · свічка " + locDM(o.bar_time) + " " + locHM(o.bar_time) : "") + (agree ? " — у бік позиції" : " — проти позиції") + (o.restored ? " · ↻ з минулого запуску" : "");
     return '<span class="pp-ob" style="color:' + col + ";border-color:" + (agree ? col : "#fbbf24") + (o.restored ? ";opacity:.5" : "") + '" title="' + esc(tip) + '">' + L + (bull ? "▲" : "▼") + "</span>";
   }
+  /* 24.12: «Стан» — що з угодою ЗАРАЗ (сервер: trade_state_view) + SBR */
+  function ppStateChips(p) {
+    return (p.state || []).map(function (c) {
+      return '<span class="pp-st ' + esc(c.cls || "mute") + '" title="' + esc(c.tip || "") + '">' + esc(c.text || "") + "</span>";
+    }).join("");
+  }
   function ppAlertCell(p) {
+    var st = ppStateChips(p), sb = ppSbrChip(p);
+    if (!st && !sb) return '<td class="nw"><span class="muted">—</span></td>';
+    return '<td class="pp-state">' + sb + st + "</td>";
+  }
+  function ppSbrChip(p) {
+    var h = ppSbrCell(p); var m = h.match(/^<td class="nw">([\s\S]*)<\/td>$/);
+    h = m ? m[1] : h; return (h.indexOf(">—</span>") >= 0 || h.indexOf("без сигналу") >= 0) ? "" : h;
+  }
+  function ppSbrCell(p) {
     var t = p.sbr_trail;
     if (t && t.armed_px) {
       var armed = Number(t.armed_px), cur = Number(p.current_price) || armed, stop = Number(t.stop_px) || armed;
@@ -5694,9 +5716,110 @@
     var tr = e.target.closest ? e.target.closest("#fnd-body tr.fnd-row[data-sym]") : null; if (!tr) return;
     if (e.target.closest("a,button")) return;
     clearTimeout(fndClickT);
-    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
+    e.preventDefault(); var S = tr.getAttribute("data-sym"); recOpenOnChart(S); fmOpen(S);
   });
   document.addEventListener("vsv:language", function () { FND.sig = ""; fndRender(); });
+
+  /* 🗺 24.12: КАРТА FUNDING-МОНІТОРИНГУ НА ГРАФІКУ (подвійний клік по монеті
+     таблиці Funding). Крива фандінгу — окрема шкала внизу графіка, точки
+     прив'язані до свічок; етапи (накопичення / виснаження / вхід / злам / сквіз /
+     вихід) — підписи з часом і ціною; вхід — об'єкт Long/Short із SL і ціллю.
+     Крива оновлюється, поки монета відкрита на графіку; інша монета → карту знято. */
+  var FM = { sym: "", map: null, series: null, chart: null, zero: null, sig: "" };
+  var FM_COL = { watch: "#8a94a6", accum: "#f5b83d", pre: "#ff9800", entry: "#00e676", exit: "#35c5d3",
+    brk: "#ff5d5d", pull: "#f5b83d", pentry: "#ff1744", sqz: "#e040fb", sexh: "#ff9800", sentry: "#ff1744", invalid: "#8a94a6" };
+  var FM_UA = { scan: "💰 зі сканера", watch: "👁 у моніторингу", accum: "📥 накопичення", pre: "⚡ виснаження",
+    entry: "🎯 вхід", exit: "🏁 вихід", brk: "📉 злам", pull: "↩ відкат", pentry: "⚡ вхід (продовження)",
+    sqz: "🚀 сквіз", sexh: "🔥 виснаження", sentry: "⚡ вхід (на виснаженні)", invalid: "✕ злам" };
+  /* ЧИСТА: крива фандінгу → точки на свічках графіка (остання точка свічки, лише в межах даних) */
+  function fmCurve(curve, ohlc) {
+    if (!ohlc || !ohlc.length) return [];
+    var t0 = ohlc[0].time, by = {};
+    (curve || []).forEach(function (x) {
+      var t = Number(x[0]), v = Number(x[1]);
+      if (!isFinite(t) || !isFinite(v) || t < t0) return;
+      by[snapSec(t, ohlc)] = v;
+    });
+    return Object.keys(by).map(Number).sort(function (a, b) { return a - b; })
+      .map(function (t) { return { time: t, value: by[t] }; });
+  }
+  function fmPxAt(t, ohlc) {
+    if (!ohlc || !ohlc.length) return null;
+    var bt = snapSec(t, ohlc);
+    for (var i = ohlc.length - 1; i >= 0; i--) if (ohlc[i].time === bt) return ohlc[i].close;
+    return null;
+  }
+  /* ЧИСТА: етапи й вхід → об'єкти накладки + позиція */
+  function fmItems(m, ohlc) {
+    var items = [], pos = null, seen = {};
+    (m.events || []).forEach(function (ev) {
+      if (!ev || !ev.t || ev.stage === "scan" && seen.scan) return;
+      var key = ev.stage + "|" + Math.round(ev.t / 60); if (seen[key]) return; seen[key] = 1; seen[ev.stage] = 1;
+      var px = fmPxAt(ev.t, ohlc); if (px == null) return;
+      var col = FM_COL[ev.stage] || "#8a94a6";
+      var up = ["accum", "pre", "sqz", "sexh", "sentry"].indexOf(ev.stage) >= 0;
+      items.push({ type: "text", chip: 1, dir: up ? "above" : "below", t1: ev.t, p1: px,
+        text: (FM_UA[ev.stage] || ev.stage) + " · " + locHM(ev.t), color: col });
+    });
+    var tr = m.trade;
+    if (tr && tr.entry && tr.sl && tr.tp && tr.t) {
+      var sd = (m.side || tr.side) === "LONG";
+      pos = { type: sd ? "long" : "short", entry: tr.entry, stop: tr.sl, target: tr.tp,
+        time: tr.t, time2: tr.t + 900 * 24, tag: "fund", symbol: m.symbol };
+      if (tr.exit && tr.exit_t) items.push({ type: "text", chip: 1, dir: sd ? "above" : "below", t1: tr.exit_t, p1: tr.exit,
+        text: "🏁 вихід · " + (tr.r != null ? (tr.r >= 0 ? "+" : "") + Number(tr.r).toFixed(2) + "R" : "") + " · " + locHM(tr.exit_t), color: "#35c5d3" });
+    }
+    (m.shadow || []).forEach(function (x) {
+      if (!x || !x.t || !x.entry || (tr && x.t === tr.t)) return;
+      items.push({ type: "text", chip: 1, dir: x.side === "LONG" ? "below" : "above", t1: x.t, p1: x.entry,
+        text: "🎯 вхід (тінь) · " + (x.r != null ? (x.r >= 0 ? "+" : "") + Number(x.r).toFixed(2) + "R" : "") + " · " + locHM(x.t), color: "#8a94a6" });
+    });
+    return { items: items, pos: pos };
+  }
+  function fmClear() {
+    var VT = window.VSV_TOOLS, VP = window.VSV_PRO;
+    if (FM.series && FM.chart === IW.chart) { try { IW.chart.removeSeries(FM.series); } catch (e) {} }
+    FM.series = null; FM.chart = null; FM.zero = null;
+    if (VP && VP.removeTag) VP.removeTag("fund");
+    if (FM.sym && VT && VT.clearOverlay && !(typeof QM !== "undefined" && QM.map)) VT.clearOverlay();
+    FM.sym = ""; FM.map = null; FM.sig = "";
+  }
+  function fmOpen(sym) {
+    fmClear(); FM.sym = String(sym || "").toUpperCase(); if (!FM.sym) return;
+    fmLoad();
+  }
+  function fmLoad() {
+    if (!FM.sym) return;
+    if (curSym() !== FM.sym) { fmClear(); return; }
+    api("/api/info/fund-map?symbol=" + encodeURIComponent(FM.sym)).then(function (d) {
+      if (!d || !d.ok || !d.map || curSym() !== FM.sym) return;
+      FM.map = d.map; fmDraw();
+    }).catch(function () {});
+  }
+  function fmDraw() {
+    var m = FM.map, c = IW.coin, ohlc = c && c.ohlc;
+    if (!m || !IW.chart || !ohlc || !ohlc.length || curSym() !== FM.sym) { setTimeout(function () { if (FM.map) fmDraw(); }, 1500); return; }
+    var pts = fmCurve(m.curve, ohlc);
+    if (!FM.series || FM.chart !== IW.chart) {
+      FM.chart = IW.chart;
+      FM.series = IW.chart.addLineSeries({ priceScaleId: "fund", color: "#ffb74d", lineWidth: 2,
+        priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, title: "Funding %",
+        priceFormat: { type: "custom", minMove: 0.0001, formatter: function (v) { return (v >= 0 ? "+" : "") + Number(v).toFixed(3) + "%"; } } });
+      try { IW.chart.priceScale("fund").applyOptions({ scaleMargins: { top: 0.78, bottom: 0.03 }, visible: false }); } catch (e) {}
+      FM.zero = FM.series.createPriceLine({ price: 0, color: "rgba(138,148,166,.6)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "0%" });
+    }
+    try { FM.series.setData(pts); } catch (e) {}
+    var sig = JSON.stringify([m.stage, (m.events || []).length, m.trade && m.trade.t, m.trade && m.trade.exit_t, ohlc[0].time]);
+    if (sig === FM.sig) return;
+    FM.sig = sig;
+    var r = fmItems(m, ohlc), VT = window.VSV_TOOLS, VP = window.VSV_PRO;
+    if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
+    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items);
+    if (VP && VP.removeTag) VP.removeTag("fund");
+    if (VP && VP.place && r.pos) VP.place(r.pos);
+  }
+  setInterval(function () { if (FM.sym && curSym() !== FM.sym) fmClear(); }, 2000);
+  setInterval(function () { if (FM.sym && !document.hidden) fmLoad(); }, 30000);
 
   /* 🏷 07.12: права смуга, куди підписи карти не заходять — профіль
      ліквідності (коли увімкнений) + шкала цін. */

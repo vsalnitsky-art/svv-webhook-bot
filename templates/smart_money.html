@@ -20053,6 +20053,9 @@ function _fwPreLine() {
     return `<div class="spr-row"><span class="spr-k">у моніторинг — від |фандінг| ≥</span>`
         + `<input id="fw-show-min" type="text" inputmode="decimal" value="${thr}" onchange="fwSaveShowMin()" onclick="event.stopPropagation()" style="width:44px" title="Поріг: монета з 💰 Funding Rate Scanner переходить у таблицю моніторингу, коли модуль фандінгу ≥ цього значення (%). До того — дані збираються, але в таблиці її немає.">%`
         + `<span>· 👁 у сканері, збираємо дані: <b>${pre.length}</b>${rs}</span></div>`
+        + `<div class="spr-row"><label onclick="event.stopPropagation()" title="Алгоритм працює від появи монети в 💰 Funding Rate Scanner: накопичення / виснаження / вхід ДО порогу таблиці — монета одразу переходить у моніторинг"><input type="checkbox" id="fw-early" ${_fwMeta.early !== false ? 'checked' : ''} onchange="fwSaveFlags()"> ⚡ реагувати до порогу</label>`
+        + `<label onclick="event.stopPropagation()" title="Кожна точка входу (🎯 MSS 15m · ⚡ після зламу · ⚡ після сквізу) відкриває ТЕСТОВУ угоду (paper, потрібен Test Mode); угоду супроводжує ШІ бота"><input type="checkbox" id="fw-paper" ${_fwMeta.paper !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🧪 тестові угоди за сигналом (супровід ШІ)</label>`
+        + `<span style="color:#9aa4b2">🧪 відкрито: <b>${st.paper_opened || 0}</b>${st.paper_rejected ? ` · відмов ${st.paper_rejected}` : ''} · ⚡ ранніх: ${st.early || 0}</span></div>`
         + `<div class="spr-row"><span class="spr-k">🎯 основний (проти натовпу)</span>${_fwSideSel('main_sides', _fwMeta.main_sides)}`
         + `<span class="spr-k">📉 після зламу (за натовпом)</span>${_fwSideSel('post_sides', _fwMeta.post_sides)}`
         + `<span class="spr-k">🚀 після сквізу (на виснаженні)</span>${_fwSideSel('sqz_sides', _fwMeta.sqz_sides)}</div>`
@@ -20085,6 +20088,16 @@ async function fwRemove(sym) {
         _fwOpen.delete(sym);
         if (typeof fwLoad === 'function') fwLoad(true);
     } catch (e) { alert('Не видалено: немає звʼязку з сервером'); }
+}
+async function fwSaveFlags() {
+    const g = id => { const el = document.getElementById(id); return el ? el.checked : true; };
+    try {
+        const r = await fetch('/api/funding-watch/settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({paper: g('fw-paper'), early: g('fw-early')})});
+        const d = await r.json();
+        if (!d.ok || d.saved === false) alert('⚠️ Не записано в БД: ' + (d.reason || ''));
+    } catch (e) { alert('⚠️ Немає звʼязку з ботом'); }
+    fwLoad(true);
 }
 async function fwSaveShowMin() {
     const el = document.getElementById('fw-show-min'); if (!el) return;
@@ -20268,7 +20281,8 @@ async function fwLoad(force) {
         _fwRows = d.rows || [];
         _fwMeta = {enabled: d.enabled, stats: d.stats || {}, counts: d.counts || {}, shadow: d.shadow || {}, shadow_kind: d.shadow_kind || {}, running: d.running, signals: d.signals || [],
                    show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0,
-                   main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT'], sqz_sides: d.sqz_sides || ['SHORT']};
+                   main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT'], sqz_sides: d.sqz_sides || ['SHORT'],
+                   paper: d.paper !== false, early: d.early !== false};
         try { window.ffFundingSyms = new Set(_fwRows.filter(x => x.stage !== 'exit' && x.stage !== 'invalid').map(x => x.symbol)); } catch (e) {}
         fwRender();
     } catch (e) {
@@ -21384,6 +21398,7 @@ const SIGNAL_BADGES_JS = {
     'ai': '🤖 Сигнал ШІ',
     'anom': '⚠ Аномалії обсягу',
     'qm': '🔱 Quasimodo',
+    'fund': '💰 Funding-монітор',
     'poc': '🎯 POC-сетап',
     'opp': '🔄 Реверс', 'external': '🔌 Зовнішня', 'manual': '✋ Ручний',
     'manual_ui': '✋ Ручний', 'manual_ui_overflow': '✋ Ручний',
@@ -21391,13 +21406,13 @@ const SIGNAL_BADGES_JS = {
 const ENGINE_BADGES_JS = {
     'Q1': '🎯 Черга-1', 'Q2': '🎯 Черга-2', 'Q3': '🎯 Готовність', 'Q4': '🎯 Черга-4',
     'Q3-VOB(funding)': '💰 VOB+Шари', 'POC-сетап': '🎯 POC-сетап',
-    'MMM': '🧮 VSV-монітор', 'MMN': '🧮 VSV-Trend', 'MMC': '⚡ VSV-CTR', 'MMF': '🔮 VSV-Local', 'MMP': '🧭 VSV-Pull', 'MMD': '🧠 VSV-Decision', 'MMR': '🧩 VSV-Готовність', 'MMS': '🔔 VSV-SBR', 'XSPR': '🔭 Пружина-скан', 'SPR': '🌀 Пружина', 'MIR': '🪞 Дзеркало бота', 'QMT': '🧪 QM', 'TERM': '📈 Термінал',
+    'MMM': '🧮 VSV-монітор', 'MMN': '🧮 VSV-Trend', 'MMC': '⚡ VSV-CTR', 'MMF': '🔮 VSV-Local', 'MMP': '🧭 VSV-Pull', 'MMD': '🧠 VSV-Decision', 'MMR': '🧩 VSV-Готовність', 'MMS': '🔔 VSV-SBR', 'XSPR': '🔭 Пружина-скан', 'SPR': '🌀 Пружина', 'MIR': '🪞 Дзеркало бота', 'QMT': '🧪 QM', 'TERM': '📈 Термінал', 'FND': '🧪 Funding',
     'EXH': '🔥 Виснаженість', 'FF': '🔥 FF', 'direct': '⚡ Прямий',
 };
 const SIGNAL_ICON_JS = {
     'choch': '🟦', 'choch_bos': '🟦', 'vob_alert': '🟪', 'vob': '💰',
     'mm_vob': '🧮', 'liq_vob': '💧',
-    'ob_alert': '🆕', 'ai': '🤖', 'anom': '⚠', 'qm': '🔱',
+    'ob_alert': '🆕', 'ai': '🤖', 'anom': '⚠', 'qm': '🔱', 'fund': '💰',
     'poc': '🎯', 'opp': '🔄', 'external': '🔌', 'manual': '✋',
     'manual_ui': '✋', 'manual_ui_overflow': '✋',
     'Q3-VOB(funding)': '💰', 'POC-сетап': '🎯', 'EXH': '🔥', 'FF': '🔥',

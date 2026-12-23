@@ -2257,9 +2257,83 @@ _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
 _paper_caches = {}
 
 
+def _tsf(x):
+    try:
+        v = float(x)
+        return v if v == v else None
+    except (TypeError, ValueError):
+        return None
+
+
+def trade_state_view(p):
+    """ЧИСТА (24.12): колонка «Стан» відкритої угоди — що з угодою ЗАРАЗ.
+    Список чипів {k, text, cls, tip}, найважливіший першим. Порожнім не буває:
+    за браком подій — відстань до SL і до цілі від поточної ціни."""
+    out = []
+    side = str(p.get('side') or '').upper()
+    sg = 1.0 if side == 'LONG' else -1.0
+    en, cur = _tsf(p.get('entry_price')), _tsf(p.get('current_price'))
+    lk = p.get('ai_lock') if isinstance(p.get('ai_lock'), dict) else {}
+    if lk.get('armed') and lk.get('stop_pct') is not None:
+        out.append({'k': 'lock', 'text': f"🔒 фіксація прибутку · стоп +{_tsf(lk['stop_pct']) or 0:.2f}%",
+                    'cls': 'up', 'tip': 'Пік угоди пройшов поріг — стоп підтягнуто в прибуток'})
+    tr = p.get('ai_trail') if isinstance(p.get('ai_trail'), dict) else {}
+    key = tr.get('applied') or ''
+    v = ((tr.get('v') or {}).get(key) or {}) if key else {}
+    if key and v.get('on_t'):
+        out.append({'k': 'trail', 'text': f'📈 трейл ШІ {key}R', 'cls': 'up',
+                    'tip': 'Трейл прибутку ШІ озброєно — стоп іде за піком'})
+    et = p.get('exh_trail') if isinstance(p.get('exh_trail'), dict) else {}
+    if et.get('stop_px'):
+        out.append({'k': 'exh', 'text': '🎯 відкат від вершини · стоп ' + f"{_tsf(et['stop_px']):.6g}",
+                    'cls': 'up', 'tip': 'Кульмінація руху — стоп за вершиною'})
+    if p.get('tp1_done'):
+        out.append({'k': 'tp1', 'text': '✓ TP-1 виконано' + (' · БЗ' if p.get('sl_breakeven') else ''),
+                    'cls': 'up', 'tip': 'Частину позиції зафіксовано' + (', стоп у беззбитку' if p.get('sl_breakeven') else '')})
+    elif p.get('sl_breakeven'):
+        out.append({'k': 'be', 'text': '⚖️ стоп у беззбитку', 'cls': 'up', 'tip': 'Стоп перенесено на вхід + комісії'})
+    if p.get('manual_mode'):
+        out.append({'k': 'manual', 'text': '📌 ручне керування', 'cls': 'mute',
+                    'tip': 'Угоду закривають лише ваші рівні (бот не втручається)'})
+    else:
+        ax = p.get('ai_exit') if isinstance(p.get('ai_exit'), dict) else {}
+        if ax.get('verdict_ua') and (p.get('ai_escort') or p.get('ai_owned')
+                                    or str(p.get('opened_by') or '').strip().lower().startswith('ai')):
+            vu = str(ax['verdict_ua'])
+            out.append({'k': 'ai', 'text': '🤖 ШІ: ' + vu[:48], 'cls': 'dn' if ax.get('ready') else 'mute',
+                        'tip': 'Вердикт виходу ШІ: ' + vu})
+        elif p.get('ai_escort') or p.get('ai_owned'):
+            out.append({'k': 'ai', 'text': '🤖 веде ШІ', 'cls': 'mute', 'tip': 'Угоду супроводжує ШІ бота'})
+    if en and cur:
+        sl = _tsf(p.get('manual_sl'))
+        tp = _tsf(p.get('manual_tp')) or _tsf(p.get('manual_tp1'))
+        bits, tip = [], []
+        if sl:
+            d = sg * (cur - sl) / cur * 100.0
+            bits.append(f'SL {d:.2f}%')
+            tip.append(f'до стоп-лосу {d:.2f}% від поточної ціни')
+        if tp:
+            d = sg * (tp - cur) / cur * 100.0
+            bits.append(f'TP {d:.2f}%')
+            tip.append(f'до тейк-профіту {d:.2f}%')
+        if bits:
+            out.append({'k': 'dist', 'text': 'до ' + ' · '.join(bits), 'cls': 'mute', 'tip': ' · '.join(tip)})
+        elif not out:
+            mv = sg * (cur - en) / en * 100.0
+            out.append({'k': 'move', 'text': ('у плюсі' if mv >= 0 else 'у мінусі') + ' · без SL / TP',
+                        'cls': 'up' if mv >= 0 else 'dn', 'tip': 'Рівні SL і TP не виставлено'})
+    if not out:
+        out.append({'k': 'open', 'text': 'відкрита', 'cls': 'mute', 'tip': ''})
+    return out[:3]
+
+
 def paper_pos_view(p, spring=None):
     """ЧИСТА: відкрита paper-позиція → поля для кабінету (без службових)."""
     out = {k: p.get(k) for k in _PAPER_POS_KEYS if p.get(k) is not None}
+    try:
+        out['state'] = trade_state_view(p)
+    except Exception:
+        pass
     if spring:
         out['spring'] = {k: spring.get(k) for k in ('charge', 'state', 'label', 'dir', 'restored')}
     return out
@@ -2420,7 +2494,7 @@ def _paper_snapshot_build(tm, book='paper'):
         if sf:
             p['spring_fire'] = sf
         try:
-            ex = tm.trade_exh_for(p, sf)
+            ex = tm.trade_exh_for(p, sf, p.get('current_price'))
         except Exception:
             ex = None
         if ex:
@@ -5137,6 +5211,22 @@ def register_shared_routes(app, _me, _perms, _no):
         d['rows'] = fund_filter(d.get('rows'), hide)
         d['hidden'] = hide
         r = jsonify(d)
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
+    @app.route('/api/info/fund-map')
+    def api_info_fund_map():
+        """🗺 24.12: карта Funding-моніторингу монети для графіка — крива фандінгу,
+        етапи з часом, вхід / тінь. Лише читання памʼяті рушія."""
+        if not _perms().get('sec_signals'):
+            return _no('sec_signals')
+        try:
+            from detection.funding_watch import get_funding_watch
+            eng = get_funding_watch()
+            m = eng.fund_map(request.args.get('symbol')) if eng else None
+        except Exception:
+            m = None
+        r = jsonify({'ok': bool(m), 'map': m})
         r.headers['Cache-Control'] = 'no-store'
         return r
 

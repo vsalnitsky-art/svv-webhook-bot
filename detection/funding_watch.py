@@ -189,8 +189,8 @@ def row_ok(c, show_min) -> bool:
     найекстремальніший фандінг досягав порогу (вхід / тінь — завжди)."""
     if not c.get('promoted') or c.get('stage') == 'invalid':
         return False
-    if c.get('stage') in ('entry', 'exit') + POST + SQZ:
-        return True
+    if c.get('stage') in ('entry', 'exit') + POST + SQZ or c.get('early'):
+        return True          # 24.12: ⚡ рання подія (до порогу) — теж показуємо
     fm = _f(c.get('fmax'))
     return fm is not None and abs(fm) >= (show_min or 0) - 1e-9
 
@@ -738,9 +738,11 @@ class FundingWatch:
     def __init__(self, db=None, get_symbols: Callable = None, tickers: Callable = None,
                  fetch_bars: Callable = None, fetch_ls: Callable = None,
                  fetch_fhist: Callable = None, threshold: Callable = None,
-                 log: Callable = None, pump: Callable = None):
+                 log: Callable = None, pump: Callable = None, trade: Callable = None):
         self._db = db
         self._pump = pump
+        self._trade = trade            # 💰 24.12: відкриття paper-угоди за сигналом (хук)
+        self._to_trade: List[tuple] = []
         self._get_symbols = get_symbols or (lambda: [])
         self._tickers = tickers or (lambda: {})
         self._fetch_bars = fetch_bars or (lambda s: [])
@@ -753,7 +755,7 @@ class FundingWatch:
         self._shadow: List[Dict] = []
         self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT,
                           'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES),
-                          'sqz_sides': list(SQZ_SIDES)}
+                          'sqz_sides': list(SQZ_SIDES), 'paper': True, 'early': True}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -775,7 +777,8 @@ class FundingWatch:
                 s = json.loads(s)
             if isinstance(s, dict):
                 self._settings.update({k: v for k, v in s.items()
-                                       if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides')})
+                                       if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides',
+                                                'paper', 'early')})
         except Exception:
             pass
         try:
@@ -810,7 +813,7 @@ class FundingWatch:
                     # порогу (до 22.12 c) → назад у «збираємо дані»
                     fm = _f(c.get('fmax'))
                     if (c.get('promoted') and c.get('stage') not in ('entry', 'exit') + POST + SQZ
-                            and (fm is None or abs(fm) < self.show_min() - 1e-9)):
+                            and not c.get('early') and (fm is None or abs(fm) < self.show_min() - 1e-9)):
                         c['promoted'] = False
                         c.pop('promoted_at', None)
                         c['stage'] = 'watch'
@@ -864,6 +867,12 @@ class FundingWatch:
         self._persist(force=True)
         return {'ok': True, 'symbol': S, 'removed': had}
 
+    def paper_on(self) -> bool:
+        return bool(self._settings.get('paper', True))
+
+    def early_on(self) -> bool:
+        return bool(self._settings.get('early', True))
+
     def is_enabled(self) -> bool:
         return bool(self._settings.get('enabled', True))
 
@@ -880,8 +889,9 @@ class FundingWatch:
         for k in ('main_sides', 'post_sides', 'sqz_sides'):
             if k in (patch or {}) and isinstance(patch[k], (list, tuple)):
                 self._settings[k] = [x for x in ('LONG', 'SHORT') if x in patch[k]]
-        if 'enabled' in (patch or {}):
-            self._settings['enabled'] = bool(patch['enabled'])
+        for k in ('enabled', 'paper', 'early'):
+            if k in (patch or {}):
+                self._settings[k] = bool(patch[k])
         if 'show_min_pct' in (patch or {}):
             v = _f(patch['show_min_pct'])
             if v is not None:
@@ -941,6 +951,8 @@ class FundingWatch:
         self._fetch_extras(now)
         # 4. стани
         self._decide(now, thr)
+        # 4б. 💰 24.12: тестові угоди за сигналами входу (поза замком монітора)
+        self._trade_flush(now)
         # 5. прибирання завершених: ✕ злам — одразу (критерії вже не виконуються),
         #    🏁 тінь — показуємо ще LINGER_SEC
         with self._lock:
@@ -991,17 +1003,33 @@ class FundingWatch:
                         + (f' (у сканері з {time.strftime("%d.%m %H:%M", time.gmtime(c["added_at"]))} UTC)'
                            if now - c['added_at'] > 120 else ''))
 
+    def _promote_early(self, c: Dict, rate, now: float, nxt: str) -> bool:
+        """⚡ 24.12: монета ще під порогом таблиці, але алгоритм уже бачить
+        корисну подію (накопичення / виснаження / вхід) → у моніторинг ОДРАЗУ."""
+        if sum(1 for x in self._coins.values() if x.get('promoted') and x['stage'] in ACTIVE + POST + SQZ) >= MAX_COINS:
+            return False
+        c['promoted'], c['promoted_at'], c['early'] = True, c.get('added_at') or now, True
+        c['px0'] = self._px0(c)
+        self._stats['early'] = self._stats.get('early', 0) + 1
+        self._ev(c, now, 'watch', f'⚡ рання подія до порогу {self.show_min():g}% '
+                 f'(фандінг {_f(rate, 0):+.3f}%) — у моніторинг негайно: {STAGE_UA.get(nxt, nxt)}')
+        return True
+
     def _fetch_extras(self, now):
         mark = int((now - SETTLE_SEC) // BAR15)
         jobs = []
         with self._lock:
             for S, c in self._coins.items():
-                if c['stage'] in DONE or not c.get('promoted'):
+                if c['stage'] in DONE:
+                    continue
+                pre = not c.get('promoted')
+                if pre and not self.early_on():
                     continue
                 need = []
                 if c.get('bars_mark') != mark:
                     need.append('bars')
-                if now - (c.get('ls_at') or 0) >= LS_SEC:
+                # до моніторингу L/S не тягнемо (найчастіший запит) — бал без нього
+                if not pre and now - (c.get('ls_at') or 0) >= LS_SEC:
                     need.append('ls')
                 if now - (c.get('fhist_at') or 0) >= FHIST_SEC:
                     need.append('fhist')
@@ -1053,7 +1081,9 @@ class FundingWatch:
         with self._lock:
             bad = {}
             for S, c in list(self._coins.items()):
-                if c['stage'] in DONE or not c['samples'] or not c.get('promoted'):
+                if c['stage'] in DONE or not c['samples']:
+                    continue
+                if not c.get('promoted') and not self.early_on():
                     continue
                 try:
                     self._decide_one(S, c, now)
@@ -1115,6 +1145,13 @@ class FundingWatch:
                                       now - (c.get('promoted_at') or c['added_at']), now)
                 if nxt == prev:
                     return
+                if not c.get('promoted'):
+                    # ⚡ 24.12: корисна подія ДО порогу таблиці — реагуємо негайно:
+                    # монета одразу переходить у моніторинг і далі йде алгоритмом
+                    if nxt not in ('accum', 'pre', 'entry'):
+                        return           # злам / таймаут до моніторингу — просто чекаємо
+                    if not self._promote_early(c, rate, now, nxt):
+                        return
                 if nxt == 'invalid' and why.startswith('дисбаланс зник'):
                     if self._post_start(c, m, now, why):
                         return
@@ -1324,6 +1361,36 @@ class FundingWatch:
             why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
         self._set_stage(c, nxt, now, why)
 
+    def _trade_flush(self, now):
+        with self._lock:
+            jobs, self._to_trade = self._to_trade, []
+        for S, side, tr, kind in jobs:
+            fn = self._trade or _default_trade
+            try:
+                res = fn(S, side, tr, kind) or {}
+            except Exception as e:
+                res = {'status': 'error', 'reason': str(e)[:160]}
+            st = res.get('status') or '?'
+            self._stats['paper_' + st] = self._stats.get('paper_' + st, 0) + 1
+            with self._lock:
+                c = self._coins.get(S)
+                if c and c.get('trade') and c['trade'].get('t') == tr.get('t'):
+                    c['trade']['paper'] = st
+                    if res.get('reason'):
+                        c['trade']['paper_why'] = res['reason']
+                    self._ev(c, now, c['stage'], '🧪 тестову угоду відкрито — супровід ШІ'
+                             if st == 'opened' else f'🧪 тестову угоду не відкрито: {res.get("reason") or st}')
+                    self._dirty = True
+            try:
+                self._log(S, 'opened' if st == 'opened' else 'rejected',
+                          (f'💰 Funding: 🧪 тестову угоду {side} відкрито · вхід {tr.get("entry"):.6g} · '
+                           f'стоп {tr.get("sl"):.6g} · ціль {tr.get("tp"):.6g} — супровід ШІ')
+                          if st == 'opened' else f'💰 Funding: 🧪 тестову угоду не відкрито — '
+                                                 f'{res.get("reason") or st}',
+                          side=side, source='FUND')
+            except Exception:
+                pass
+
     def _ev(self, c, now, stage, why):
         c.setdefault('events', []).append({'t': now, 'stage': stage, 'why': why})
         c['events'] = c['events'][-EVENTS_MAX:]
@@ -1335,6 +1402,10 @@ class FundingWatch:
             c['done_at'] = now
         self._ev(c, now, stage, why)
         self._dirty = True
+        if stage in ('entry', 'pentry', 'sentry') and c.get('trade') and self.paper_on():
+            tr = c['trade']
+            self._to_trade.append((c['symbol'], c.get('side'), dict(tr, snap=None),
+                                   tr.get('kind') or 'main'))
         try:
             self._log(c['symbol'], 'fund_stage', f'💰 Funding: {STAGE_UA[stage]} — {why}',
                       side=c.get('side'), source='FUND', extra={'stage': stage})
@@ -1379,7 +1450,8 @@ class FundingWatch:
                              'fmax_t': c.get('fmax_t'), 'promoted_at': c.get('promoted_at'),
                              'rate_now': (c['samples'][-1][1] if c['samples'] else None),
                              'restored': bool(c.get('restored')), 'spark': spark,
-                             'post': c.get('post'), 'sqz': c.get('sqz'), 'repeat': c.get('repeat') or 0})
+                             'post': c.get('post'), 'sqz': c.get('sqz'), 'repeat': c.get('repeat') or 0,
+                             'early': bool(c.get('early'))})
             sh = list(self._shadow)
             sigs = [dict(c['trade'], symbol=S, side=c.get('side'), open=True)
                     for S, c in self._coins.items()
@@ -1395,9 +1467,35 @@ class FundingWatch:
                 'main_sides': list(self.sides('main_sides')), 'post_sides': list(self.sides('post_sides')),
                 'sqz_sides': list(self.sides('sqz_sides')),
                 'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
+                'paper': self.paper_on(), 'early': self.early_on(),
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh), 'shadow_kind': shadow_by_kind(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
+
+    def fund_map(self, symbol: str) -> Optional[Dict]:
+        """🗺 24.12: усе, що монітор знає про монету, — для графіка кабінету:
+        крива фандінгу (усі збережені семпли), етапи з часом, вхід / тінь.
+        Лише читання памʼяті. Немає монети (і в тіні її немає) → None."""
+        S = str(symbol or '').upper()
+        with self._lock:
+            c = self._coins.get(S)
+            sh = [dict(x, snap=None) for x in self._shadow if x.get('symbol') == S][-10:]
+            if not c and not sh:
+                return None
+            out = {'symbol': S, 'shadow': sh}
+            if c:
+                out.update({'stage': c.get('stage'), 'stage_ua': STAGE_UA.get(c.get('stage')),
+                            'stage_t': dict(c.get('stage_t') or {}), 'side': c.get('side'),
+                            'crowd': c.get('crowd'), 'promoted': bool(c.get('promoted')),
+                            'promoted_at': c.get('promoted_at'), 'added_at': c.get('added_at'),
+                            'events': list(c.get('events') or []),
+                            'curve': [[x[0], x[1]] for x in c.get('samples') or []
+                                      if len(x) > 1 and x[1] is not None],
+                            'trade': dict(c['trade'], snap=None) if c.get('trade') else None,
+                            'f0': c.get('f0'), 'fmax': c.get('fmax'),
+                            'post_v': (c.get('post') or {}).get('view'),
+                            'sqz_v': (c.get('sqz') or {}).get('view')})
+            return out
 
     def symbols(self) -> List[str]:
         """🎢 23.12: монети, які монітор зараз веде (у сканері й у моніторингу,
@@ -1509,6 +1607,19 @@ def _default_fhist(S):
     vals = [(int(_f(x.get('fundingRateTimestamp'), 0) or 0), _f(x.get('fundingRate'))) for x in lst]
     vals.sort()
     return [v * 100.0 for _, v in vals if v is not None]
+
+
+def _default_trade(S, side, tr, kind):
+    """Відкриття paper-угоди — окремий модуль `funding_trade` (монітор сам не торгує)."""
+    try:
+        from detection import funding_trade
+    except Exception:
+        import importlib.util, os
+        sp = importlib.util.spec_from_file_location(
+            'detection.funding_trade', os.path.join(os.path.dirname(__file__), 'funding_trade.py'))
+        funding_trade = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(funding_trade)
+    return funding_trade.open_paper(S, side, tr, kind)
 
 
 def _default_log(*a, **k):

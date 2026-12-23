@@ -5107,13 +5107,20 @@ class TradeManager:
                 'done_pct': round(done, 2), 'target': tg,
                 'target_pct': round(tpct, 2), 'climax': climax == sd}
 
-    def trade_exh_for(self, pos: Dict, view: Optional[Dict] = None) -> Optional[Dict]:
+    def trade_exh_for(self, pos: Dict, view: Optional[Dict] = None,
+                      price=None) -> Optional[Dict]:
         """💥 «Виснаження» угоди для показу І для правила виходу — ОДНЕ джерело.
-        Ціна — живий 1h-бар (`view.price`), інакше поточна з кешу (без мережі)."""
+        Ціна — `price` (24.12: таблиці передають ТУ САМУ поточну ціну, що й PnL,
+        інакше «Ціль» і PnL розходились у знаку), далі живий 1h-бар
+        (`view.price`), інакше поточна з кешу (без мережі)."""
         if not isinstance(pos, dict):
             return None
         vw = view if isinstance(view, dict) else {}
-        px = vw.get('price')
+        try:
+            px = float(price) if price else None
+        except (TypeError, ValueError):
+            px = None
+        px = px or vw.get('price')
         if not px:
             try:
                 px = self._get_current_price(pos.get('symbol'), cache_only=True)

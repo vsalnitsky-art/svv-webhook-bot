@@ -207,7 +207,7 @@ def test_trade_exhaustion_is_progress_to_target():
     _check(ex('LONG', 100, 105, 110, 'LONG')['climax'] is True
            and ex('LONG', 100, 105, 110, 'SHORT')['climax'] is False, 'сплеск лише у бік угоди')
     # одне джерело: колонка й правило виходу кличуть trade_exh_for
-    _check("tm.trade_exh_for(pos, _sf)" in _APP and 'trade_exh_for(p, sf)' in _IP
+    _check("tm.trade_exh_for(pos, _sf" in _APP and 'trade_exh_for(p, sf' in _IP
            and 'self.trade_exh_for(pos, vw)' in _TM, 'одне джерело для показу і виходу')
     _check("'spring_open_tgt' not in pos" in _TM, 'ціль записується на вході (і добирається для старих угод)')
 

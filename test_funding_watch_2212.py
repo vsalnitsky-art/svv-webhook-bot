@@ -256,7 +256,8 @@ def test_pre_tracking_and_promotion_at_threshold():
     assert not c['promoted'] and len(c['samples']) == 5        # дані вже збираються
     st = e.state(mk.now)
     assert st['rows'] == [] and st['pre_n'] == 1 and st['show_min_pct'] == 1.0
-    assert not c.get('bars') and 'view' not in c                # до моніторингу — без 15m і без етапів
+    # 24.12: до моніторингу алгоритм уже працює (15m + етапи), L/S — ні; рядка в таблиці немає
+    assert c.get('bars') and 'view' in c and not c.get('ls') and not c['promoted']
     mk.rate = -0.99
     _run(e, mk, 2)
     assert not c['promoted']
