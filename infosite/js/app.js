@@ -4219,10 +4219,11 @@
     var net = Number(n.net_usd || 0), mv = (pc >= 0 ? "+" : "−") + Math.abs(pc).toFixed(2) + "%";
     var roi = n.roi_pct != null ? (n.roi_pct >= 0 ? "+" : "−") + Math.abs(Number(n.roi_pct)).toFixed(2) + "%" : ppPct(pc);
     var usdT = function (v) { v = Number(v || 0); return (typeof PP === "undefined" || PP.shown) ? (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2) : "••••"; };
-    var tip = "PnL з плечем ×" + (z.lev || n.lev || "?") + " і комісіями (" + n.fee_pct + "% / сторону)\nРух ціни (без плеча): " + mv + "\nМаржа $" + Number(z.margin || 0).toFixed(2) + " × " + (z.lev || "?") + "x\nБрутто: " + usdT(n.gross_usd) + "\nКомісії: −$" + Number(n.fees_usd || 0).toFixed(2) + " (вхід + вихід)\nНетто, якщо закрити зараз: " + usdT(net) + " → ROI " + roi;
+    var tip = "PnL з плечем ×" + (z.lev || n.lev || "?") + " і комісіями (" + n.fee_pct + "% / сторону)\nРух ціни (без плеча): " + mv + "\nМаржа $" + Number(z.margin || 0).toFixed(2) + " × " + (z.lev || "?") + "x\nБрутто: " + usdT(n.gross_usd) + "\nКомісії: −$" + Number(n.fees_usd || 0).toFixed(2) + " (вхід + вихід)" + (n.funding_usd != null ? "\nФандінг: " + (Number(n.funding_usd) > 0 ? "−" : "+") + "$" + Math.abs(Number(n.funding_usd)).toFixed(2) + (Number(n.funding_usd) > 0 ? " (сплачено)" : " (отримано)") : "") + "\nНетто, якщо закрити зараз: " + usdT(net) + " → ROI " + roi;
     return '<td class="r pp-pnl2 ' + ppCls(net) + '" title="' + esc(tip) + '"><b>' + roi + "</b><br>" +
       '<b class="pp-usd ' + (net >= 0 ? "up" : "dn") + '">' + ppUsd(net) + "</b>" +
-      ' <span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span></td>";
+      ' <span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span>" +
+      (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? ' <span class="pp-roi pp-fund" title="Фандінг за час угоди — уже враховано в нетто"><span>фандінг</span> ' + (Number(n.funding_usd) > 0 ? "−" : "+") + (PP.shown ? "$" + Math.abs(Number(n.funding_usd)).toFixed(2) : "••••") + "</span>" : "") + "</td>";
   }
   function ppObMark(p, tf) {
     var o = p["ob" + tf], L = tf.toUpperCase();

@@ -14802,10 +14802,12 @@ function paperPnlCellHTML(p) {
         `Позиція: маржа $${Number(z.margin || 0).toFixed(2)} × ${z.lev}x = $${Number(z.notional || 0).toFixed(2)}`,
         `Брутто: ${sg(n.gross_usd)}$${Math.abs(n.gross_usd).toFixed(2)}`,
         `Комісії: −$${Number(n.fees_usd || 0).toFixed(2)} (вхід + вихід)`,
+        `Фандінг: ${Number(n.funding_usd || 0) > 0 ? '−' : '+'}$${Math.abs(Number(n.funding_usd || 0)).toFixed(2)} (${Number(n.funding_usd || 0) > 0 ? 'сплачено' : 'отримано'})`,
         `Нетто, якщо закрити зараз: ${sg(net)}$${Math.abs(net).toFixed(2)} → ROI ${roi}`,
     ].join('\n') + (z.late ? '\nрозмір за поточними налаштуваннями (угода старша за них)' : '');
     return `<td class="${cl}" style="white-space:nowrap;font-family:monospace" title="${tip.replace(/"/g, '&quot;')}"><b>${roi}</b>` +
-        `<br>${pnlUsdChip(usd, net)}<span style="font-size:0.68rem;opacity:0.8"> рух ${pct} ×${z.lev}</span></td>`;
+        `<br>${pnlUsdChip(usd, net)}<span style="font-size:0.68rem;opacity:0.8"> рух ${pct} ×${z.lev}</span>` +
+        (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? `<span style="font-size:0.68rem;color:#fbbf24" title="Фандінг за час угоди — уже враховано в нетто"> · фандінг ${Number(n.funding_usd) > 0 ? '−' : '+'}${_tmAmt('$' + Math.abs(Number(n.funding_usd)).toFixed(2))}</span>` : '') + `</td>`;
 }
 
 // 🏦 Факт Bybit для панелі РЕАЛЬНОЇ книги (вимога 29.11): /api/tm/exchange-stats
