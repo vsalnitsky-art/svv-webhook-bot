@@ -2153,3 +2153,12 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 .tp-lbl{margin:-2px 0 8px}
 .tp-c-ex{font:600 9px var(--mono);padding:0 4px;border-radius:3px;background:rgba(34,197,94,.18);color:#22c55e;margin-left:3px}
 .tp-c-ex.err{background:rgba(239,68,68,.18);color:#f87171}
+
+/* 24.12: тумблер «Легенда на графіку» (QUASIMODO / FUNDING) */
+.lg-tgl{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 10px;border:1px solid var(--line,#2a3040);border-radius:8px;background:transparent;color:var(--muted,#94a3b8);font-size:12px;cursor:pointer;white-space:nowrap}
+.lg-tgl:hover{color:var(--text,#e2e8f0)}
+.lg-tgl .lg-sw{position:relative;width:26px;height:14px;border-radius:7px;background:#3a4152;transition:background .15s}
+.lg-tgl .lg-sw::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:#cbd5e1;transition:left .15s}
+.lg-tgl.on{color:var(--text,#e2e8f0);border-color:#2dd4bf66}
+.lg-tgl.on .lg-sw{background:#14b8a6}
+.lg-tgl.on .lg-sw::after{left:14px;background:#fff}

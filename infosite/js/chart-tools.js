@@ -340,9 +340,12 @@
       return lead+'<circle class="ov-dot" cx="'+c.x+'" cy="'+c.y+'" r="2.5" fill="'+col+'"/><rect class="ov-mark" x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="7.5" fill="'+col+'"/><text class="ov-mark-t" x="'+(b.x+b.w/2)+'" y="'+(b.y+11)+'" text-anchor="middle">'+c.n+'</text>'}).join("")+'</g>';
   }
   /* легенда: перший рядок — заголовок накладки (setOverlay(…, meta)), далі «№ · подія · час» */
+  function legendOn(k){try{return localStorage.getItem("vsv_lg_"+k)==="1"}catch(e){return false}}
   function legendPaint(list){
     var box=T.svg&&T.svg.parentNode;if(!box)return;
     var el=box.querySelector(".tv-ov-legend");
+    /* 24.12: легенда карти QM / Funding — лише коли увімкнено тумблер на панелі (деф. вимк) */
+    if(T.ovMeta&&T.ovMeta.lgKey&&!legendOn(T.ovMeta.lgKey)){if(el)el.remove();return}
     if(!list.length&&!(T.ovMeta&&T.ovMeta.head&&T.overlay.length)){if(el)el.remove();return}
     if(!el){el=document.createElement("div");el.className="tv-ov-legend";el.addEventListener("pointerdown",function(e){e.stopPropagation()});el.addEventListener("dblclick",function(e){e.stopPropagation()});
       el.addEventListener("click",function(e){if(e.target.closest(".tv-ov-lg-h")){el.classList.toggle("min");try{localStorage.setItem("vsv_ov_lg_min",el.classList.contains("min")?"1":"0")}catch(er){}}});
@@ -769,7 +772,7 @@
      але НЕ зберігаються (ні localStorage, ні сервер) і не редагуються. */
   function setOverlay(sym,items,meta){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.ovMeta=meta||null;T.sig=null;watchMap();render()}
   function clearOverlay(){T.ovMeta=null;if(!T.overlay.length){legendPaint([]);return}T.overlay=[];render()}
-  window.VSV_TOOLS={makeDialogDraggable:makeDialogDraggable,chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,openPositionSettings:openPositionSettings,addMeasure:function(m){
+  window.VSV_TOOLS={makeDialogDraggable:makeDialogDraggable,chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,legendOn:legendOn,legendRefresh:function(){T.sig=null;render()},openPositionSettings:openPositionSettings,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
       l1:m.l1!=null?Number(m.l1):null,l2:m.l2!=null?Number(m.l2):null};

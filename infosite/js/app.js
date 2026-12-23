@@ -5261,7 +5261,7 @@
     if (VP && VP.removeTag) VP.removeTag("qm");
     if (!r) { if (VT && VT.clearOverlay) VT.clearOverlay(); QM.map = ""; IW.show_qm = false; qmBtnPaint(); return; }
     var m = qmRoadmap(r, QM_TF_SEC[cachedTf || (QM.meta || {}).tf] || 3600); if (!m) return;
-    if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items, { title: "🔱 Quasimodo · " + String(r.symbol).replace(/USDT$/, "") + " " + (r.side || "") });
+    if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items, { lgKey: "qm", title: "🔱 Quasimodo · " + String(r.symbol).replace(/USDT$/, "") + " " + (r.side || "") });
     if (VP && VP.place && m.pos) { m.pos.symbol = r.symbol; VP.place(m.pos); }
     IW.show_qm = true; qmBtnPaint();
   }
@@ -5275,7 +5275,7 @@
       if (r.ended && r.why_ua && r.mss && r.mss.t) items.push({ type: "text", chip: 1, dir: r.side === "LONG" ? "above" : "below", t1: r.mss.t, p1: r.mss.p, text: "✕ " + r.why_ua, color: "#8a94a6" });
       if (VP && VP.place && m.pos) { m.pos.symbol = sym; VP.place(m.pos); }
     });
-    if (VT && VT.setOverlay) VT.setOverlay(sym, items, { title: "🔱 Quasimodo · історія " + String(sym).replace(/USDT$/, "") });
+    if (VT && VT.setOverlay) VT.setOverlay(sym, items, { lgKey: "qm", title: "🔱 Quasimodo · історія " + String(sym).replace(/USDT$/, "") });
     QM.map = sym + "|ALL"; QM.mapSig = ""; IW.show_qm = true; qmBtnPaint();
   }
   function qmMapT(r) { var t = (r && r.times) || {}; return Number(t.mss || t.sweep || (r && r.mss && r.mss.t) || 0); }
@@ -5893,7 +5893,7 @@
     FM.sig = sig;
     var r = fmItems(m, ohlc), VT = window.VSV_TOOLS, VP = window.VSV_PRO;
     if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
-    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items, { title: "💰 Funding · " + String(FM.sym).replace(/USDT$/, ""), head: head });
+    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items, { lgKey: "fund", title: "💰 Funding · " + String(FM.sym).replace(/USDT$/, ""), head: head });
     if (VP && VP.removeTag) VP.removeTag("fund");
     if (VP && VP.place && r.pos) VP.place(r.pos);
   }
@@ -6166,4 +6166,23 @@
     /* 📈 16.12: торгова панель графіка (trade-panel.js) */
     api: api, apiPostJ: apiPostJ, fmtPrice: fmtPrice, toast: recToast, esc: esc, uiIcon: uiIcon,
     termLoad: termLoad, refreshUt: function () { try { refreshUt(); } catch (e) {} } };
+})();
+/* 24.12: тумблер «Легенда на графіку» на панелях QUASIMODO і FUNDING (деф. вимк) —
+   керує легендою карти, яку малює подвійний клік по рядку. Вибір — localStorage vsv_lg_<qm|fund>. */
+(function () {
+  function on(k) { try { return localStorage.getItem("vsv_lg_" + k) === "1"; } catch (e) { return false; } }
+  function paint() {
+    document.querySelectorAll("[data-lgtoggle]").forEach(function (b) {
+      var v = on(b.getAttribute("data-lgtoggle"));
+      b.classList.toggle("on", v); b.setAttribute("aria-pressed", v ? "true" : "false");
+    });
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest ? e.target.closest("[data-lgtoggle]") : null; if (!b) return;
+    var k = b.getAttribute("data-lgtoggle");
+    try { localStorage.setItem("vsv_lg_" + k, on(k) ? "0" : "1"); } catch (er) {}
+    paint();
+    if (window.VSV_TOOLS && VSV_TOOLS.legendRefresh) VSV_TOOLS.legendRefresh();
+  });
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", paint); else paint();
 })();
