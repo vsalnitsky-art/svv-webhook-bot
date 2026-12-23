@@ -2107,3 +2107,12 @@ body.pp-none .pm-pp{display:none!important}
 .pp-st.up{color:#22c55e;border-color:rgba(34,197,94,.45)}
 .pp-st.dn{color:#f87171;border-color:rgba(248,113,113,.5)}
 .pp-st.mute{color:#9aa4b2}
+/* 🏷 24.12: мітки накладок графіка (QM / Funding) — маленькі номери; розшифровка — легенда в куті */
+.tv-drawings .ov-mark{stroke:rgba(0,0,0,.55);stroke-width:1}.tv-drawings .ov-mark-t{font:700 9.5px var(--sans,Inter,sans-serif);fill:#0b0e14;pointer-events:none}
+.tv-ov-legend{position:absolute;left:8px;top:52px;z-index:22;max-width:min(320px,46%);max-height:46%;overflow:auto;background:rgba(15,19,27,.93);border:1px solid var(--line,#2a2f3a);border-radius:6px;font:500 10.5px var(--sans,Inter,sans-serif);color:#cbd5e1;box-shadow:0 4px 14px rgba(0,0,0,.35)}
+.tv-ov-lg-h{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;cursor:pointer;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:9.5px;color:#9aa4b2;border-bottom:1px solid var(--line,#2a2f3a)}
+.tv-ov-legend.min .tv-ov-lg-b{display:none}.tv-ov-legend.min .tv-ov-lg-h{border-bottom:0}.tv-ov-legend.min .tv-ov-lg-tg{transform:rotate(-90deg)}
+.tv-ov-lg-b{padding:4px 6px 5px}.tv-ov-lg-r,.tv-ov-lg-head{display:flex;align-items:center;gap:6px;padding:1.5px 0;white-space:nowrap}
+.tv-ov-lg-head{color:#f5b83d;font-family:var(--mono,"IBM Plex Mono",monospace);font-size:10px;padding-bottom:3px}
+.tv-ov-lg-r .n{flex:0 0 17px;height:15px;border-radius:8px;color:#0b0e14;font-style:normal;font-weight:700;font-size:9.5px;text-align:center;line-height:15px}
+.tv-ov-lg-r.off{opacity:.42}.tv-ov-legend .sep{font-style:normal;opacity:.45;margin:0 1px}

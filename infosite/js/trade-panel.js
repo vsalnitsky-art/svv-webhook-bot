@@ -109,16 +109,31 @@
   }
 
   /* ── панель заявки ── */
-  function openPanel(side) {
-    var bk = books(); if (!bk.length) return;
-    if (bk.indexOf(TP.book) < 0) TP.book = bk.indexOf("paper") >= 0 ? "paper" : bk[0];
+  /* 24.12: книги, у яких по монеті графіка ВЖЕ є угода (зі свіжого стану сервера) */
+  function busyBooks() {
+    if (!TP.st || TP.stSym !== sym() || !stFresh()) return [];
+    return (TP.st.positions || []).map(function (x) { return x.book; });
+  }
+  function hasPos(bk) { var b = busyBooks(); return bk ? b.indexOf(bk) >= 0 : b.length > 0; }
+  /* side — LONG / SHORT; opts {tp, sl} — рівні з об'єкта Long / Short на графіку.
+     24.12: об'єкт Long / Short відкриває ЦЮ САМУ панель (один алгоритм із SELL / BUY);
+     коли угода по монеті вже відкрита у всіх доступних книгах — вікна не відкриваємо. */
+  function openPanel(side, opts) {
+    var bk = books(); if (!bk.length) return false;
+    var free = bk.filter(function (b) { return !hasPos(b); });
+    if (!free.length) { toast("Угода по " + sym() + " вже відкрита — керуйте нею лініями на графіку"); return false; }
+    if (free.indexOf(TP.book) < 0) TP.book = free.indexOf("paper") >= 0 ? "paper" : free[0];
     TP.side = side === "SHORT" ? "SHORT" : "LONG";
     if (window.VSV_PRO && window.VSV_PRO.closeTicket) window.VSV_PRO.closeTicket();   // 21.12: одне вікно праворуч
     TP.open = true; panel.hidden = false;
     if (window.VSV_PRO && window.VSV_PRO.dockSync) window.VSV_PRO.dockSync();
     if (!num(TP.margin)) TP.margin = "";
     TP.price = null; TP.tp = null; TP.sl = null;
+    opts = opts || {};
+    if (num(opts.tp)) { TP.tp = num(opts.tp); TP.tpOn = true; }
+    if (num(opts.sl)) { TP.sl = num(opts.sl); TP.slOn = true; }
     panelPaint(); poll(true); redraw(true);
+    return true;
   }
   function closePanel() { TP.open = false; if (panel) panel.hidden = true; if (window.VSV_PRO && window.VSV_PRO.dockSync) window.VSV_PRO.dockSync(); redraw(true); }
 
@@ -481,6 +496,7 @@
     if (document.hidden) setTimeout(function () { requestAnimationFrame(frame); }, 1000);
     else requestAnimationFrame(frame);
   }
-  window.VSV_TRADE = { open: openPanel, close: closePanel, validate: validate, state: function () { return TP; } };
+  window.VSV_TRADE = { open: openPanel, close: closePanel, validate: validate, hasPos: hasPos,
+    books: books, isOpen: function () { return TP.open; }, state: function () { return TP; } };
   if (typeof requestAnimationFrame !== "undefined" && typeof document !== "undefined") requestAnimationFrame(frame);
 })();

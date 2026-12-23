@@ -2526,8 +2526,14 @@
   /* 🛰 25.11: подвійний клік по рядку VSV SIGNALS → ця монета на графіку на весь
      екран. Монета з вашого WATCHLIST стає обраною; інша — показується, доки
      графік розгорнутий (вихід із повного екрана повертає вашу монету). */
-  function recOpenOnChart(sym) {
+  /* 24.12: бейдж у шапці графіка називає ТАБЛИЦЮ, з якої відкрито монету
+     (раніше завжди писало «VSV SIGNALS» — і для Funding, QM, READY, угод). */
+  var VIEW_SRC = { rec: "🛰 SIGNALS BOT", qm: "🔱 Quasimodo", rdy: "🎯 READY", fund: "💰 Funding",
+    trade: "📈 Угода", log: "🧾 Журнал", view: "👁 Перегляд" };
+  function viewSrcLabel(src) { return VIEW_SRC[src] || VIEW_SRC.view; }
+  function recOpenOnChart(sym, src) {
     sym = String(sym || "").toUpperCase(); if (!sym || !pOk("sec_terminal")) return;
+    IW.viewSrc = VIEW_SRC[src] ? src : "view";
     if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
     if ((IW.wl || []).indexOf(sym) >= 0) {
       if (sym !== IW.sel || IW.view) { IW.sel = sym; IW.view = ""; IW.sig = ""; IW.coin = null; renderList(); loadCoin(true); saveMine({ sel: sym }); }
@@ -2542,7 +2548,7 @@
     var sym = tr.getAttribute("data-chart-symbol"); if (!sym) return;
     e.preventDefault();
     try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
-    recOpenOnChart(sym);
+    recOpenOnChart(sym, tr.getAttribute("data-chart-src") || (tr.hasAttribute("data-log-kind") ? "log" : tr.hasAttribute("data-trade-side") ? "trade" : "view"));
     if (tr.hasAttribute("data-trade-side")) qmOpenCached(sym, tr.getAttribute("data-trade-side"));
   });
   /* ⭐ 01.12: клік по іконці монети в VSV SIGNALS → монета у ваш WATCHLIST
@@ -2606,7 +2612,7 @@
     if (tr && e.target.closest("[data-wladd]")) return;
     if (!tr || e.target.closest(".rec-an-btn") || e.target.closest(".rec-set-btn")) return;
     try { var sel = window.getSelection && window.getSelection(); if (sel) sel.removeAllRanges(); } catch (er) {}
-    recOpenOnChart(tr.getAttribute("data-sym"));
+    recOpenOnChart(tr.getAttribute("data-sym"), "rec");
   });
 
   function setFull(on) {
@@ -3110,7 +3116,7 @@
        її не домальовувало наступне оновлення. Тепер той самий вузол
        переноситься в нову розмітку, а незмінна шапка не чіпається взагалі. */
     var headHtml = '<span class="iw-title' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + tvSym(sym, !!(c.src && c.src !== "ext")) + "</span>" +
-      (IW.view ? '<span class="iw-peek" title="Відкрито подвійним кліком із VSV SIGNALS. Вихід із повного екрана (Esc / ✕ / подвійний клік) повертає вашу монету.">🛰 VSV SIGNALS</span>' : "") +
+      (IW.view ? '<span class="iw-peek" title="Монета відкрита подвійним кліком із таблиці. Вихід із повного екрана (Esc / ✕ / подвійний клік) повертає вашу монету.">' + esc(viewSrcLabel(IW.viewSrc)) + '</span>' : "") +
       '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? '<span id="iw-poc-slot"></span>' + pocBadge(c.poc, c.poc_state) : "") + '<span id="iw-zd-slot"></span>' +
       (c.src === "ext" ? '<span class="bdg warn ext-badge" title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰 NOT IN BOT</span>' : "");
     var keepLg = document.getElementById("tv-ohlc"), keepCoin = document.getElementById("iw-head-coin");
@@ -5225,7 +5231,7 @@
     if (VP && VP.removeTag) VP.removeTag("qm");
     if (!r) { if (VT && VT.clearOverlay) VT.clearOverlay(); QM.map = ""; IW.show_qm = false; qmBtnPaint(); return; }
     var m = qmRoadmap(r, QM_TF_SEC[cachedTf || (QM.meta || {}).tf] || 3600); if (!m) return;
-    if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items);
+    if (VT && VT.setOverlay) VT.setOverlay(r.symbol, m.items, { title: "🔱 Quasimodo · " + String(r.symbol).replace(/USDT$/, "") + " " + (r.side || "") });
     if (VP && VP.place && m.pos) { m.pos.symbol = r.symbol; VP.place(m.pos); }
     IW.show_qm = true; qmBtnPaint();
   }
@@ -5239,7 +5245,7 @@
       if (r.ended && r.why_ua && r.mss && r.mss.t) items.push({ type: "text", chip: 1, dir: r.side === "LONG" ? "above" : "below", t1: r.mss.t, p1: r.mss.p, text: "✕ " + r.why_ua, color: "#8a94a6" });
       if (VP && VP.place && m.pos) { m.pos.symbol = sym; VP.place(m.pos); }
     });
-    if (VT && VT.setOverlay) VT.setOverlay(sym, items);
+    if (VT && VT.setOverlay) VT.setOverlay(sym, items, { title: "🔱 Quasimodo · історія " + String(sym).replace(/USDT$/, "") });
     QM.map = sym + "|ALL"; QM.mapSig = ""; IW.show_qm = true; qmBtnPaint();
   }
   function qmMapT(r) { var t = (r && r.times) || {}; return Number(t.mss || t.sweep || (r && r.mss && r.mss.t) || 0); }
@@ -5291,7 +5297,7 @@
   function qmOpen(key) {
     var r = (QM.rows || []).filter(function (x) { return x.symbol + "|" + x.side === key; })[0]; if (!r) return;
     qmCachePut([r], QM.meta);
-    recOpenOnChart(r.symbol);
+    recOpenOnChart(r.symbol, "qm");
     QM.map = key; QM.mapSig = JSON.stringify([r.stage, r.plan]);
     setTimeout(function () { qmMapDraw(r, (QM.meta || {}).tf); }, 60);
   }
@@ -5391,7 +5397,7 @@
   document.addEventListener("dblclick", function (e) {
     var tr = e.target.closest ? e.target.closest("#rdy-body tr[data-sym]") : null; if (!tr) return;
     if (e.target.closest("a,button")) return;
-    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"));
+    e.preventDefault(); recOpenOnChart(tr.getAttribute("data-sym"), "rdy");
   });
   document.addEventListener("vsv:language", function () { if (RDY.rows.length) rdyRender(); });
 
@@ -5716,7 +5722,7 @@
     var tr = e.target.closest ? e.target.closest("#fnd-body tr.fnd-row[data-sym]") : null; if (!tr) return;
     if (e.target.closest("a,button")) return;
     clearTimeout(fndClickT);
-    e.preventDefault(); var S = tr.getAttribute("data-sym"); recOpenOnChart(S); fmOpen(S);
+    e.preventDefault(); var S = tr.getAttribute("data-sym"); recOpenOnChart(S, "fund"); fmOpen(S);
   });
   document.addEventListener("vsv:language", function () { FND.sig = ""; fndRender(); });
 
@@ -5729,19 +5735,37 @@
   var FM_COL = { watch: "#8a94a6", accum: "#f5b83d", pre: "#ff9800", entry: "#00e676", exit: "#35c5d3",
     brk: "#ff5d5d", pull: "#f5b83d", pentry: "#ff1744", sqz: "#e040fb", sexh: "#ff9800", sentry: "#ff1744", invalid: "#8a94a6" };
   var FM_UA = { scan: "💰 зі сканера", watch: "👁 у моніторингу", accum: "📥 накопичення", pre: "⚡ виснаження",
-    entry: "🎯 вхід", exit: "🏁 вихід", brk: "📉 злам", pull: "↩ відкат", pentry: "⚡ вхід (продовження)",
+    cand: "🎯 кандидат", entry: "🎯 вхід", exit: "🏁 вихід", brk: "📉 злам", pull: "↩ відкат", pentry: "⚡ вхід (продовження)",
     sqz: "🚀 сквіз", sexh: "🔥 виснаження", sentry: "⚡ вхід (на виснаженні)", invalid: "✕ злам" };
-  /* ЧИСТА: крива фандінгу → точки на свічках графіка (остання точка свічки, лише в межах даних) */
-  function fmCurve(curve, ohlc) {
+  /* ЧИСТА (24.12): крива фандінгу, ВМОНТОВАНА у свічки — значення на КОЖНІЙ свічці
+     графіка: усередині свічки — останній семпл монітора; між семплами — останнє
+     відоме значення; до семплів — історія розрахунків (ставка, розрахована в
+     момент T, діяла протягом періоду, що закінчився в T). Свічки поза даними — без точки. */
+  function fmCurve(curve, ohlc, hist) {
     if (!ohlc || !ohlc.length) return [];
-    var t0 = ohlc[0].time, by = {};
-    (curve || []).forEach(function (x) {
-      var t = Number(x[0]), v = Number(x[1]);
-      if (!isFinite(t) || !isFinite(v) || t < t0) return;
-      by[snapSec(t, ohlc)] = v;
-    });
-    return Object.keys(by).map(Number).sort(function (a, b) { return a - b; })
-      .map(function (t) { return { time: t, value: by[t] }; });
+    var pts = [];
+    (curve || []).forEach(function (x) { var t = Number(x[0]), v = Number(x[1]); if (isFinite(t) && isFinite(v)) pts.push([t, v]); });
+    pts.sort(function (a, b) { return a[0] - b[0]; });
+    var hs = [];
+    (hist || []).forEach(function (x) { var t = Number(x[0]), v = Number(x[1]); if (isFinite(t) && t > 0 && isFinite(v)) hs.push([t, v]); });
+    hs.sort(function (a, b) { return a[0] - b[0]; });
+    var step = 8 * 3600;
+    if (hs.length > 1) { var ds = []; for (var k = 1; k < hs.length; k++) ds.push(hs[k][0] - hs[k - 1][0]); ds.sort(function (a, b) { return a - b; }); step = ds[Math.floor(ds.length / 2)] || step; }
+    var s0 = pts.length ? pts[0][0] : Infinity, h0 = hs.length ? hs[0][0] - step : Infinity;
+    var start = Math.min(s0, h0), out = [], j = 0, hj = 0, last = null, n = ohlc.length;
+    for (var i = 0; i < n; i++) {
+      var b0 = Number(ohlc[i].time), b1 = i + 1 < n ? Number(ohlc[i + 1].time) : Infinity, v = null;
+      if (b1 <= start) continue;
+      while (j < pts.length && pts[j][0] < b1) { v = pts[j][1]; j++; }
+      if (v == null && b0 < s0 && hs.length) {
+        while (hj < hs.length && hs[hj][0] <= b0) hj++;
+        if (hj < hs.length) v = hs[hj][1];
+      }
+      if (v == null) v = last;
+      if (v == null) continue;
+      last = v; out.push({ time: b0, value: v });
+    }
+    return out;
   }
   function fmPxAt(t, ohlc) {
     if (!ohlc || !ohlc.length) return null;
@@ -5754,6 +5778,7 @@
     var items = [], pos = null, seen = {};
     (m.events || []).forEach(function (ev) {
       if (!ev || !ev.t || ev.stage === "scan" && seen.scan) return;
+      if (ev.stage === "exit" && m.trade && m.trade.exit_t) return;   // вихід угоди підписаний нижче (з R)
       var key = ev.stage + "|" + Math.round(ev.t / 60); if (seen[key]) return; seen[key] = 1; seen[ev.stage] = 1;
       var px = fmPxAt(ev.t, ohlc); if (px == null) return;
       var col = FM_COL[ev.stage] || "#8a94a6";
@@ -5796,25 +5821,49 @@
       FM.map = d.map; fmDraw();
     }).catch(function () {});
   }
+  function fmFmt(v) { return v == null || !isFinite(v) ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(3) + "%"; }
+  /* смуга кривої — над панеллю «Обсяг», коли та увімкнена */
+  function fmBand() {
+    var vol = typeof VOL !== "undefined" && VOL.on;
+    return vol ? { top: 0.6, bottom: 0.2 } : { top: 0.74, bottom: 0.03 };
+  }
   function fmDraw() {
     var m = FM.map, c = IW.coin, ohlc = c && c.ohlc;
     if (!m || !IW.chart || !ohlc || !ohlc.length || curSym() !== FM.sym) { setTimeout(function () { if (FM.map) fmDraw(); }, 1500); return; }
-    var pts = fmCurve(m.curve, ohlc);
+    var pts = fmCurve(m.curve, ohlc, m.hist);
     if (!FM.series || FM.chart !== IW.chart) {
       FM.chart = IW.chart;
-      FM.series = IW.chart.addLineSeries({ priceScaleId: "fund", color: "#ffb74d", lineWidth: 2,
-        priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false, title: "Funding %",
-        priceFormat: { type: "custom", minMove: 0.0001, formatter: function (v) { return (v >= 0 ? "+" : "") + Number(v).toFixed(3) + "%"; } } });
-      try { IW.chart.priceScale("fund").applyOptions({ scaleMargins: { top: 0.78, bottom: 0.03 }, visible: false }); } catch (e) {}
-      FM.zero = FM.series.createPriceLine({ price: 0, color: "rgba(138,148,166,.6)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "0%" });
+      var mk = IW.chart.addBaselineSeries || IW.chart.addLineSeries;
+      FM.series = mk.call(IW.chart, { priceScaleId: "fund", baseValue: { type: "price", price: 0 },
+        topLineColor: "#26a69a", topFillColor1: "rgba(38,166,154,0.28)", topFillColor2: "rgba(38,166,154,0.04)",
+        bottomLineColor: "#ef5350", bottomFillColor1: "rgba(239,83,80,0.04)", bottomFillColor2: "rgba(239,83,80,0.28)",
+        color: "#ffb74d", lineWidth: 2, lineType: 1,
+        priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: true, title: "",
+        priceFormat: { type: "custom", minMove: 0.0001, formatter: fmFmt } });
+      FM.zero = FM.series.createPriceLine({ price: 0, color: "rgba(138,148,166,.6)", lineWidth: 1, lineStyle: 2, axisLabelVisible: false, title: "" });
     }
+    try { IW.chart.priceScale("fund").applyOptions({ scaleMargins: fmBand(), visible: false }); } catch (e) {}
     try { FM.series.setData(pts); } catch (e) {}
-    var sig = JSON.stringify([m.stage, (m.events || []).length, m.trade && m.trade.t, m.trade && m.trade.exit_t, ohlc[0].time]);
+    /* старт і поточне значення — мітки на самій кривій */
+    var f0 = m.f0 != null ? Number(m.f0) : (pts.length ? pts[0].value : null);
+    var cur = (m.curve && m.curve.length) ? Number(m.curve[m.curve.length - 1][1]) : (pts.length ? pts[pts.length - 1].value : null);
+    var t0 = m.promoted_at || m.added_at, mks = [];
+    if (pts.length) {
+      var at0 = t0 ? snapSec(t0, ohlc) : pts[0].time;
+      if (at0 < pts[0].time) at0 = pts[0].time;
+      mks.push({ time: at0, position: "inBar", color: "#f5b83d", shape: "circle", size: 0.6, text: cvT("старт") + " " + fmFmt(f0) });
+      var lt = pts[pts.length - 1].time;
+      if (lt !== at0) mks.push({ time: lt, position: "inBar", color: cur < 0 ? "#ef5350" : "#26a69a", shape: "circle", size: 0.6, text: cvT("зараз") + " " + fmFmt(cur) });
+    }
+    try { if (FM.series.setMarkers) FM.series.setMarkers(mks); } catch (e) {}
+    var head = ["💰 фандінг · старт " + fmFmt(f0) + " · зараз " + fmFmt(cur) + (m.fmax != null ? " · пік " + fmFmt(Number(m.fmax)) : "")];
+    if (m.stage_ua) head.push(m.stage_ua);
+    var sig = JSON.stringify([m.stage, (m.events || []).length, m.trade && m.trade.t, m.trade && m.trade.exit_t, ohlc[0].time, head]);
     if (sig === FM.sig) return;
     FM.sig = sig;
     var r = fmItems(m, ohlc), VT = window.VSV_TOOLS, VP = window.VSV_PRO;
     if (typeof QM !== "undefined" && QM.map) qmMapDraw(null);
-    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items);
+    if (VT && VT.setOverlay) VT.setOverlay(FM.sym, r.items, { title: "💰 Funding · " + String(FM.sym).replace(/USDT$/, ""), head: head });
     if (VP && VP.removeTag) VP.removeTag("fund");
     if (VP && VP.place && r.pos) VP.place(r.pos);
   }

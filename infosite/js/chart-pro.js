@@ -186,7 +186,19 @@
     if (!pos) { closeOrderTicket(); return; }
     activePosId = pos.id;
     posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.toggle("is-active", p.id === pos.id); });
-    if (window.VSV_TRADE && window.VSV_TRADE.close) window.VSV_TRADE.close();   // 21.12: одне вікно праворуч
+    /* 24.12: об'єкт Long / Short відпрацьовує ТОЙ САМИЙ алгоритм, що кнопки SELL / BUY —
+       панель заявки з рівнями об'єкта (TP = Ціль, SL = Стоп). Угода по монеті вже
+       відкрита → вікна відкриття не показуємо. Старе вікно «Ордер» лишилось лише
+       для профілю без торгових книг (редагування самого об'єкта). */
+    var VT = window.VSV_TRADE;
+    if (VT && VT.open && VT.books && VT.books().length) {
+      if (activePosId === pos.id && VT.isOpen && VT.isOpen()) return;   // перетягування — вікно вже відкрите
+      closeOrderTicket(); activePosId = pos.id;
+      posList.forEach(function (p) { if (p.dom && p.dom.wrap) p.dom.wrap.classList.toggle("is-active", p.id === pos.id); });
+      VT.open(pos.type === "short" ? "SHORT" : "LONG", { tp: pos.target, sl: pos.stop });
+      return;
+    }
+    if (VT && VT.close) VT.close();   // 21.12: одне вікно праворуч
     initOrderTicket();
     orderTicketPaint(window.VSV_HOOK && window.VSV_HOOK.IW);
   }
@@ -406,7 +418,7 @@
 
     posList.push(pos);
     renderPositions(IW);
-    if (!opt || !opt.restored) selectPosition(pos);
+    if (!opt || (!opt.restored && !opt.tag)) selectPosition(pos);   // 24.12: об'єкт карти (QM / Funding) вікно сам не відкриває
     if (!opt || (!opt.tag && !opt.restored)) savePositions();
     return pos;
   }

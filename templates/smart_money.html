@@ -1527,6 +1527,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .fw-fund-l b{color:#cbd5e1;font-weight:600}
 .fw-pre-chip{font-size:0.64rem;font-family:monospace;padding:1px 6px;border:1px solid rgba(255,255,255,0.08);border-radius:4px;color:#9aa3b5}
 .fw-pre-chip b{color:#f87171;font-weight:600}
+.fw-pre-chip.cand{border-color:rgba(245,184,61,0.55);color:#f5b83d}
 .fw-del{background:transparent;border:1px solid #3a3f4b;color:#9aa3b5;border-radius:4px;padding:0 6px;font-size:0.7rem;line-height:1.5;cursor:pointer}.fw-del:hover{border-color:#ef4444;color:#ef4444}
 .fw-next{font-size:0.7rem;color:#9aa3b5;font-family:monospace;white-space:nowrap}
 @media (max-width:900px){.fw-charts{grid-template-columns:minmax(0,1fr)}}
@@ -20047,13 +20048,15 @@ function _fwStatusPaint() {
 function _fwPreLine() {
     const pre = _fwMeta.pre || [], st = _fwMeta.stats || {};
     const thr = _fwMeta.show_min != null ? _fwMeta.show_min : 1;
-    const chips = pre.slice(0, 12).map(x => `<span class="fw-pre-chip" title="Фандінг зараз ${_fwFmtRate(x.rate)} · на старті ${_fwFmtRate(x.f0)} · максимум ${_fwFmtRate(x.fmax)}">${String(x.symbol).replace(/USDT$/, '')} <b>${_fwFmtRate(x.rate)}</b></span>`).join('');
+    const nc = pre.filter(x => x.cand).length;
+    const chips = pre.slice(0, 12).map(x => `<span class="fw-pre-chip${x.cand ? ' cand' : ''}" title="${x.cand ? '🎯 кандидат — алгоритм веде монету' : 'не кандидат — лише ціна й фандінг'}${x.cand_why ? ': ' + x.cand_why : ''} · фандінг зараз ${_fwFmtRate(x.rate)} · на старті ${_fwFmtRate(x.f0)} · максимум ${_fwFmtRate(x.fmax)}">${x.cand ? '🎯 ' : ''}${String(x.symbol).replace(/USDT$/, '')} <b>${_fwFmtRate(x.rate)}</b></span>`).join('');
     const rest = pre.length > 12 ? ` <span style="color:#6b7280">+${pre.length - 12}</span>` : '';
     const rs = st.restored ? ` · ↻ відновлено з БД: ${st.restored}` : '';
     return `<div class="spr-row"><span class="spr-k">у моніторинг — від |фандінг| ≥</span>`
         + `<input id="fw-show-min" type="text" inputmode="decimal" value="${thr}" onchange="fwSaveShowMin()" onclick="event.stopPropagation()" style="width:44px" title="Поріг: монета з 💰 Funding Rate Scanner переходить у таблицю моніторингу, коли модуль фандінгу ≥ цього значення (%). До того — дані збираються, але в таблиці її немає.">%`
-        + `<span>· 👁 у сканері, збираємо дані: <b>${pre.length}</b>${rs}</span></div>`
+        + `<span>· 👁 у сканері, збираємо дані: <b>${pre.length}</b>${_fwMeta.early_filter !== false ? ` · 🎯 кандидатів: <b>${nc}</b>` : ''}${rs}</span></div>`
         + `<div class="spr-row"><label onclick="event.stopPropagation()" title="Алгоритм працює від появи монети в 💰 Funding Rate Scanner: накопичення / виснаження / вхід ДО порогу таблиці — монета одразу переходить у моніторинг"><input type="checkbox" id="fw-early" ${_fwMeta.early !== false ? 'checked' : ''} onchange="fwSaveFlags()"> ⚡ реагувати до порогу</label>`
+        + `<label onclick="event.stopPropagation()" title="Повний аналіз (15m-свічки, історія фандінгу, етапи) до порогу таблиці — ЛИШЕ для кандидатів: сильно заряджені (Пружина заряджена / вистрілила, фандінг ≥ 0.5%) або ті, що розряджаються (памп стартував, фандінг поглиблюється, OI росте, ціна рушила ≥ 2% за годину). Решта монет сканера — лише ціна й фандінг, без зайвих запитів."><input type="checkbox" id="fw-early-filter" ${_fwMeta.early_filter !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🎯 лише кандидати (заряджені / розряджаються)</label>`
         + `<label onclick="event.stopPropagation()" title="Кожна точка входу (🎯 MSS 15m · ⚡ після зламу · ⚡ після сквізу) відкриває ТЕСТОВУ угоду (paper, потрібен Test Mode); угоду супроводжує ШІ бота"><input type="checkbox" id="fw-paper" ${_fwMeta.paper !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🧪 тестові угоди за сигналом (супровід ШІ)</label>`
         + `<span style="color:#9aa4b2">🧪 відкрито: <b>${st.paper_opened || 0}</b>${st.paper_rejected ? ` · відмов ${st.paper_rejected}` : ''} · ⚡ ранніх: ${st.early || 0}</span></div>`
         + `<div class="spr-row"><span class="spr-k">🎯 основний (проти натовпу)</span>${_fwSideSel('main_sides', _fwMeta.main_sides)}`
@@ -20093,7 +20096,7 @@ async function fwSaveFlags() {
     const g = id => { const el = document.getElementById(id); return el ? el.checked : true; };
     try {
         const r = await fetch('/api/funding-watch/settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({paper: g('fw-paper'), early: g('fw-early')})});
+            body: JSON.stringify({paper: g('fw-paper'), early: g('fw-early'), early_filter: g('fw-early-filter')})});
         const d = await r.json();
         if (!d.ok || d.saved === false) alert('⚠️ Не записано в БД: ' + (d.reason || ''));
     } catch (e) { alert('⚠️ Немає звʼязку з ботом'); }
@@ -20282,7 +20285,7 @@ async function fwLoad(force) {
         _fwMeta = {enabled: d.enabled, stats: d.stats || {}, counts: d.counts || {}, shadow: d.shadow || {}, shadow_kind: d.shadow_kind || {}, running: d.running, signals: d.signals || [],
                    show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0,
                    main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT'], sqz_sides: d.sqz_sides || ['SHORT'],
-                   paper: d.paper !== false, early: d.early !== false};
+                   paper: d.paper !== false, early: d.early !== false, early_filter: d.early_filter !== false};
         try { window.ffFundingSyms = new Set(_fwRows.filter(x => x.stage !== 'exit' && x.stage !== 'invalid').map(x => x.symbol)); } catch (e) {}
         fwRender();
     } catch (e) {

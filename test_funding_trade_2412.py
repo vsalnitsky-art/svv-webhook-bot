@@ -171,7 +171,7 @@ def test_js_chart_map_and_state():
     out = subprocess.run(['node', '-e', js, os.path.join(_ROOT, 'infosite', 'js', 'app.js')],
                          capture_output=True, text=True)
     assert out.returncode == 0 and 'ok' in out.stdout, out.stderr
-    assert 'fmOpen(S)' in _APP and 'addLineSeries({ priceScaleId: "fund"' in _APP
+    assert 'fmOpen(S)' in _APP and 'priceScaleId: "fund"' in _APP
     subprocess.run(['node', '--check', os.path.join(_ROOT, 'infosite', 'js', 'app.js')], check=True)
     print('✓ JS: крива на свічках, чипи стану')
 

@@ -298,11 +298,11 @@
     function chipVisible(c,W,H){if(!(c.y>=-2&&c.y<=H+2))return false;if(c.xEnd!=null)return c.xEnd>=4&&c.x<=W-4;return c.x>=0&&c.x<=W}
     chips.slice().sort(function(a,b){return a.x-b.x}).forEach(function(c){
       if(!chipVisible(c,W,H))return;
-      var w=chipW(c.text),x=c.left?c.x+4:c.x-w/2;x=Math.max(4,Math.min(x,W-w-4));
-      var sgn=c.dir==="below"?1:-1,base=c.dir==="below"?c.y+GAP:c.y-GAP-H0,best=null,tries=[];
+      var w=c.w||chipW(c.text),h0=c.h||H0,x=c.left?c.x+4:c.x-w/2;x=Math.max(4,Math.min(x,W-w-4));
+      var sgn=c.dir==="below"?1:-1,base=c.dir==="below"?c.y+GAP:c.y-GAP-h0,best=null,tries=[];
       for(var k=0;k<6;k++)tries.push(base+sgn*k*STEP);
-      var ob=c.dir==="below"?c.y-GAP-H0:c.y+GAP;for(var k2=0;k2<4;k2++)tries.push(ob-sgn*k2*STEP);
-      for(var i=0;i<tries.length&&!best;i++){var y=tries[i];if(y<2||y+H0>H-2)continue;var b={x:x,y:y,w:w,h:H0};
+      var ob=c.dir==="below"?c.y-GAP-h0:c.y+GAP;for(var k2=0;k2<4;k2++)tries.push(ob-sgn*k2*STEP);
+      for(var i=0;i<tries.length&&!best;i++){var y=tries[i];if(y<2||y+h0>H-2)continue;var b={x:x,y:y,w:w,h:h0};
         if(!placed.some(function(p){return overlaps(b,p)}))best=b}
       if(!best)return;placed.push(best);out.push({c:c,b:best});
     });
@@ -317,13 +317,42 @@
     var lw=window.VSV_LIQ_W?Number(window.VSV_LIQ_W()):0;if(lw>0)obs.push({x:T.svg.clientWidth-lw,y:0,w:lw,h:T.svg.clientHeight});
     return obs;
   }
+  /* 🏷 24.12: замість довгих підписів на графіку — МАЛЕНЬКІ МІТКИ з номером
+     (кольором події), а розшифровка — табличкою-легендою в куті графіка.
+     Стосується всіх тимчасових накладок (дорожня карта QM, карта Funding).
+     Номер — порядок події в накладці (стабільний між перемальовуваннями);
+     однаковий текст — одна мітка. Мітка поза видимою частиною — рядок легенди приглушено. */
+  var MARK_W=17,MARK_H=15;
+  function markList(chips){
+    var seen={},list=[];
+    chips.forEach(function(c){var k=c.text;if(!seen[k]){seen[k]={n:list.length+1,text:c.text,color:c.color,vis:false};list.push(seen[k])}c.n=seen[k].n;c.w=MARK_W;c.h=MARK_H});
+    return list;
+  }
   function chipsHTML(){
-    if(!T.chips.length)return"";
+    if(!T.chips.length){legendPaint([]);return""}
+    var list=markList(T.chips);
     var res=chipLayout(T.chips,T.svg.clientWidth,T.svg.clientHeight,chipObstacles());
+    res.forEach(function(o){if(list[o.c.n-1])list[o.c.n-1].vis=true});
+    legendPaint(list);
     return '<g class="ov-chips">'+res.map(function(o){var c=o.c,b=o.b,col=/^#[0-9a-fA-F]{6}$/.test(c.color)?c.color:"#cbd5e1";
       var ty=c.dir==="below"?b.y:b.y+b.h,lx=Math.max(b.x,Math.min(c.x,b.x+b.w));
-      var lead=Math.abs(ty-c.y)>10?'<line class="ov-lead" x1="'+c.x+'" y1="'+c.y+'" x2="'+lx+'" y2="'+ty+'" stroke="'+col+'"/>':"";
-      return lead+'<circle class="ov-dot" cx="'+c.x+'" cy="'+c.y+'" r="2.5" fill="'+col+'"/><rect class="ov-chip" x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="4" stroke="'+col+'"/><text class="ov-chip-t" x="'+(b.x+7)+'" y="'+(b.y+12.5)+'" fill="'+col+'">'+esc(c.text)+'</text>'}).join("")+'</g>';
+      var lead=Math.abs(ty-c.y)>8?'<line class="ov-lead" x1="'+c.x+'" y1="'+c.y+'" x2="'+lx+'" y2="'+ty+'" stroke="'+col+'"/>':"";
+      return lead+'<circle class="ov-dot" cx="'+c.x+'" cy="'+c.y+'" r="2.5" fill="'+col+'"/><rect class="ov-mark" x="'+b.x+'" y="'+b.y+'" width="'+b.w+'" height="'+b.h+'" rx="7.5" fill="'+col+'"/><text class="ov-mark-t" x="'+(b.x+b.w/2)+'" y="'+(b.y+11)+'" text-anchor="middle">'+c.n+'</text>'}).join("")+'</g>';
+  }
+  /* легенда: перший рядок — заголовок накладки (setOverlay(…, meta)), далі «№ · подія · час» */
+  function legendPaint(list){
+    var box=T.svg&&T.svg.parentNode;if(!box)return;
+    var el=box.querySelector(".tv-ov-legend");
+    if(!list.length&&!(T.ovMeta&&T.ovMeta.head&&T.overlay.length)){if(el)el.remove();return}
+    if(!el){el=document.createElement("div");el.className="tv-ov-legend";el.addEventListener("pointerdown",function(e){e.stopPropagation()});el.addEventListener("dblclick",function(e){e.stopPropagation()});
+      el.addEventListener("click",function(e){if(e.target.closest(".tv-ov-lg-h")){el.classList.toggle("min");try{localStorage.setItem("vsv_ov_lg_min",el.classList.contains("min")?"1":"0")}catch(er){}}});
+      try{if(localStorage.getItem("vsv_ov_lg_min")==="1")el.classList.add("min")}catch(er){}
+      box.appendChild(el)}
+    var m=T.ovMeta||{},parts=function(t){return String(t).split(" · ").map(function(x){return "<span>"+esc(x)+"</span>"}).join('<i class="sep">·</i>')};
+    var html='<div class="tv-ov-lg-h"><span>'+parts(m.title||"Позначки на графіку")+'</span><b class="tv-ov-lg-tg">▾</b></div><div class="tv-ov-lg-b">'+
+      (m.head||[]).map(function(h){return '<div class="tv-ov-lg-head">'+parts(h)+'</div>'}).join("")+
+      list.map(function(r){var col=/^#[0-9a-fA-F]{6}$/.test(r.color)?r.color:"#cbd5e1";return '<div class="tv-ov-lg-r'+(r.vis?"":" off")+'" title="'+(r.vis?"":"Мітка поза видимою частиною графіка")+'"><i class="n" style="background:'+col+'">'+r.n+'</i><span class="t">'+parts(r.text)+'</span></div>'}).join("")+'</div>';
+    if(el._h!==html){el._h=html;el.innerHTML=html}
   }
   function render(){
     var iw=currentIW();if(!T.svg||!iw||!iw.chart||!iw.series)return;
@@ -738,8 +767,8 @@
   function volumeOff(){if(!T.ind.volume&&!T.ind.volanom)return;T.ind.volume=false;T.ind.volanom=false;syncIndUI();if(window.VSV_HOOK&&window.VSV_HOOK.volume)window.VSV_HOOK.volume(false,false)}
   /* 🔱 07.12: ТИМЧАСОВІ об'єкти (дорожня карта сетапу) — тими самими інструментами,
      але НЕ зберігаються (ні localStorage, ні сервер) і не редагуються. */
-  function setOverlay(sym,items){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.sig=null;watchMap();render()}
-  function clearOverlay(){if(!T.overlay.length)return;T.overlay=[];render()}
+  function setOverlay(sym,items,meta){T.overlay=(items||[]).map(function(d,i){var o=clone(d);o.id="ov"+i;o.ov=1;o.symbol=sym;return o});T.ovMeta=meta||null;T.sig=null;watchMap();render()}
+  function clearOverlay(){T.ovMeta=null;if(!T.overlay.length){legendPaint([]);return}T.overlay=[];render()}
   window.VSV_TOOLS={makeDialogDraggable:makeDialogDraggable,chipLayout:chipLayout,volumeOff:volumeOff,syncWl:syncWl,setOverlay:setOverlay,clearOverlay:clearOverlay,openPositionSettings:openPositionSettings,addMeasure:function(m){
     var iw=currentIW();if(!iw||!m)return;
     var d={id:uid(),type:"measure",symbol:curSym(iw),t1:Number(m.t1),p1:Number(m.p1),t2:Number(m.t2),p2:Number(m.p2),
