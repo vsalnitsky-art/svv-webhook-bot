@@ -2637,3 +2637,42 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
   .tp-units{margin-left:2px}
   .tp-unit{padding-left:5px;padding-right:5px}
 }
+
+/* 25.12 correction: identical trade grid, SVG-only source icons, no ticket overflow. */
+.pp-tbl .signal-ic-svg,.pp-tbl .signal-ic-qm-svg{
+  width:13px;
+  height:13px;
+  display:block;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.7;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.pp-tbl .signal-ic-ai{padding:0;background:var(--bg2);border-color:var(--line)}
+.pp-tbl .signal-ic-ai .ai-brand{display:block;width:14px;height:14px}
+.pp-tbl .pp-pin svg{width:10px;height:10px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#pp-open{table-layout:fixed;min-width:1360px}
+#pp-open .pp-bot-cell{text-align:center;vertical-align:middle}
+#pp-open .pp-bot-cell .ut-sw{margin:0 auto}
+#pp-open .ut-bot-view{
+  box-sizing:border-box;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:26px;
+  height:26px;
+  border:1px solid var(--line);
+  border-radius:4px;
+  background:var(--bg2);
+  color:var(--muted);
+  vertical-align:middle;
+}
+#pp-open .ut-bot-view svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#pp-open .pp-actions{min-width:90px;white-space:nowrap}
+#pp-open .pp-actions .ut-act{margin-left:3px}
+.tp-name{display:inline-flex;align-items:center;gap:5px}
+.tp-name>svg{width:12px;height:12px;fill:none;stroke:var(--accent-2);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tp-head .tp-x{display:grid;place-items:center;width:22px;height:22px;padding:0}
+.tp-x>svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.chart-order-ticket,.iw-box.dock-r>.chart-order-ticket{max-height:none;overflow:visible;scrollbar-width:none}

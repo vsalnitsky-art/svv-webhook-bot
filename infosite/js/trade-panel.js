@@ -165,7 +165,7 @@
       return '<button type="button" class="tp-book' + (TP.book === b ? " on" : "") + '" data-tpbook="' + b + '">' + (b === "paper" ? "Test" : "Real") + "</button>";
     }).join("") + "</div>" : '<div class="tp-books one"><span class="tp-book on">' + (TP.book === "paper" ? "Test" : "Real") + "</span></div>";
     panel.innerHTML =
-      '<div class="tp-head"><span class="tp-title"><span>Заявка</span> <b>' + esc(sym()) + '</b></span>' + bookSeg + '<button type="button" class="tp-x" data-tpclose title="Закрити панель" aria-label="Закрити панель">✕</button></div>' +
+      '<div class="tp-head"><span class="tp-title"><span class="tp-name"><svg aria-hidden="true"><use href="#i-order"/></svg><span>Заявка</span></span> <b>' + esc(sym()) + '</b></span>' + bookSeg + '<button type="button" class="tp-x" data-tpclose title="Закрити панель" aria-label="Закрити панель"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>' +
       '<div class="tp-sides"><button type="button" class="tp-side sell' + (TP.side === "SHORT" ? " on" : "") + '" data-tpside="SHORT"><span>Продати</span><b data-tp-bid>—</b></button>' +
       '<button type="button" class="tp-side buy' + (TP.side === "LONG" ? " on" : "") + '" data-tpside="LONG"><span>Купити</span><b data-tp-ask>—</b></button></div>' +
       '<div class="tp-kinds">' + kindTab("market", "Ринок") + kindTab("limit", "Ліміт") + "</div>" +
@@ -541,7 +541,7 @@
     if (dlg) dlg.remove();
     var coins = Number(p.coins) || 0;
     dlg = document.createElement("div"); dlg.className = "tp-dlg-ov";
-    dlg.innerHTML = '<div class="tp-dlg" role="dialog" aria-modal="true"><div class="tp-dlg-h"><b>Закрити позицію</b><button type="button" class="tp-x" data-dx aria-label="Закрити">✕</button></div>' +
+    dlg.innerHTML = '<div class="tp-dlg" role="dialog" aria-modal="true"><div class="tp-dlg-h"><b>Закрити позицію</b><button type="button" class="tp-x" data-dx aria-label="Закрити"><svg aria-hidden="true"><use href="#i-x"/></svg></button></div>' +
       '<div class="tp-dlg-sub">' + esc(sym()) + " · " + (bk === "paper" ? "Test" : "Real") + " · " + (p.side === "LONG" ? "Long" : "Short") + " " + esc(coins.toPrecision(6).replace(/\.?0+$/, "")) + " @ " + esc(pfix(p.entry)) + "</div>" +
       '<label class="tp-sw"><input type="checkbox" data-dpart><span>Часткове закриття</span></label>' +
       '<div class="tp-dlg-part" hidden><span class="tp-in"><input type="text" inputmode="decimal" data-dqty value="' + esc(coins) + '"><small>монет</small></span>' +

@@ -331,14 +331,20 @@
   function uiIcon(id, cls) { return '<svg class="' + (cls || "inline-ic") + '" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
   var AI_BRAND = vsvBrandImg("ai-brand");
   function aiBrand(title) { return '<span class="ai-mark" title="' + esc(title || "ШІ бота") + '">' + AI_BRAND + "</span>"; }
+  var SIGNAL_SVG_JS = {
+    choch: "i-path", choch_bos: "i-path", vob_alert: "i-chart", vob: "i-chart", mm_vob: "i-chart", liq_vob: "i-chart",
+    ob_alert: "i-candles", anom: "i-pump", qm: "i-qm", fund: "i-clock", poc: "i-chart", opp: "i-undo",
+    external: "i-link", manual: "i-pencil", manual_ui: "i-pencil", manual_ui_overflow: "i-pencil"
+  };
+  var ENGINE_SVG_JS = { MMM: "i-chart", MMN: "i-trend", MMC: "i-path", MMF: "i-chart", MMP: "i-undo", MMD: "i-qm-signal",
+    MMR: "i-rdy", MMS: "i-path", XSPR: "i-pump", SPR: "i-pump", EXH: "i-pump", FF: "i-chart", "Q3-VOB(funding)": "i-chart", "POC-сетап": "i-chart" };
   function signalIconHtml(raw) {
     if (!raw) return "";
     raw = String(raw).split(" · ")[0];   // 15.12: без хвоста « · 🤪 вердикт Decision»
-    if (signalCodeOf(raw) === "ai") return aiBrand(prettyOpenedBy(raw));
-    var code = signalCodeOf(raw), engine = engineCodeOf(raw);
-    if (code === "qm") return '<span class="signal-ic signal-ic-qm" title="' + esc(prettyOpenedBy(raw)) + '">' + uiIcon("i-qm", "signal-ic-qm-svg") + "</span>";
-    var icon = ENGINE_ICON_OVERRIDE_JS[engine] || SIGNAL_ICON_JS[code] || "SIG";
-    return '<span class="signal-ic" title="' + prettyOpenedBy(raw).replace(/"/g, "&quot;") + '">' + icon + "</span>";
+    var code = signalCodeOf(raw), engine = engineCodeOf(raw), title = esc(prettyOpenedBy(raw));
+    if (code === "ai") return '<span class="signal-ic signal-ic-ai" title="' + title + '">' + vsvBrandImg("ai-brand") + "</span>";
+    var icon = SIGNAL_SVG_JS[code] || ENGINE_SVG_JS[engine] || ENGINE_SVG_JS[code] || "i-qm-signal";
+    return '<span class="signal-ic' + (code === "qm" ? " signal-ic-qm" : "") + '" title="' + title + '">' + uiIcon(icon, "signal-ic-svg") + "</span>";
   }
 
   function tradeSideHtml(side, arrow) {
@@ -4331,7 +4337,7 @@
       '<input type="checkbox" data-utbot="' + esc(p.symbol || "") + '" data-utbook="' + book + '"' + (on ? " checked" : "") + '><span class="ut-sw-k"></span></label>';
   }
   function utEditing(root) { var a = document.activeElement; return !!(a && a.classList && a.classList.contains("ut-lvl") && root && root.contains(a)); }
-  var PP_PIN = '<span class="pp-pin" title="Ручне керування (Manual mode)">M</span>';
+  var PP_PIN = '<span class="pp-pin" title="Ручне керування (Manual mode)">' + uiIcon("i-pencil") + "</span>";
   function ppCoinCell(p) {
     var pin = p.manual_mode || p.was_manual ? PP_PIN : "";
     return '<td class="sym pp-coin-cell"><span class="pp-coin">' +
@@ -4360,11 +4366,12 @@
     // ✋ дії ➕ / ✕ — лише для ВЛАСНИХ тестових угод користувача (книга бота — перегляд)
     var bk = PP.book === "real" ? "real" : "paper";
     var act = !IW.isAdmin && (bk === "real" ? !!(UT.d && UT.d.has_key) : PP.src === "own"), th = $("#pp-open-act"), thb = $("#pp-open-bot");
-    if (th) th.style.display = act ? "" : "none";
-    if (thb) thb.style.display = act ? "" : "none";
+    /* Спільна 13-колонкова сітка для My / Bot / Real; права змінюють лише вміст комірок. */
+    if (th) th.style.display = "";
+    if (thb) thb.style.display = "";
     if (act && utEditing($("#pp-open"))) return;   // не стираємо поле, яке зараз редагують
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
-    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="' + (act ? 13 : 11) + '" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
+    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="13" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
     vsvPreserveScroll(tb, function () {
     tb.innerHTML = rows.map(function (p) {
       return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
@@ -4375,9 +4382,9 @@
           '</td><td class="r">' + utLvlInput(p, bk, "tp2", p.manual_tp) + "</td>"
           : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + lvlTp(p, "tp1") + '</td><td class="r pp-tp-price">' + ppLvl(lvlTpPx(p), false) + lvlTp(p, "tp2") + "</td>") +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td>" +
-        (act ? '<td class="c">' + utBotSw(p, bk) + "</td>" : "") +
-        (act ? '<td class="r nw"><button type="button" class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Додати до угоди (розмір — як у нової)" aria-label="Додати до угоди">' + uiIcon("i-plus") + '</button> ' +
-          '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Закрити угоду" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button></td>' : "") + "</tr>";
+        '<td class="c pp-bot-cell">' + (act ? utBotSw(p, bk) : '<span class="ut-bot-view" title="Книга бота: керування доступне лише для перегляду">' + uiIcon("i-bot") + "</span>") + "</td>" +
+        '<td class="r nw pp-actions">' + (act ? '<button type="button" class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Додати до угоди (розмір — як у нової)" aria-label="Додати до угоди">' + uiIcon("i-plus") + '</button> ' +
+          '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Закрити угоду" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button>' : '<span class="muted">—</span>') + "</td></tr>";
     }).join("");
     ppFitTradeTable("pp-open-body");
     });
