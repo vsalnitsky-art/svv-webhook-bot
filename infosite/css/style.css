@@ -81,7 +81,7 @@ button:disabled{cursor:not-allowed;opacity:.4}svg{display:block}button svg,a svg
 @media(max-width:1320px){.pp-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.pp-kpi:nth-child(3){border-right:0}.pp-kpi:nth-child(-n+3){border-bottom:1px solid var(--line)}.pp-kpi:nth-child(4){padding-left:0}.main-nav{display:none}.spb-grid{grid-template-columns:minmax(0,1fr) 220px minmax(0,1fr);gap:18px}.iw-legend{display:none}.advanced-strip{gap:5px}.iw-liq-st{flex-basis:100%}}
 @media(max-width:1080px){.iw-layout{grid-template-columns:230px minmax(0,1fr)}.iw-wl{min-height:650px}.iw-row{grid-template-columns:minmax(0,1fr) 78px 48px 25px 16px}.iw-sym small{display:none}.tv-btn-labeled span{display:none}.spb-grid{grid-template-columns:minmax(0,1fr) 180px minmax(0,1fr);gap:12px}.spb-title{font-size:13px}.spb-brandline small{font-size:7px}.spb-orbit{display:none}.fl{width:21px;height:30px}.fl b{font-size:15px}.chart-footer span{display:none}.pp-note{display:none}}
 @media(max-width:820px){.topbar{height:auto;min-height:56px;padding:8px 12px;gap:10px;flex-wrap:wrap}.brand-copy small{display:none}.top-actions{gap:3px}.conn{display:none}.auth-links{padding-left:5px}.auth-links a{padding:6px;font-size:11px}.auth-links a.who{max-width:120px}.wrap{padding:8px;gap:8px}.spb-card{padding:16px}.spb-grid{grid-template-columns:1fr;gap:16px}.spb-mid{order:-1}.spb-brandline{margin-bottom:2px}.spb-orbit{display:grid}.spb-title{font-size:15px}.spb-side{gap:8px}#spb-wl .spb-h{flex-direction:row}#spb-wl .spb-st{margin-right:0;margin-left:auto}.iw-layout{grid-template-columns:1fr}.iw-wl{min-height:0;max-height:360px}.iw-list{max-height:230px}.iw-box{height:560px;min-height:420px}.chart-head{align-items:flex-start;flex-direction:column}.tv-toolbar{width:100%;justify-content:flex-end}.advanced-strip{max-height:94px;overflow-y:auto}.pp-head{align-items:flex-start}.pp-heading{width:100%}.pp-period{order:3}.pp-eye{margin-left:auto}.pp-kpis{padding:0 12px}.pp-section-head{align-items:flex-start;flex-direction:column;gap:0}.pp-inline{margin-bottom:8px}.foot{padding:5px 12px 18px}}
-@media(max-width:520px){.brand-mark{width:30px;height:30px}.brand-mark svg{width:22px;height:22px}.brand-copy b{font-size:16px}.top-icon{width:32px;height:32px}.auth-links a.who{display:none}.hero{padding:30px 18px;margin:3vh auto}.hero-title{font-size:30px}.hero-copy{font-size:14px}.iw-head{padding:12px 10px;gap:8px}.iw-title{font-size:16px}.iw-px{font-size:14px}.iw-tfbar{padding:5px 7px}.toolbar-divider{display:none}.chart-quick-actions{width:100%}.tv-btn{min-width:32px;height:34px}.tv-btn-labeled span{display:inline}.iw-fs{position:absolute;right:8px;top:73px;background:var(--surface);border-color:var(--line)}.chart-workspace{grid-template-columns:38px minmax(0,1fr)}.draw-btn{width:30px;height:34px}.iw-box{height:500px;min-height:400px}.tv-ohlc .t,.tv-ohlc .k{display:none}.tv-ohlc .ohlc-legend{gap:5px}.tv-btn-pos span{display:none}.advanced-strip{padding:7px}.chart-footer b{margin:auto}.pp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.pp-kpi{padding:14px 12px;min-height:110px}.pp-kpi:nth-child(2n){border-right:0}.pp-kpi:nth-child(3){border-right:1px solid var(--line)}.pp-kpi:nth-child(-n+4){border-bottom:1px solid var(--line)}.pp-kpi:nth-child(4){padding-left:12px}.pp-kpi:nth-child(odd){padding-left:12px}.pp-kpi-v{font-size:19px}.pp-kpi-l{font-size:8px}.pp-head{padding:12px}.pp-period{width:100%;overflow-x:auto;flex-wrap:nowrap}.pp-period button{flex:none;min-height:34px}.pp-eye{min-height:36px}.pp-wrap{margin-left:8px;margin-right:8px}.pp-es{padding:9px 12px}.spb-mid{gap:9px}.spb-card{padding:14px 12px}.fl{width:23px;height:32px}.spb-bar{height:30px}.top-actions{margin-left:auto}}
+@media(max-width:520px){.brand-mark{width:30px;height:30px}.brand-mark svg{width:22px;height:22px}.brand-copy b{font-size:16px}.top-icon{width:32px;height:32px}.auth-links a.who{display:none}.hero{padding:30px 12px;margin:3vh auto}.hero-title{font-size:30px}.hero-copy{font-size:14px}.iw-head{padding:12px 10px;gap:8px}.iw-title{font-size:16px}.iw-px{font-size:14px}.iw-tfbar{padding:5px 7px}.toolbar-divider{display:none}.chart-quick-actions{width:100%}.tv-btn{min-width:32px;height:34px}.tv-btn-labeled span{display:inline}.iw-fs{position:absolute;right:8px;top:73px;background:var(--surface);border-color:var(--line)}.chart-workspace{grid-template-columns:38px minmax(0,1fr)}.draw-btn{width:30px;height:34px}.iw-box{height:500px;min-height:400px}.tv-ohlc .t,.tv-ohlc .k{display:none}.tv-ohlc .ohlc-legend{gap:5px}.tv-btn-pos span{display:none}.advanced-strip{padding:7px}.chart-footer b{margin:auto}.pp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));padding:0}.pp-kpi{padding:14px 12px;min-height:110px}.pp-kpi:nth-child(2n){border-right:0}.pp-kpi:nth-child(3){border-right:1px solid var(--line)}.pp-kpi:nth-child(-n+4){border-bottom:1px solid var(--line)}.pp-kpi:nth-child(4){padding-left:12px}.pp-kpi:nth-child(odd){padding-left:12px}.pp-kpi-v{font-size:19px}.pp-kpi-l{font-size:8px}.pp-head{padding:12px}.pp-period{width:100%;overflow-x:auto;flex-wrap:nowrap}.pp-period button{flex:none;min-height:34px}.pp-eye{min-height:36px}.pp-wrap{margin-left:8px;margin-right:8px}.pp-es{padding:9px 12px}.spb-mid{gap:9px}.spb-card{padding:14px 12px}.fl{width:23px;height:32px}.spb-bar{height:30px}.top-actions{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{animation:none!important;transition:none!important}}
 
 /* Refined terminal density and market tools */
@@ -2286,3 +2286,111 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
   .boot-loader .boot-spin,.chart-loading .boot-spin{animation:none!important;will-change:auto}
   .lg-tgl .lg-sw::after{transition:none}
 }
+
+
+/* 24.12: balanced hero copy and professional, non-overlapping data grids. */
+.hero-inner{width:100%}
+.hero-copy{max-width:54ch;width:100%;text-wrap:pretty}
+.hero-copy .hero-line{display:block;max-width:100%;text-align:center;text-wrap:balance;overflow-wrap:normal;word-break:normal;hyphens:none}
+@media(max-width:520px){.hero{padding-left:12px;padding-right:12px}}
+
+.pp-tbl thead th{
+  height:38px;
+  white-space:nowrap!important;
+  vertical-align:middle!important;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.pp-tbl tbody td{vertical-align:middle;line-height:1.4}
+.pp-tbl td.sym{overflow:hidden;text-overflow:ellipsis}
+.pp-tbl td.sym .rec-symw{width:100%}
+.pp-tbl td.sym .rec-sym{flex:0 1 auto}
+.pp-tbl input.ut-lvl{box-sizing:border-box;max-width:100%}
+#rec-tbl{min-width:1020px}
+#qm-tbl{min-width:940px}
+#rdy-tbl{min-width:960px}
+#pp-closed{min-width:960px}
+.pmp-tbl{min-width:900px}
+
+/* Open trades: stable columns for symbols, numbers, state and own-account controls. */
+#pp-open{min-width:1360px}
+#pp-open th:nth-child(1){width:150px}
+#pp-open th:nth-child(2){width:150px}
+#pp-open th:nth-child(3),#pp-open th:nth-child(4){width:115px}
+#pp-open th:nth-child(5){width:160px}
+#pp-open th:nth-child(6){width:110px}
+#pp-open th:nth-child(7){width:250px}
+#pp-open th:nth-child(8){width:110px}
+#pp-open th:nth-child(9),#pp-open th:nth-child(10){width:100px}
+#pp-open th:nth-child(11){width:90px}
+#pp-open th:nth-child(12){width:60px}
+#pp-open th:nth-child(13){width:90px}
+#pp-open td{overflow:hidden;text-overflow:ellipsis}
+#pp-open td.pp-pnl2{min-width:145px}
+#pp-open .pp-roi{white-space:nowrap}
+#pp-open .pp-coin{max-width:100%}
+#pp-open .pp-coin-name{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+#pp-open td.pp-state{
+  min-width:220px;
+  max-width:320px;
+  white-space:normal;
+  overflow:visible;
+  text-overflow:clip;
+  line-height:1.35;
+  text-wrap:pretty;
+}
+#pp-open td.pp-state .pp-al,#pp-open td.pp-state .pp-st{
+  display:inline-flex;
+  align-items:center;
+  vertical-align:middle;
+  margin:2px 4px 2px 0;
+}
+
+/* Funding: explicit wide-column geometry; headers never break into stray words. */
+.fnd-tbl{min-width:1825px}
+.fnd-tbl col:nth-child(1){width:130px!important}
+.fnd-tbl col:nth-child(2){width:170px!important}
+.fnd-tbl col:nth-child(3){width:175px!important}
+.fnd-tbl col:nth-child(4){width:140px!important}
+.fnd-tbl col:nth-child(5){width:90px!important}
+.fnd-tbl col:nth-child(6){width:105px!important}
+.fnd-tbl col:nth-child(7){width:90px!important}
+.fnd-tbl col:nth-child(8){width:80px!important}
+.fnd-tbl col:nth-child(9){width:150px!important}
+.fnd-tbl col:nth-child(10){width:140px!important}
+.fnd-tbl col:nth-child(11){width:100px!important}
+.fnd-tbl col:nth-child(12){width:130px!important}
+.fnd-tbl col:nth-child(13){width:140px!important}
+.fnd-tbl col:nth-child(14){width:140px!important}
+.fnd-tbl col:nth-child(15){width:45px!important}
+.fnd-tbl td{
+  height:84px;
+  padding:12px 10px;
+  vertical-align:middle;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+.fnd-tbl td.sym small,.fnd-tbl td:nth-child(12),.fnd-tbl td:nth-child(14){white-space:nowrap}
+.fnd-tbl td.sym small{display:block;overflow:hidden;text-overflow:ellipsis}
+.fnd-tbl .fnd-fund-v,.fnd-tbl .fnd-steps,.fnd-tbl .pmp-stage{white-space:nowrap}
+.fnd-tbl .fnd-fund-l{flex-wrap:nowrap;font-size:9px}
+.fnd-tbl .fnd-steps{max-width:100%}
+.fnd-tbl .pmp-stage{display:inline-flex;align-items:center;gap:4px}
+.fnd-tbl td:nth-child(13){white-space:normal}
+.fnd-tbl .fnd-wait{max-width:150px;white-space:normal;line-height:1.35;text-wrap:balance}
+.fnd-tbl td:last-child{overflow:hidden;padding-left:4px;padding-right:6px;text-align:center}
+.fnd-tbl .fnd-x>td{height:auto;overflow:visible;white-space:normal;text-overflow:clip}
+
+/* Funding accordion: only its content folds; all existing header controls stay live. */
+.fnd-card .fnd-head{flex-wrap:wrap;row-gap:8px;overflow:visible;cursor:pointer;user-select:none}
+.fnd-card .fnd-head .fnd-title{min-width:0;white-space:nowrap}
+.fnd-card .fnd-head #fnd-note{margin-left:auto}
+.fnd-card .fnd-head .fnd-unhide{margin-left:0}
+.fnd-card .fnd-head>.acc-caret:last-child{flex:0 0 26px;margin-left:0!important}
+#fnd-acc-body{min-width:0}
+@media(max-width:760px){
+  .fnd-card .fnd-head .fnd-title{order:initial;flex:1 1 220px;flex-basis:220px}
+  .fnd-card .fnd-head #fnd-note{flex-basis:100%;text-align:right}
+}
+@media(prefers-reduced-motion:reduce){.fnd-card .acc-caret{transition:none}}

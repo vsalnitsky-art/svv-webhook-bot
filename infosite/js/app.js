@@ -5446,6 +5446,14 @@
      Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
      монету ЛИШЕ для цього користувача (`fund_hide`), у боті вона лишається. */
   var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set() };
+  var FND_ACC = "vsv_fnd_acc_open";
+  function fndAccOpen() { try { return localStorage.getItem(FND_ACC) !== "0"; } catch (e) { return true; } }
+  function fndAccApply() {
+    var on = fndAccOpen(), body = $("#fnd-acc-body"), head = $("#fnd-head");
+    if (body) body.style.display = on ? "" : "none";
+    if (head) head.setAttribute("aria-expanded", on ? "true" : "false");
+  }
+  function fndAccToggle() { try { localStorage.setItem(FND_ACC, fndAccOpen() ? "0" : "1"); } catch (e) {} fndAccApply(); }
   var FND_STAGES = { watch: "👁 спостереження", accum: "📥 накопичення", pre: "⚡ перед-сигнал",
     entry: "🎯 вхід", brk: "📉 після зламу", pull: "↩ відкат", pentry: "⚡ вхід продовження",
     sqz: "🚀 після сквізу", sexh: "🔥 виснаження", sentry: "⚡ вхід на виснаженні",
@@ -5690,6 +5698,7 @@
     var card = $("#fnd-card"), tb = $("#fnd-body"); if (!card || !tb) return;
     var on = FND.show && pOk("sec_signals") && FND.meta;
     card.style.display = on ? "" : "none";
+    fndAccApply();
     if (!on) return;
     var m = FND.meta || {}, rows = FND.rows || [];
     var sig = JSON.stringify(rows.map(function (r) { return [r.symbol, r.stage, r.rate, r.fmax, r.next_ms, r.m, r.score, r.trade && [r.trade.entry, r.trade.r], r.since, r.repeat, r.f_1h, r.parts, r.pump && [r.pump.stage, r.pump.pre, r.pump.exh], FND.open.has(r.symbol) && r.spark]; })) + "|" + (m.enabled === false);
@@ -5725,6 +5734,8 @@
   setInterval(function () { if (!document.hidden && FND.show) loadFund(); }, 15000);
   document.addEventListener("click", function (e) {
     if (!e.target.closest) return;
+    var ah = e.target.closest("#fnd-head");
+    if (ah && !e.target.closest("button,a,input,select,label")) { fndAccToggle(); return; }
     var ib = e.target.closest("#fnd-info-btn");
     if (ib) { var box = $("#fnd-info"); if (box) { box.hidden = !box.hidden; ib.setAttribute("aria-expanded", box.hidden ? "false" : "true"); ib.classList.toggle("on", !box.hidden); } return; }
     var del = e.target.closest("[data-fndhide]");
@@ -5735,6 +5746,11 @@
       return;
     }
     if (e.target.closest("#fnd-unhide")) { saveMine({ fund_unhide_all: true }).then(function () { FND.sig = ""; loadFund(); }); }
+  });
+  document.addEventListener("keydown", function (e) {
+    var h = e.target && e.target.closest ? e.target.closest("#fnd-head") : null;
+    if (!h || e.target !== h || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault(); fndAccToggle();
   });
   /* один клік — графіки фандінгу (з затримкою, щоб подвійний клік не перемикав двічі), подвійний — головний графік */
   var fndClickT = null;
