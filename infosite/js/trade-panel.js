@@ -165,8 +165,7 @@
       return '<button type="button" class="tp-book' + (TP.book === b ? " on" : "") + '" data-tpbook="' + b + '">' + (b === "paper" ? "Test" : "Real") + "</button>";
     }).join("") + "</div>" : '<div class="tp-books one"><span class="tp-book on">' + (TP.book === "paper" ? "Test" : "Real") + "</span></div>";
     panel.innerHTML =
-      '<div class="tp-head"><span class="tp-title"><span>Заявка</span> <b>' + esc(sym()) + '</b></span><button type="button" class="tp-x" data-tpclose title="Закрити панель" aria-label="Закрити панель">✕</button></div>' +
-      bookSeg +
+      '<div class="tp-head"><span class="tp-title"><span>Заявка</span> <b>' + esc(sym()) + '</b></span>' + bookSeg + '<button type="button" class="tp-x" data-tpclose title="Закрити панель" aria-label="Закрити панель">✕</button></div>' +
       '<div class="tp-sides"><button type="button" class="tp-side sell' + (TP.side === "SHORT" ? " on" : "") + '" data-tpside="SHORT"><span>Продати</span><b data-tp-bid>—</b></button>' +
       '<button type="button" class="tp-side buy' + (TP.side === "LONG" ? " on" : "") + '" data-tpside="LONG"><span>Купити</span><b data-tp-ask>—</b></button></div>' +
       '<div class="tp-kinds">' + kindTab("market", "Ринок") + kindTab("limit", "Ліміт") + "</div>" +
