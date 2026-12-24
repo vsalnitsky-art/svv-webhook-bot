@@ -310,3 +310,34 @@
   };
   Object.keys(T).forEach(function (k) { Object.keys(T[k]).forEach(function (l) { (D[l] = D[l] || {})[k] = T[k][l]; }); });
 })();
+
+
+/* 24.12: the authentication introduction keeps one sentence per visual line. */
+(function (w) {
+  var D = w.VSV_I18N_DICTIONARIES || (w.VSV_I18N_DICTIONARIES = {});
+  var T = {
+    "Рішення завжди за вами.": {
+      en: "The decision is always yours.", ru: "Решение всегда за вами.", pl: "Decyzja zawsze należy do Ciebie.", de: "Die Entscheidung liegt immer bei Ihnen.", es: "La decisión siempre es tuya."
+    },
+    "VSV не думає замість вас і не обіцяє легких грошей — він перевіряє ваш задум фактами ринку: структурою, обсягом, ліквідністю.": {
+      en: "VSV doesn't think for you and doesn't promise easy money — it tests your idea against market facts: structure, volume, liquidity.",
+      ru: "VSV не думает вместо вас и не обещает лёгких денег — он проверяет ваш замысел фактами рынка: структурой, объёмом, ликвидностью.",
+      pl: "VSV nie myśli za Ciebie i nie obiecuje łatwych pieniędzy — sprawdza Twój pomysł faktami rynkowymi: strukturą, wolumenem, płynnością.",
+      de: "VSV denkt nicht für Sie und verspricht kein schnelles Geld — es prüft Ihre Idee an den Fakten des Marktes: Struktur, Volumen, Liquidität.",
+      es: "VSV no piensa por ti ni promete dinero fácil: contrasta tu idea con los hechos del mercado — estructura, volumen, liquidez."
+    },
+    "Ринок винагороджує не тих, хто вгадує, а тих, хто має систему, тримає дисципліну й відповідає за кожен свій вибір.": {
+      en: "The market rewards not those who guess, but those who have a system, keep their discipline and own every choice they make.",
+      ru: "Рынок вознаграждает не тех, кто угадывает, а тех, у кого есть система, кто держит дисциплину и отвечает за каждый свой выбор.",
+      pl: "Rynek nagradza nie tych, którzy zgadują, lecz tych, którzy mają system, zachowują dyscyplinę i odpowiadają za każdy swój wybór.",
+      de: "Der Markt belohnt nicht die, die raten, sondern die, die ein System haben, diszipliniert bleiben und für jede ihrer Entscheidungen einstehen.",
+      es: "El mercado no premia a quien adivina, sino a quien tiene un sistema, mantiene la disciplina y responde de cada una de sus decisiones."
+    },
+    "VSV створено саме для такого шляху.": {
+      en: "VSV is built for exactly that path.", ru: "VSV создан именно для такого пути.", pl: "VSV powstał właśnie dla takiej drogi.", de: "VSV ist genau für diesen Weg gemacht.", es: "VSV está hecho precisamente para ese camino."
+    }
+  };
+  Object.keys(T).forEach(function (k) {
+    Object.keys(T[k]).forEach(function (lang) { (D[lang] = D[lang] || {})[k] = T[k][lang]; });
+  });
+})(typeof window !== "undefined" ? window : globalThis);

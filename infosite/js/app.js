@@ -5242,8 +5242,6 @@
     if (hd) txt(hd.t, hd.p, "SWEEP · голова · " + locHM(hd.t), "#2962ff", up);
     if (ms) txt(ms.t, ms.p, "MSS · злам L1 · " + locHM(ms.t), col, dn);
     if (times.retest && r.qml) txt(times.retest, r.qml, "Ретест · " + locHM(times.retest), "#35c5d3", up);
-    // 🧮 16.12: сетап / угода ПРОТИ банера VSV-Trend — попередження над об'єктом позиції (pos.warn)
-    var trd = r.trend || r.trend_now;
     if (p.tp1) items.push({ type: "hline", t1: (h1 || {}).t || 0, p1: p.tp1, color: "#00bcd4", label: p.tp1_kind === "mid" ? "TP1 · 50% — ½ QML→точка 4 (проти тренду)" : "TP1 · 50% — точка 4", dir: dn });
     /* 13.12: TP2 у QM не використовується — ціль позиції = TP1 (далі БЗ + трейл ШІ) */
     var tp2 = p.tp1 || p.tgt;
@@ -5251,7 +5249,6 @@
     if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
       pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: tp2, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
-      if (trd === "against") pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½";
     }
     return { items: items, pos: pos };
   }
