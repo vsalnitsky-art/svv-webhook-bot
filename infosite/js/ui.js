@@ -11,7 +11,7 @@
   });
 
   function mainNavTarget(href) {
-    if (!/^#(iw-layout|sig-show|pp-card)$/.test(href || "")) return null;
+    if (!/^#(iw-layout|sig-show|fnd-card|pp-card)$/.test(href || "")) return null;
     var target = document.getElementById(href.slice(1));
     /* Коли P&L вбудований у Trade Manager, навігація веде до видимої шапки
        саме цього контейнера. Стан і вибір рахунку змінює наявний app.js. */

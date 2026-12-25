@@ -1149,7 +1149,7 @@
       
       var nc = $("#nav-cabinet"); if (nc) { nc.href = botUrl("/cabinet?from=info"); nc.hidden = false; }
       el.innerHTML =
-        '<a class="who" href="' + botUrl("/cabinet?from=info") + '" title="Мій термінал">👤 ' +
+        '<a class="who" href="' + botUrl("/cabinet?from=info") + '" title="Мій кабінет">👤 ' +
           esc(me.email || "") + (me.is_admin ? " · адмін" : "") + '</a>' +
         '<a href="#" class="lo">Вихід</a>';
     } else {
@@ -5725,6 +5725,7 @@
     var card = $("#fnd-card"), tb = $("#fnd-body"); if (!card || !tb) return;
     var on = FND.show && pOk("sec_signals") && FND.meta;
     card.style.display = on ? "" : "none";
+    var nav = $("#nav-funding"); if (nav) nav.hidden = !on;
     fndAccApply();
     if (!on) return;
     var m = FND.meta || {}, rows = FND.rows || [];
