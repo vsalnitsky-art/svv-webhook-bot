@@ -5437,16 +5437,16 @@
 
 
   /* ── 🎢 23.12: Пампометр — етап пампу монети в таблиці Funding-моніторингу ── */
-  var PMP_UA = { pre: ["🟡", "перед пампом", "warn"], ignite: ["🚀", "старт пампу", "pos"], pump: ["📈", "памп іде", "pos"],
-                 exhaust: ["🔥", "виснаження", "neg"], drop: ["📉", "розворот", "muted"] };
+  var PMP_UA = { pre: ["i-clock-plain", "перед пампом", "warn"], ignite: ["i-pump", "старт пампу", "pos"], pump: ["i-trend", "памп іде", "pos"],
+                 exhaust: ["i-flask", "виснаження", "neg"], drop: ["i-undo", "розворот", "muted"] };
   function fndPump(p) {
     var x = p && PMP_UA[p.stage];
     if (!x) return '<span class="muted" title="' + esc("Етапу пампу зараз немає") + '">—</span>';
     var v = (p.stage === "pre" || p.stage === "ignite") ? p.pre : p.exh;
     var tip = x[1] + ((p.parts || []).length ? " · " + p.parts.join(" · ") : "");
-    var bar = v == null ? "" : '<br><span class="pmp-bar ' + (p.stage === "pre" || p.stage === "ignite" ? "pre" : "exh") + '"><i style="width:' +
-      Math.max(0, Math.min(100, Number(v) || 0)) + '%"></i></span> <small class="num">' + Number(v).toFixed(0) + "</small>";
-    return '<span class="pmp-stage ' + x[2] + '" title="' + esc(tip) + '">' + x[0] + " <span>" + esc(x[1]) + "</span></span>" + bar;
+    var bar = v == null ? "" : '<span class="pmp-meter"><span class="pmp-bar ' + (p.stage === "pre" || p.stage === "ignite" ? "pre" : "exh") + '"><i style="width:' +
+      Math.max(0, Math.min(100, Number(v) || 0)) + '%"></i></span><small class="num">' + Number(v).toFixed(0) + "</small></span>";
+    return '<span class="pmp-stage ' + x[2] + '" title="' + esc(tip) + '">' + uiIcon(x[0], "pmp-ic") + "<span>" + esc(x[1]) + "</span></span>" + bar;
   }
 
   /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
@@ -5613,38 +5613,42 @@
     var sh = r.crowd === "SHORT" ? 1 - b : b;
     return '<span title="' + esc("Частка рахунків натовпу (Long/Short ratio Bybit)") + '">' + Math.round(sh * 100) + "%</span><br><small class=\"muted\">" + esc(r.crowd || "") + "</small>";
   }
+  function fndMiniIcon(id) { return uiIcon(id, "fnd-ic"); }
+  function fndPending(tip) {
+    return '<span class="muted fnd-why fnd-pending" title="' + esc(tip || "Свічки 15m ще не завантажені") + '">' + fndMiniIcon("i-clock-plain") + "<span>15m</span></span>";
+  }
   function fndStruct(r) {
     var short = r.side === "SHORT";
     if (r.sqz && r.sqz_v) {
       var q = r.sqz_v;
-      if (fndN(q.ext) == null) return '<span class="muted fnd-why">⏳ 15m</span>';
-      var c = ['<span title="' + esc(short ? "вершина сквізу (стоп — за нею)" : "дно сквізу (стоп — за ним)") + '">' + (short ? "⤒ " : "⤓ ") + qmFp(q.ext) + " · " + (q.no_ext || 0) + " <span>св.</span></span>"];
-      if (fndN(q.pump_exh) != null) c.push('<span class="' + (q.exh_src === "pump" ? "warn" : "muted") + '" title="' + esc("Пампометр: бал виснаження") + '">🎢 ' + Number(q.pump_exh).toFixed(0) + "</span>");
-      c.push(q.mss ? '<span class="pos" title="' + esc("злам 15m за рівнем") + '">✓ <span>злам</span> ' + qmFp(q.mss_level) + "</span>"
-        : '<span class="muted" title="' + esc("вхід — закриття 15m за рівнем зламу") + '"><span>злам</span> ' + (fndN(q.mss_level) != null ? qmFp(q.mss_level) : "") + "</span>");
+      if (fndN(q.ext) == null) return fndPending();
+      var c = ['<span class="fnd-struct-line" title="' + esc(short ? "вершина сквізу (стоп — за нею)" : "дно сквізу (стоп — за ним)") + '">' + fndMiniIcon(short ? "i-long" : "i-short") + "<span>" + qmFp(q.ext) + " · " + (q.no_ext || 0) + " св.</span></span>"];
+      if (fndN(q.pump_exh) != null) c.push('<span class="fnd-struct-line ' + (q.exh_src === "pump" ? "warn" : "muted") + '" title="' + esc("Пампометр: бал виснаження") + '">' + fndMiniIcon("i-pump") + "<span>" + Number(q.pump_exh).toFixed(0) + "</span></span>");
+      c.push(q.mss ? '<span class="fnd-struct-line pos" title="' + esc("злам 15m за рівнем") + '">' + fndMiniIcon("i-check") + "<span>злам " + qmFp(q.mss_level) + "</span></span>"
+        : '<span class="fnd-struct-line muted" title="' + esc("вхід — закриття 15m за рівнем зламу") + '">' + fndMiniIcon("i-qm-mss") + "<span>злам " + (fndN(q.mss_level) != null ? qmFp(q.mss_level) : "") + "</span></span>");
       return c.join("<br>");
     }
     if (r.post && r.post_v) {
       var v = r.post_v;
-      if (fndN(v.ext) == null) return '<span class="muted fnd-why">⏳ 15m</span>';
-      var a = ['<span title="' + esc("екстремум тренду після зламу") + '">' + (short ? "⤓ " : "⤒ ") + qmFp(v.ext) + "</span>"];
-      if (fndN(v.pull_hi) != null) a.push('<span class="warn" title="' + esc("вершина відкату (стоп — за нею)") + '">↩ ' + qmFp(v.pull_hi) + "</span>");
-      a.push(v.mss_t ? '<span class="pos" title="' + esc("злам відкату — закриття 15m за рівнем") + '">✓ <span>злам</span> ' + qmFp(v.level) + "</span>"
-        : '<span class="muted" title="' + esc("вхід — закриття 15m за рівнем зламу відкату") + '"><span>злам</span> ' + (fndN(v.level) != null ? qmFp(v.level) : "") + "</span>");
+      if (fndN(v.ext) == null) return fndPending();
+      var a = ['<span class="fnd-struct-line" title="' + esc("екстремум тренду після зламу") + '">' + fndMiniIcon(short ? "i-short" : "i-long") + "<span>" + qmFp(v.ext) + "</span></span>"];
+      if (fndN(v.pull_hi) != null) a.push('<span class="fnd-struct-line warn" title="' + esc("вершина відкату (стоп — за нею)") + '">' + fndMiniIcon("i-undo") + "<span>" + qmFp(v.pull_hi) + "</span></span>");
+      a.push(v.mss_t ? '<span class="fnd-struct-line pos" title="' + esc("злам відкату — закриття 15m за рівнем") + '">' + fndMiniIcon("i-check") + "<span>злам " + qmFp(v.level) + "</span></span>"
+        : '<span class="fnd-struct-line muted" title="' + esc("вхід — закриття 15m за рівнем зламу відкату") + '">' + fndMiniIcon("i-qm-mss") + "<span>злам " + (fndN(v.level) != null ? qmFp(v.level) : "") + "</span></span>");
       return a.join("<br>");
     }
     var st = r.st || {};
-    if (fndN(st.ext) == null) return '<span class="muted fnd-why" title="' + esc("Свічки 15m ще не завантажені") + '">⏳ 15m</span>';
+    if (fndN(st.ext) == null) return fndPending("Свічки 15m ще не завантажені");
     var lo = r.side === "LONG";
-    var b = ['<span title="' + esc(lo ? "свічок 15m без нового мінімуму" : "свічок 15m без нового максимуму") + '">' + (lo ? "⤓ " : "⤒ ") + (st.no_ext || 0) + " <span>св.</span></span>"];
-    if (st.sweep) b.push('<span class="warn" title="' + esc("зняття ліквідності за попереднім свінгом") + '">sweep</span>');
-    b.push(st.mss ? '<span class="pos" title="' + esc("злам свінгу 15m (MSS)") + '">✓ MSS</span>'
-      : '<span class="muted" title="' + esc("MSS: закриття 15m за рівнем") + '">MSS ' + (fndN(st.mss_level) != null ? qmFp(st.mss_level) : "") + "</span>");
+    var b = ['<span class="fnd-struct-line" title="' + esc(lo ? "свічок 15m без нового мінімуму" : "свічок 15m без нового максимуму") + '">' + fndMiniIcon(lo ? "i-short" : "i-long") + "<span>" + (st.no_ext || 0) + " св.</span></span>"];
+    if (st.sweep) b.push('<span class="fnd-struct-line warn" title="' + esc("зняття ліквідності за попереднім свінгом") + '">' + fndMiniIcon("i-path") + "<span>sweep</span></span>");
+    b.push(st.mss ? '<span class="fnd-struct-line pos" title="' + esc("злам свінгу 15m (MSS)") + '">' + fndMiniIcon("i-check") + "<span>MSS</span></span>"
+      : '<span class="fnd-struct-line muted" title="' + esc("MSS: закриття 15m за рівнем") + '">' + fndMiniIcon("i-qm-mss") + "<span>MSS " + (fndN(st.mss_level) != null ? qmFp(st.mss_level) : "") + "</span></span>");
     return b.slice(0, 2).join(" · ") + "<br><small>" + b.slice(2).join(" · ") + "</small>";
   }
   function fndVol(r) {
     var vx = fndN(r.vol_x), pr = fndN(r.press);
-    if (vx == null && pr == null) return '<span class="muted fnd-why" title="' + esc("Свічки 15m ще не завантажені") + '">⏳ 15m</span>';
+    if (vx == null && pr == null) return fndPending("Свічки 15m ще не завантажені");
     return '<span title="' + esc("Обсяг останньої свічки 15m від середнього") + '">' + (vx != null ? "×" + vx.toFixed(1) : "") + "</span>" +
       (pr != null ? '<br><small class="' + (pr > 0 ? "pos" : pr < 0 ? "neg" : "muted") + '" title="' + esc("Тиск свічок: + покупці, − продавці (оцінка)") + '">' + (pr > 0 ? "+" : "") + pr.toFixed(2) + "</small>" : "");
   }
@@ -5683,9 +5687,9 @@
   function fndRow(r) {
     var m = r.m || {}, sd = r.side === "LONG", open = FND.open.has(r.symbol);
     return '<tr class="fnd-row st-' + esc(r.stage || "") + " " + (sd ? "qm-long" : "qm-short") + (open ? " open" : "") + '" data-sym="' + esc(r.symbol) + '">' +
-      '<td class="sym"><span class="rec-symw"><span class="fnd-caret">' + (open ? "▾" : "▸") + "</span>" + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
+      '<td class="sym"><span class="rec-symw"><span class="fnd-caret">' + uiIcon("i-chevron", "fnd-caret-ic") + "</span>" + coinIcon(r.symbol) + '<span class="rec-sym">' + tvSym(r.symbol) + "</span></span><br><small class=\"muted\">" +
         (r.sqz ? "<span>після сквізу</span>" : r.post ? "<span>після зламу</span>" : "<span>натовп</span> " + esc(r.crowd || "")) + " → " + tradeSideHtml(r.side, true) + "</small></td>" +
-      "<td>" + fndSteps(r) + (r.repeat ? ' <small class="warn">🔁' + r.repeat + "</small>" : "") + '<br><small class="muted">' + esc(FND_UA[r.stage] || r.stage_ua || "") + "</small></td>" +
+      "<td>" + fndSteps(r) + (r.repeat ? '<small class="warn fnd-repeat" title="Повтор сценарію">' + uiIcon("i-redo", "fnd-ic") + "<span>" + r.repeat + "</span></small>" : "") + '<br><small class="muted">' + esc(FND_UA[r.stage] || r.stage_ua || "") + "</small></td>" +
       "<td>" + fndFund(r) + "</td>" +
       '<td class="r"><span class="fnd-next" data-next="' + (Number(r.next_ms) || 0) + '">' + (r.next_ms ? fndLeft(r.next_ms) : "") + "</span></td>" +
       '<td class="r">' + fndWinTxt(m.oi_1h, m.oi_0, m.span, 3600, 1) + "<br><small>" + fndWinTxt(m.oi_4h, m.oi_1h != null ? m.oi_0 : null, m.span, 14400, 1) + "</small></td>" +
@@ -5698,7 +5702,7 @@
       "<td>" + fndPump(r.pump) + "</td>" +
       "<td>" + fndEntry(r) + "</td>" +
       '<td class="r pp-timer" data-since="' + Math.floor(r.since || 0) + '">' + (r.since ? ppTimer(r.since) : "") + "</td>" +
-      '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)">✕</button></td></tr>' +
+      '<td class="r"><button type="button" class="fnd-del" data-fndhide="' + esc(r.symbol) + '" title="Прибрати монету лише для себе (у боті вона лишається)" aria-label="Прибрати монету з моніторингу">' + uiIcon("i-x") + '</button></td></tr>' +
       (open ? fndCharts(r) : "");
   }
   function fndRender() {
