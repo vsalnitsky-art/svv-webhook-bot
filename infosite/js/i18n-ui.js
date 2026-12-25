@@ -381,3 +381,6 @@
 "сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"el squeeze pasó sin nosotros — después, agotamiento: el máximo no se renueva en ≥ 3 velas de 15m y Fase del impulso no indica movimiento vivo"
 }};
 w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(D).forEach(function(l){var x=w.VSV_I18N_DICTIONARIES[l]=w.VSV_I18N_DICTIONARIES[l]||{};Object.keys(D[l]).forEach(function(k){x[k]=D[l][k];});});})(typeof window!=='undefined'?window:globalThis);
+
+/* 25.12: єдиний підпис особистого розділу в меню та заголовку вкладки. */
+(function(w){var T={en:"My terminal",ru:"Мой терминал",pl:"Mój terminal",de:"Mein Terminal",es:"Mi terminal"};w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(T).forEach(function(l){var x=w.VSV_I18N_DICTIONARIES[l]=w.VSV_I18N_DICTIONARIES[l]||{};x["Мій термінал"]=T[l];});})(typeof window!=='undefined'?window:globalThis);

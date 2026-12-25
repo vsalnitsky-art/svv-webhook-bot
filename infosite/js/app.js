@@ -1149,7 +1149,7 @@
       
       var nc = $("#nav-cabinet"); if (nc) { nc.href = botUrl("/cabinet?from=info"); nc.hidden = false; }
       el.innerHTML =
-        '<a class="who" href="' + botUrl("/cabinet?from=info") + '" title="Мій кабінет">👤 ' +
+        '<a class="who" href="' + botUrl("/cabinet?from=info") + '" title="Мій термінал">👤 ' +
           esc(me.email || "") + (me.is_admin ? " · адмін" : "") + '</a>' +
         '<a href="#" class="lo">Вихід</a>';
     } else {
@@ -4591,7 +4591,7 @@
   function setDocTitle() {
     if (!IW_TITLE_USER) return;
     var tr = (window.VSV_I18N && VSV_I18N.translate) ? VSV_I18N.translate : function (x) { return x; };
-    document.title = IW_TITLE_USER + " - " + tr("Мій кабінет");
+    document.title = IW_TITLE_USER + " - " + tr("Мій термінал");
   }
   document.addEventListener("vsv:language", setDocTitle);
   document.addEventListener("vsv:language", function () { try { if (IW.prim && IW.prim._req) IW.prim._req(); } catch (e) {} });
