@@ -1511,6 +1511,7 @@ body.pp-none .pm-pp{display:none!important}
 .iw-zdata .zd-ic i:last-child{width:12px}
 .iw-zdata.on{color:#35c5d3;border-color:#35c5d3;background:color-mix(in srgb,#35c5d3 10%,transparent)}
 .iw-zdata.on .zd-ic i{opacity:1}
+#iw-layers-top .iw-zdata{height:26px;min-height:26px;margin-left:0;padding:0 7px;border-radius:4px;font:600 9px var(--mono)}
 
 /* 16.12: кнопка QM — стан монети (сетап / угода / історія / немає) */
 .iw-layers-top .ly-qm{position:relative;display:inline-flex;align-items:center;gap:5px;padding:0 8px}
@@ -2814,8 +2815,9 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
   white-space:normal;
   overflow-wrap:anywhere;
 }
-#pp-open .lv-under,#pp-open .lv-tag.lv-user{display:none}
+#pp-open .lv-under,#pp-open .lv-tag{display:none}
 #pp-open .lv-stop>span:first-child{display:none}
+#pp-open .pp-lvl-bot{color:var(--accent-2);border-color:color-mix(in srgb,var(--accent-2) 42%,var(--line));background:color-mix(in srgb,var(--accent-2) 7%,var(--bg2))}
 #pp-open .pp-bot-cell{padding-left:3px;padding-right:3px;text-align:center}
 #pp-open .pp-actions{min-width:0;padding-left:3px;white-space:nowrap;text-align:right}
 #pp-open .pp-actions .ut-act{margin-left:3px}

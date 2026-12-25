@@ -1592,11 +1592,14 @@
       (ANOM_LAYER_ON && pOk("ly_anom") ? '<button type="button" data-layer="show_anom" class="ly-anom ' + (IW.show_anom ? "on" : "") + '" title="⚠ Сетапи на вхід за аномаліями обсягу (ті самі, що в Telegram): B — Buy / LONG, S — Sell / SHORT. Маркери накопичуються з моменту, коли інструмент узято на моніторинг (графік із цим шаром, Пружини або підписки).">⚠ Сигнали</button>' : "");
     // 14.12: структура графіка — у ВЕРХНЬОМУ ряду, поруч із Long / Short
     var top = $("#iw-layers-top");
-    if (top) top.innerHTML =
-      (pOk("ly_struct") ? '<button type="button" data-layer="show_struct" class="ly-struct ' + (IW.show_struct ? "on" : "") + '" title="Структура — CHoCH / BOS (зміна і продовження структури ринку)">CHoCH/BOS</button>' : "") +
-      (pOk("ly_hl") ? hlCtl() : "") +
-      (pOk("ly_shl") ? shlCtl() : "") +
-      (pOk("sec_signals") ? qmBtn() : "");
+    if (top) {
+      top.innerHTML =
+        (pOk("ly_struct") ? '<button type="button" data-layer="show_struct" class="ly-struct ' + (IW.show_struct ? "on" : "") + '" title="Структура — CHoCH / BOS (зміна і продовження структури ринку)">CHoCH/BOS</button>' : "") +
+        (pOk("ly_hl") ? hlCtl() : "") +
+        (pOk("ly_shl") ? shlCtl() : "") +
+        (pOk("sec_signals") ? qmBtn() : "");
+      zdBtnPlace();
+    }
     liqUi();
   }
 
@@ -3086,11 +3089,17 @@
   /* 14.12: кнопка POC (+ дні і TF) — у ШАПЦІ графіка, одразу за Premium/Discount.
      Вузол один і той самий (обробники делеговані на document), тож шапка, що
      перемальовується, просто ставить його у свій слот. */
+  function zdBtnPlace() {
+    var zd = IW.zdBtn || (IW.zdBtn = document.getElementById("iw-zdata")), top = document.getElementById("iw-layers-top");
+    if (!zd || !top) return;
+    var qm = top.querySelector('[data-layer="show_qm"]');
+    if (qm) { if (zd.parentNode !== top || zd.previousElementSibling !== qm) qm.insertAdjacentElement("afterend", zd); }
+    else if (zd.parentNode !== top) top.appendChild(zd);
+    zd.hidden = false; zdBtnPaint();
+  }
   function pocCtlPlace(h) {
     var ctl = IW.pocCtl || (IW.pocCtl = document.getElementById("iw-poc-ctl"));
-    var zd = IW.zdBtn || (IW.zdBtn = document.getElementById("iw-zdata"));
-    var zs = document.getElementById("iw-zd-slot");
-    if (zd && zs && zs.parentNode === h) { zs.parentNode.replaceChild(zd, zs); zd.hidden = false; zdBtnPaint(); }
+    zdBtnPlace();
     if (!ctl) return;
     var slot = document.getElementById("iw-poc-slot");
     if (slot && slot.parentNode === h) { slot.parentNode.replaceChild(ctl, slot); ctl.classList.add("in-head"); }
@@ -3123,13 +3132,12 @@
        переноситься в нову розмітку, а незмінна шапка не чіпається взагалі. */
     var headHtml = '<span class="iw-title' + mmCls(sym) + '" title="' + esc(mmTip(sym)) + '">' + tvSym(sym, !!(c.src && c.src !== "ext")) + "</span>" +
       (IW.view ? '<span class="iw-peek" title="Монета відкрита подвійним кліком із таблиці. Вихід із повного екрана (Esc / ✕ / подвійний клік) повертає вашу монету.">' + esc(viewSrcLabel(IW.viewSrc)) + '</span>' : "") +
-      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? '<span id="iw-poc-slot"></span>' + pocBadge(c.poc, c.poc_state) : "") + '<span id="iw-zd-slot"></span>' +
+      '<span class="iw-px' + dirCls(sym) + '">' + (px ? fmtPrice(px) : "—") + "</span>" + decHead(sym) + (pOk("ly_pd") ? pdBadge(c.pd) : "") + (pOk("ly_poc") ? '<span id="iw-poc-slot"></span>' + pocBadge(c.poc, c.poc_state) : "") +
       (c.src === "ext" ? '<span class="bdg warn ext-badge" title="Поза WATCHLIST бота — розрахунок окремим потоком">🛰 NOT IN BOT</span>' : "");
     var keepLg = document.getElementById("tv-ohlc"), keepCoin = document.getElementById("iw-head-coin");
     var _pc = IW.pocCtl || document.getElementById("iw-poc-ctl");
     if (h._headSig !== headHtml || !keepLg || keepLg.parentNode !== h || !keepCoin || keepCoin.parentNode !== h ||
-        (_pc && pOk("ly_poc") && _pc.parentNode !== h) ||
-        ((IW.zdBtn || document.getElementById("iw-zdata")) && (IW.zdBtn || document.getElementById("iw-zdata")).parentNode !== h)) {
+        (_pc && pOk("ly_poc") && _pc.parentNode !== h)) {
       h.innerHTML = headHtml;
       h._headSig = headHtml;
       if (!keepCoin || keepCoin.getAttribute("data-coin") !== sym) {
@@ -4246,10 +4254,17 @@
       return '<span class="pp-st ' + esc(c.cls || "mute") + '" title="' + esc(c.tip || "") + '">' + esc(c.text || "") + "</span>";
     }).join("");
   }
+  function ppLvlBotChip(p) {
+    var L = p && p.lvl, auto = p && p.manual_sl_src === "auto";
+    if (L) ["sl", "tp1", "tp2", "stop"].forEach(function (k) {
+      if (L[k] && L[k].src && L[k].src !== "user") auto = true;
+    });
+    return auto ? '<span class="pp-st pp-lvl-bot" title="SL / TP · Рівень виставив бот">бот</span>' : "";
+  }
   function ppAlertCell(p) {
-    var st = ppStateChips(p), sb = ppSbrChip(p);
-    if (!st && !sb) return '<td class="nw"><span class="muted">—</span></td>';
-    return '<td class="pp-state">' + sb + st + "</td>";
+    var st = ppStateChips(p), sb = ppSbrChip(p), lb = ppLvlBotChip(p);
+    if (!st && !sb && !lb) return '<td class="nw"><span class="muted">—</span></td>';
+    return '<td class="pp-state">' + sb + lb + st + "</td>";
   }
   function ppSbrChip(p) {
     var h = ppSbrCell(p); var m = h.match(/^<td class="nw">([\s\S]*)<\/td>$/);
