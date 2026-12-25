@@ -341,3 +341,43 @@
     Object.keys(T[k]).forEach(function (lang) { (D[lang] = D[lang] || {})[k] = T[k][lang]; });
   });
 })(typeof window !== "undefined" ? window : globalThis);
+
+
+/* 26.12: професійна назва фази руху в Funding */
+(function(w){var D={
+"en":{
+"Фаза імпульсу":"Momentum phase",
+"Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот":"Momentum phase: the coin's move stage — before the pump, start, pump in progress, exhaustion, reversal",
+"Фаза імпульсу: бал виснаження":"Momentum phase: exhaustion score",
+"Фаза імпульсу показує виснаження":"Momentum phase shows exhaustion",
+"сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"the squeeze happened without us — next is exhaustion: the top is not updated for ≥ 3 15m candles and Momentum phase does not say the move is alive"
+},
+"ru":{
+"Фаза імпульсу":"Фаза импульса",
+"Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот":"Фаза импульса: этап движения монеты — перед пампом, старт, памп идёт, истощение, разворот",
+"Фаза імпульсу: бал виснаження":"Фаза импульса: оценка истощения",
+"Фаза імпульсу показує виснаження":"Фаза импульса показывает истощение",
+"сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"сквиз прошёл без нас — далее истощение: вершина не обновляется ≥ 3 свечи 15m, Фаза импульса не сообщает о живом движении"
+},
+"pl":{
+"Фаза імпульсу":"Faza impulsu",
+"Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот":"Faza impulsu: etap ruchu monety — przed pompą, start, pompa trwa, wyczerpanie, odwrócenie",
+"Фаза імпульсу: бал виснаження":"Faza impulsu: wynik wyczerpania",
+"Фаза імпульсу показує виснаження":"Faza impulsu pokazuje wyczerpanie",
+"сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"squeeze przeszedł bez nas — dalej wyczerpanie: szczyt nie odnawia się ≥ 3 świece 15m, Faza impulsu nie mówi «ruch żywy»"
+},
+"de":{
+"Фаза імпульсу":"Impulsphase",
+"Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот":"Impulsphase: Bewegungsphase des Coins — vor dem Pump, Start, Pump läuft, Erschöpfung, Umkehr",
+"Фаза імпульсу: бал виснаження":"Impulsphase: Erschöpfungswert",
+"Фаза імпульсу показує виснаження":"Impulsphase zeigt Erschöpfung",
+"сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"der Squeeze lief ohne uns — als Nächstes Erschöpfung: das Hoch steigt ≥ 3 15m-Kerzen nicht mehr, die Impulsphase meldet keine lebendige Bewegung"
+},
+"es":{
+"Фаза імпульсу":"Fase del impulso",
+"Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот":"Fase del impulso: etapa del movimiento de la moneda — antes del pump, inicio, pump en curso, agotamiento, reversión",
+"Фаза імпульсу: бал виснаження":"Fase del impulso: puntuación de agotamiento",
+"Фаза імпульсу показує виснаження":"Fase del impulso muestra agotamiento",
+"сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»":"el squeeze pasó sin nosotros — después, agotamiento: el máximo no se renueva en ≥ 3 velas de 15m y Fase del impulso no indica movimiento vivo"
+}};
+w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(D).forEach(function(l){var x=w.VSV_I18N_DICTIONARIES[l]=w.VSV_I18N_DICTIONARIES[l]||{};Object.keys(D[l]).forEach(function(k){x[k]=D[l][k];});});})(typeof window!=='undefined'?window:globalThis);

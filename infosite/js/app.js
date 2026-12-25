@@ -4226,10 +4226,11 @@
     var roi = n.roi_pct != null ? (n.roi_pct >= 0 ? "+" : "−") + Math.abs(Number(n.roi_pct)).toFixed(2) + "%" : ppPct(pc);
     var usdT = function (v) { v = Number(v || 0); return (typeof PP === "undefined" || PP.shown) ? (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2) : "••••"; };
     var tip = "PnL з плечем ×" + (z.lev || n.lev || "?") + " і комісіями (" + n.fee_pct + "% / сторону)\nРух ціни (без плеча): " + mv + "\nМаржа $" + Number(z.margin || 0).toFixed(2) + " × " + (z.lev || "?") + "x\nБрутто: " + usdT(n.gross_usd) + "\nКомісії: −$" + Number(n.fees_usd || 0).toFixed(2) + " (вхід + вихід)" + (n.funding_usd != null ? "\nФандінг: " + (Number(n.funding_usd) > 0 ? "−" : "+") + "$" + Math.abs(Number(n.funding_usd)).toFixed(2) + (Number(n.funding_usd) > 0 ? " (сплачено)" : " (отримано)") : "") + "\nНетто, якщо закрити зараз: " + usdT(net) + " → ROI " + roi;
-    return '<td class="r pp-pnl2 ' + ppCls(net) + '" title="' + esc(tip) + '"><b>' + roi + "</b><br>" +
-      '<b class="pp-usd ' + (net >= 0 ? "up" : "dn") + '">' + ppUsd(net) + "</b>" +
-      ' <span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span>" +
-      (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? ' <span class="pp-roi pp-fund" title="Фандінг за час угоди — уже враховано в нетто"><span>фандінг</span> ' + (Number(n.funding_usd) > 0 ? "−" : "+") + (PP.shown ? "$" + Math.abs(Number(n.funding_usd)).toFixed(2) : "••••") + "</span>" : "") + "</td>";
+    return '<td class="r pp-pnl2 ' + ppCls(net) + '" title="' + esc(tip) + '">' +
+      '<span class="pp-pnl-line pp-pnl-roi"><b>' + roi + "</b></span>" +
+      '<span class="pp-pnl-line pp-pnl-main"><b class="pp-usd ' + (net >= 0 ? "up" : "dn") + '">' + ppUsd(net) + "</b>" +
+      '<span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span></span>" +
+      (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? '<span class="pp-pnl-line pp-roi pp-fund" title="Фандінг за час угоди — уже враховано в нетто"><span>фандінг</span> ' + (Number(n.funding_usd) > 0 ? "−" : "+") + (PP.shown ? "$" + Math.abs(Number(n.funding_usd)).toFixed(2) : "••••") + "</span>" : "") + "</td>";
   }
   function ppObMark(p, tf) {
     var o = p["ob" + tf], L = tf.toUpperCase();
@@ -5436,7 +5437,7 @@
   document.addEventListener("vsv:language", function () { if (RDY.rows.length) rdyRender(); });
 
 
-  /* ── 🎢 23.12: Пампометр — етап пампу монети в таблиці Funding-моніторингу ── */
+  /* ── 🎢 23.12: Фаза імпульсу — етап пампу монети в таблиці Funding-моніторингу ── */
   var PMP_UA = { pre: ["i-clock-plain", "перед пампом", "warn"], ignite: ["i-pump", "старт пампу", "pos"], pump: ["i-trend", "памп іде", "pos"],
                  exhaust: ["i-flask", "виснаження", "neg"], drop: ["i-undo", "розворот", "muted"] };
   function fndPump(p) {
@@ -5623,7 +5624,7 @@
       var q = r.sqz_v;
       if (fndN(q.ext) == null) return fndPending();
       var c = ['<span class="fnd-struct-line" title="' + esc(short ? "вершина сквізу (стоп — за нею)" : "дно сквізу (стоп — за ним)") + '">' + fndMiniIcon(short ? "i-long" : "i-short") + "<span>" + qmFp(q.ext) + " · " + (q.no_ext || 0) + " св.</span></span>"];
-      if (fndN(q.pump_exh) != null) c.push('<span class="fnd-struct-line ' + (q.exh_src === "pump" ? "warn" : "muted") + '" title="' + esc("Пампометр: бал виснаження") + '">' + fndMiniIcon("i-pump") + "<span>" + Number(q.pump_exh).toFixed(0) + "</span></span>");
+      if (fndN(q.pump_exh) != null) c.push('<span class="fnd-struct-line ' + (q.exh_src === "pump" ? "warn" : "muted") + '" title="' + esc("Фаза імпульсу: бал виснаження") + '">' + fndMiniIcon("i-pump") + "<span>" + Number(q.pump_exh).toFixed(0) + "</span></span>");
       c.push(q.mss ? '<span class="fnd-struct-line pos" title="' + esc("злам 15m за рівнем") + '">' + fndMiniIcon("i-check") + "<span>злам " + qmFp(q.mss_level) + "</span></span>"
         : '<span class="fnd-struct-line muted" title="' + esc("вхід — закриття 15m за рівнем зламу") + '">' + fndMiniIcon("i-qm-mss") + "<span>злам " + (fndN(q.mss_level) != null ? qmFp(q.mss_level) : "") + "</span></span>");
       return c.join("<br>");
@@ -5661,7 +5662,7 @@
     brk: "дисбаланс знято без сквізу — далі відкат проти тренду ≥ 1·ATR(15m)",
     pull: "далі — вхід продовження: закриття 15m за рівнем зламу відкату, стоп за вершиною відкату",
     pentry: "тінь веде вхід продовження до цілі 2R або стопу (до 24 год)",
-    sqz: "сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Пампометр не каже «рух живий»",
+    sqz: "сквіз пройшов без нас — далі виснаження: вершина ≥ 3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»",
     sexh: "далі — вхід на виснаженні: закриття 15m за рівнем зламу, стоп за вершиною сквізу",
     sentry: "тінь веде вхід на виснаженні до цілі 2R або стопу (до 24 год)"
   };

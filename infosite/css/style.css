@@ -2681,17 +2681,17 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 /* 25.12 final grid correction: content wraps inside its own column; wide desktops show every rail. */
 #pp-open{
   width:100%;
-  min-width:1500px;
+  min-width:1360px;
   table-layout:fixed;
 }
-#pp-open col:nth-child(1){width:8.5%}
-#pp-open col:nth-child(2){width:10%}
+#pp-open col:nth-child(1){width:9%}
+#pp-open col:nth-child(2){width:9%}
 #pp-open col:nth-child(3){width:7%}
 #pp-open col:nth-child(4){width:7%}
-#pp-open col:nth-child(5){width:10%}
-#pp-open col:nth-child(6){width:7%}
-#pp-open col:nth-child(7){width:13%}
-#pp-open col:nth-child(8){width:8%}
+#pp-open col:nth-child(5){width:12%}
+#pp-open col:nth-child(6){width:6.5%}
+#pp-open col:nth-child(7){width:11.5%}
+#pp-open col:nth-child(8){width:8.5%}
 #pp-open col:nth-child(9){width:7%}
 #pp-open col:nth-child(10){width:7%}
 #pp-open col:nth-child(11){width:7%}
@@ -2765,14 +2765,31 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
   line-height:1.25;
 }
 #pp-open .pp-pnl2{white-space:normal;line-height:1.35}
-#pp-open .pp-pnl2>.pp-usd{white-space:nowrap}
-#pp-open .pp-pnl2>.pp-roi{
-  display:inline;
+#pp-open .pp-pnl-line{
+  box-sizing:border-box;
+  display:block;
+  width:100%;
   max-width:100%;
-  white-space:normal;
+  white-space:nowrap;
+  text-align:right;
+}
+#pp-open .pp-pnl-roi{font-size:11px}
+#pp-open .pp-pnl-main{
+  display:flex;
+  align-items:baseline;
+  justify-content:flex-end;
+  flex-wrap:nowrap;
+  gap:3px;
+}
+#pp-open .pp-pnl-main>.pp-usd{flex:0 0 auto;font-size:10.5px;white-space:nowrap}
+#pp-open .pp-pnl-main>.pp-roi{
+  flex:0 0 auto;
+  max-width:none;
+  font-size:9.5px;
+  white-space:nowrap;
   overflow-wrap:normal;
 }
-#pp-open .pp-pnl2>.pp-fund{display:block;margin-top:2px;white-space:normal}
+#pp-open .pp-pnl2>.pp-fund{margin-top:2px;font-size:9.5px;white-space:nowrap}
 #pp-open td.pp-state{min-width:0;white-space:normal;line-height:1.3}
 #pp-open td.pp-state .pp-al,#pp-open td.pp-state .pp-st{
   box-sizing:border-box;
@@ -2797,6 +2814,8 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
   white-space:normal;
   overflow-wrap:anywhere;
 }
+#pp-open .lv-under,#pp-open .lv-tag.lv-user{display:none}
+#pp-open .lv-stop>span:first-child{display:none}
 #pp-open .pp-bot-cell{padding-left:3px;padding-right:3px;text-align:center}
 #pp-open .pp-actions{min-width:0;padding-left:3px;white-space:nowrap;text-align:right}
 #pp-open .pp-actions .ut-act{margin-left:3px}

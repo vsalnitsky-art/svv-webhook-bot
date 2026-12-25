@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css?v=392">
+  <link rel="stylesheet" href="css/style.css?v=393">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -357,7 +357,7 @@
         <p>Монети з екстремальним фандінгом, які веде бот: натовп переповнений в один бік і платить за утримання позицій. Бот стежить за ними до завершення сценарію — проти натовпу (сквіз після зупинки ціни і зламу структури на 15m) або, якщо дисбаланс зник без сквізу, — продовження за натовпом після відкату.</p>
         <ul>
           <li>Етап — де зараз сценарій: спостереження → накопичення дисбалансу → перед-сигнал → вхід → завершено.</li>
-          <li>Сценарії: основний — проти натовпу; <svg class="inline-ic" aria-hidden="true"><use href="#i-trend"/></svg> після зламу — дисбаланс знято, ціна пішла за натовпом, вхід за трендом після відкату; <svg class="inline-ic" aria-hidden="true"><use href="#i-pump"/></svg> після сквізу — ціна пішла проти натовпу без нас, вхід у бік натовпу, коли рух видихнувся (вершина не оновлюється, Пампометр показує виснаження, злам 15m).</li>
+          <li>Сценарії: основний — проти натовпу; <svg class="inline-ic" aria-hidden="true"><use href="#i-trend"/></svg> після зламу — дисбаланс знято, ціна пішла за натовпом, вхід за трендом після відкату; <svg class="inline-ic" aria-hidden="true"><use href="#i-pump"/></svg> після сквізу — ціна пішла проти натовпу без нас, вхід у бік натовпу, коли рух видихнувся (вершина не оновлюється, Фаза імпульсу показує виснаження, злам 15m).</li>
           <li>Фандінг — ставка зараз і зміна за 1 год; смуга від нуля до максимуму, риска — ставка на старті. <svg class="inline-ic" aria-hidden="true"><use href="#i-clock-plain"/></svg> — час до наступної виплати.</li>
           <li>OI і Ціна — зміна за 1 год / 4 год. Поки історії менше — зміна від першого запису з тривалістю, «збір» — даних ще немає.</li>
           <li>Базис — різниця ціни перпа і споту та її зміна за 1 год. Натовп — частка рахунків у бік натовпу (Long/Short ratio).</li>
@@ -369,7 +369,7 @@
         </ul>
         <p class="rec-warn">⚠ Екстремальний фандінг сам по собі — не сигнал. Це інформація для власного аналізу, а не торгова рекомендація.</p>
       </div>
-      <div class="rec-wrap qm-wrap"><table class="pp-tbl fnd-tbl" id="fnd-tbl"><colgroup><col><col><col><col><col><col><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th>Монета</th><th>Етап</th><th>Фандінг</th><th class="r"><span class="th-ic-label"><svg aria-hidden="true"><use href="#i-clock-plain"/></svg><span>До виплати</span></span></th><th class="r">OI 1г / 4г</th><th class="r">Ціна 1г / 4г</th><th class="r" title="Базис: перп проти споту зараз і зміна за 1 год">Базис</th><th class="r" title="Частка рахунків натовпу (Long/Short ratio)">Натовп</th><th title="Структура 15m: свічки без нового екстремуму, sweep, злам (MSS)">Структура 15m</th><th class="r" title="Обсяг останньої свічки 15m від середнього і тиск покупців / продавців">Обсяг / тиск</th><th class="r">Бал</th><th title="Пампометр: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот">Пампометр</th><th>Вхід (тінь)</th><th class="r">У моніторингу</th><th></th></tr></thead><tbody id="fnd-body"><tr><td colspan="15" class="muted">Завантаження…</td></tr></tbody></table></div>
+      <div class="rec-wrap qm-wrap"><table class="pp-tbl fnd-tbl" id="fnd-tbl"><colgroup><col><col><col><col><col><col><col><col><col><col><col><col><col><col><col></colgroup><thead><tr><th>Монета</th><th>Етап</th><th>Фандінг</th><th class="r"><span class="th-ic-label"><svg aria-hidden="true"><use href="#i-clock-plain"/></svg><span>До виплати</span></span></th><th class="r">OI 1г / 4г</th><th class="r">Ціна 1г / 4г</th><th class="r" title="Базис: перп проти споту зараз і зміна за 1 год">Базис</th><th class="r" title="Частка рахунків натовпу (Long/Short ratio)">Натовп</th><th title="Структура 15m: свічки без нового екстремуму, sweep, злам (MSS)">Структура 15m</th><th class="r" title="Обсяг останньої свічки 15m від середнього і тиск покупців / продавців">Обсяг / тиск</th><th class="r">Бал</th><th title="Фаза імпульсу: етап пампу монети — перед пампом, старт, памп іде, виснаження, розворот">Фаза імпульсу</th><th>Вхід (тінь)</th><th class="r">У моніторингу</th><th></th></tr></thead><tbody id="fnd-body"><tr><td colspan="15" class="muted">Завантаження…</td></tr></tbody></table></div>
       </div>
     </section>
     <div id="pp-anchor">
@@ -421,9 +421,9 @@
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=345"></script>
+  <script src="js/i18n-ui.js?v=346"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=399"></script>
+  <script src="js/app.js?v=400"></script>
   <script src="js/chart-pro.js?v=232"></script>
   <script src="js/chart-tools.js?v=288"></script>
   <script src="js/sessions.js?v=3"></script>
