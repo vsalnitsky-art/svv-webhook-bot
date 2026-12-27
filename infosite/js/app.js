@@ -4868,7 +4868,20 @@
       return null;
     }).then(function (d) { banBusy = false; return d; });
   }
+  /* 🔔 28.12: банер VSV-SBR одразу за «SIGNALS BOT» — вигляд чипа VSV · СИНХРОН */
+  function sbrChipRender(it) {
+    MM4_ICONS.sbr = '<path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path class="mm4-signal" d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>';
+    MM4_SHORT.sbr = "SBR";
+    var seg = document.querySelector("#sig-show .sig-segment"); if (!seg) return;
+    var el = $("#sig-sbr");
+    if (!it) { if (el) el.remove(); return; }
+    var h = mm4Chip({ key: "sbr", name: "SBR", on: it.on, data: it.data, dir: it.dir, pct: it.pct });
+    h = h.replace('class="mm4-chip', 'id="sig-sbr" class="mm4-chip sig-sbr');
+    if (el && el.outerHTML === h) return;
+    if (el) el.outerHTML = h; else seg.insertAdjacentHTML("afterend", h);
+  }
   function spbRender(d) {
+    if (d && Object.prototype.hasOwnProperty.call(d, "sbr")) sbrChipRender(d.sbr);
     var card = $("#spb-card");
     /* The bot integrates the terminal without the InfoSite spring banner.
        Its two-row menu metrics still consume the same server payload. */
@@ -5060,7 +5073,7 @@
   document.addEventListener("click", function (e) {
     var fold = e.target.closest ? e.target.closest("#sig-fold-main") : null;
     /* Сегмент джерел розміщений у шапці, проте не є тригером акордеона. */
-    if (fold && e.target.closest(".sig-segment")) fold = null;
+    if (fold && e.target.closest(".sig-segment, #sig-sbr")) fold = null;
     if (fold) { var current = sigPick(SIG_SHOW); sigFoldTo(current, !SIG_FOLD[current]); return; }
     var b = e.target.closest ? e.target.closest("#sig-show .sig-chip[data-sig]") : null; if (!b) return;
     var k = SIG_KINDS.indexOf(b.getAttribute("data-sig")) >= 0 ? b.getAttribute("data-sig") : "vsv";
@@ -5426,7 +5439,8 @@
         '<tr><td colspan="7" class="muted">' + esc(empty) + "</td></tr>";
     });
     var bi = $("#rdy-bias");
-    if (bi) {
+    if (bi) bi.remove();   /* 28.12: банер «Ринок» прибрано */
+    if (false) {
       var b = m.bias || {}, dir = b.dir;
       bi.className = "rdy-bias " + (dir === "LONG" ? "pos" : dir === "SHORT" ? "neg" : "muted");
       bi.title = recT("Напрямок банера готовності бота по всіх монетах");
@@ -5542,9 +5556,9 @@
       (d1 != null ? " · за 1 год " + (d1 > 0 ? "+" : "") + d1.toFixed(3) + " п.п." : "");
     return '<div class="fnd-fund" title="' + esc(tip) + '"><div class="fnd-fund-v"><b class="' + cls(cur) + '">' + fndRate(cur) + "</b>" +
       (d1 != null ? '<span class="fnd-fund-d">' + (d1 > 0 ? "+" : "") + d1.toFixed(3) + "</span>" : "") + "</div>" +
-      '<div class="fnd-fund-bar ' + (cur != null && cur < 0 ? "neg" : "pos") + '"><i style="width:' + w(cur).toFixed(1) + '%"></i>' +
+      '<div class="fnd-fund-bar"><i style="width:' + w(cur).toFixed(1) + '%"></i>' +
       (f0 != null ? '<s style="left:' + w(f0).toFixed(1) + '%"></s>' : "") + "</div>" +
-      '<div class="fnd-fund-l"><span><span>старт</span> <b>' + fndRate(f0) + '</b></span><span><span>макс</span> <b class="' + cls(fx) + '">' + fndRate(fx) + "</b></span></div></div>";
+      '<div class="fnd-fund-l"><span><span>старт</span> <b>' + fndRate(f0) + '</b></span><span><span>макс</span> <b class="fnd-fund-mx ' + cls(fx) + '">' + fndRate(fx) + "</b></span></div></div>";
   }
   /* бал — у вигляді VSV Score: кільце + клас */
   var FND_PART_UA = { funding: "фандінг", oi: "OI", ls: "L/S", price: "ціна / SMC", volume: "обсяг / тиск", liq: "ліквідації (оцінка)", basis: "базис" };

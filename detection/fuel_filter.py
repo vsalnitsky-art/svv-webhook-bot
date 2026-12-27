@@ -6282,6 +6282,19 @@ class FuelFilterDaemon:
                     out[key] = None
         return out
 
+    def sbr_banner(self) -> Dict:
+        """🔔 28.12: банер VSV-SBR для панелі «Показувати сигнали» інфосайту —
+        ЛИШЕ читання `_mm_bias_sbr` (той самий, що банер бота)."""
+        with self._lock:
+            b = dict(getattr(self, '_mm_bias_sbr', {}) or {})
+            on = getattr(self, '_mms_on', None)
+        if on is None:
+            on = bool(b.get('coins'))
+        return {'key': 'sbr', 'name': 'VSV-SBR', 'on': bool(on),
+                'data': bool(b.get('coins')), 'dir': b.get('dir'),
+                'pct': b.get('pct'), 'since': b.get('since'),
+                'coins': b.get('coins') or 0}
+
     def mm4_view(self) -> Dict:
         """🧭 Чотири банери (VSV-Trend · Local · Decision · Готовність) для
         інфосайту — ЛИШЕ читання готових знімків (ті самі `_mm_bias_*`, що

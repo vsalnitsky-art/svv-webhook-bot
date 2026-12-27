@@ -3374,7 +3374,14 @@ def _banners_payload_build(now=None):
         mm4 = _ff.mm4_view() if (_ff is not None and hasattr(_ff, 'mm4_view')) else None
     except Exception:
         mm4 = None
-    p = {'ok': True, 'banners': banners, 'mm4': mm4, 'ts': now}
+    sbr = None
+    try:
+        from detection.fuel_filter import get_fuel_filter
+        _ff = get_fuel_filter()
+        sbr = _ff.sbr_banner() if (_ff is not None and hasattr(_ff, 'sbr_banner')) else None
+    except Exception:
+        sbr = None
+    p = {'ok': True, 'banners': banners, 'mm4': mm4, 'sbr': sbr, 'ts': now}
     _ban_cache['p'] = (now, p)
     return p
 
