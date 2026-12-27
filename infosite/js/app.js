@@ -6061,6 +6061,7 @@
       if (appRevealed) return;
       appRevealed = true;
       document.body.classList.add("app-ready");
+      document.documentElement.classList.remove("vsv-boot");
       document.dispatchEvent(new CustomEvent("vsv:terminal-ready"));
     });
   }

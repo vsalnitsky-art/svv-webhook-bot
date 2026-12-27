@@ -1,5 +1,6 @@
 """27.12: сторінка відкривається, коли з сервера прийшли всі банери; на LOADING — без прокрутки."""
 from pathlib import Path
+import os
 R = Path(__file__).resolve().parent / 'infosite'
 
 
@@ -13,9 +14,21 @@ def test_reveal_waits_for_banners():
 
 def test_no_scrollbar_while_loading():
     css = (R / 'css' / 'style.css').read_text(encoding='utf-8')
-    assert 'html:has(body:not(.app-ready)),body:not(.app-ready){overflow:hidden!important' in css
+    assert 'html.vsv-boot,html.vsv-boot body{overflow:hidden!important' in css
+    # 27.12 (друга правка): :has() не всі браузери перераховують → прокрутка
+    # лишалась заблокованою після старту. Клас знімає сам скрипт.
+    assert ':has(body:not(.app-ready))' not in css
+    # сторінки БОТА підключають цей самий CSS, а класу app-ready у них немає →
+    # будь-яке блокування прокрутки через body:not(.app-ready) вбивало прокрутку бота
+    import re as _re
+    assert not _re.search(r'body:not\(\.app-ready\)[^{]*\{[^}]*overflow', css)
+    base = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'base.html'), encoding='utf-8').read()
+    assert '/info/css/style.css' in base and 'vsv-boot' not in _re.search(r'<html[^>]*>', base).group(0)
     html = (R / 'index.html').read_text(encoding='utf-8')
-    assert '<style>body:not(.app-ready){overflow:hidden}' in html   # ще до завантаження CSS
+    assert 'class="vsv-boot"' in html and '<style>html.vsv-boot,html.vsv-boot body{overflow:hidden}' in html
+    assert 'classList.remove("vsv-boot")},30000)' in html          # запобіжник
+    js = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'infosite', 'js', 'app.js'), encoding='utf-8').read()
+    assert 'document.documentElement.classList.remove("vsv-boot")' in js
 
 
 if __name__ == '__main__':

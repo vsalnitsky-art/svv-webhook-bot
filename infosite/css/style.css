@@ -2970,5 +2970,5 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 }
 
 /* 27.12: поки LOADING — сторінка не прокручується і смуга прокрутки не блимає */
-html:has(body:not(.app-ready)),body:not(.app-ready){overflow:hidden!important;scrollbar-width:none}
-html:has(body:not(.app-ready))::-webkit-scrollbar,body:not(.app-ready)::-webkit-scrollbar{display:none;width:0}
+html.vsv-boot,html.vsv-boot body{overflow:hidden!important;scrollbar-width:none}
+html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:none;width:0}

@@ -13632,3 +13632,17 @@ trade-panel 7 (base.html style 290 · i18n-ui 342).
 - Перевірено в Chromium (?demo=1): у мить відкриття обидві сторони — живі смуги, смуги
   прокрутки під час LOADING немає. Ассети style 398 · app 406.
 Тест: `test_boot_banners_2712.py` (2).
+
+### 🐞 БОТ БЕЗ ПРОКРУТКИ ПІСЛЯ «LOADING БЕЗ СМУГИ» (27.12, друга правка)
+Сторінки БОТА (`templates/base.html`) підключають ТОЙ САМИЙ `/info/css/style.css`, що
+інфосайт, а класу `app-ready` у них немає ніколи → правило `body:not(.app-ready)
+{overflow:hidden!important}` назавжди блокувало прокрутку бота (поля нижче екрана —
+обрізані). Ще й `html:has(...)` не всі браузери перераховують.
+- Тепер блок прокрутки — лише клас **`vsv-boot` на `<html>` інфосайту** (`infosite/index.html`):
+  інлайн-стиль `html.vsv-boot,html.vsv-boot body{overflow:hidden}` + CSS; `revealApp`
+  знімає клас разом з `app-ready`; запобіжник — зняти через 30с у будь-якому разі.
+- ⚠️ Правила в `infosite/css/style.css` НЕ можна вішати на `body:not(.app-ready)` з
+  overflow / розміром — їх бачить і бот (тест-замок).
+- `base.html` → `/info/css/style.css?v=399`. Ассети інфосайту style 399 · app 407.
+Тест: `test_boot_banners_2712.py` (2).
+
