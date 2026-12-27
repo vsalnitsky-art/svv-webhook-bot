@@ -35,7 +35,7 @@ def test_infosite_table_has_15_columns():
     h = open(os.path.join(ROOT, 'infosite/index.html'), encoding='utf-8').read()
     t = h[h.index('id="fnd-tbl"'):]
     t = t[:t.index('</table>')]
-    assert len(re.findall(r'<th[ >]', t)) == 15 and t.count('<col ') == 15
+    assert len(re.findall(r'<th[ >]', t)) == 15 and len(re.findall(r'<col[ >]', t)) == 15
     for w in ('Базис', 'Натовп', 'Структура 15m', 'Обсяг / тиск'):
         assert w in t
     js = open(os.path.join(ROOT, 'infosite/js/app.js'), encoding='utf-8').read()

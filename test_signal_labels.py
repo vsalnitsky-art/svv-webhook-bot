@@ -162,7 +162,9 @@ def test_both_js_mirrors_apply_the_override_before_the_signal_icon():
         i = src.index('function signalIconHtml')
         body = src[i:i + 900]
         assert 'ENGINE_ICON_OVERRIDE_JS' in body, rel
-        assert body.index('ENGINE_ICON_OVERRIDE_JS') < body.index('SIGNAL_ICON_JS'), rel
+        # 27.12: інфосайт малює SVG-іконки (SIGNAL_SVG_JS) — пріоритет двигуна той самий
+        sig = 'SIGNAL_SVG_JS' if rel.startswith('infosite') else 'SIGNAL_ICON_JS'
+        assert body.index('ENGINE_ICON_OVERRIDE_JS') < body.index(sig), rel
 
 
 if __name__ == '__main__':

@@ -343,7 +343,8 @@
     raw = String(raw).split(" · ")[0];   // 15.12: без хвоста « · 🤪 вердикт Decision»
     var code = signalCodeOf(raw), engine = engineCodeOf(raw), title = esc(prettyOpenedBy(raw));
     if (code === "ai") return '<span class="signal-ic signal-ic-ai" title="' + title + '">' + vsvBrandImg("ai-brand") + "</span>";
-    var icon = SIGNAL_SVG_JS[code] || ENGINE_SVG_JS[engine] || ENGINE_SVG_JS[code] || "i-qm-signal";
+    /* 15.09: двигун з ENGINE_ICON_OVERRIDE_JS (🧮 VSV-монітор тощо) перекриває картинку сигналу */
+    var icon = (ENGINE_ICON_OVERRIDE_JS[engine] && ENGINE_SVG_JS[engine]) || SIGNAL_SVG_JS[code] || ENGINE_SVG_JS[engine] || ENGINE_SVG_JS[code] || "i-qm-signal";
     return '<span class="signal-ic' + (code === "qm" ? " signal-ic-qm" : "") + '" title="' + title + '">' + uiIcon(icon, "signal-ic-svg") + "</span>";
   }
 
@@ -5272,6 +5273,8 @@
     if (p.entry && p.sl && tp2) {
       var t0 = times.signal || times.retest || (ms && ms.t) || (last && last.t);
       pos = { type: sd ? "long" : "short", entry: p.entry, stop: p.sl, target: tp2, time: t0, time2: t0 + (tfSec || 3600) * 24, tag: "qm" };
+      // 🧮 16.12: сетап / угода ПРОТИ банера VSV-Trend — попередження над об'єктом позиції (pos.warn)
+      if ((r.trend || r.trend_now) === "against") pos.warn = "ПРОТИ ТРЕНДУ VSV-Trend · TP1 ½";
     }
     return { items: items, pos: pos };
   }
@@ -5468,7 +5471,7 @@
   /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
      Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
      монету ЛИШЕ для цього користувача (`fund_hide`), у боті вона лишається. */
-  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set() };
+  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set(), min: 0, minEdit: false };
   var FND_ACC = "vsv_fnd_acc_open";
   function fndAccOpen() { try { return localStorage.getItem(FND_ACC) !== "0"; } catch (e) { return true; } }
   function fndAccApply() {
@@ -5734,11 +5737,13 @@
       FND.sig = sig;
       vsvPreserveScroll(tb, function () {
         tb.innerHTML = rows.length ? rows.map(fndRow).join("") :
-          '<tr><td colspan="15" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : "Зараз немає монет з екстремальним фандінгом") + "</td></tr>";
+          '<tr><td colspan="15" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : (Number(m.below_min) ? "Немає монет із фандінгом не меншим за ваш поріг" : "Зараз немає монет з екстремальним фандінгом")) + "</td></tr>";
       });
     }
     var note = $("#fnd-note");
-    if (note) note.innerHTML = "<span>" + esc("монет") + "</span> " + rows.length + (m.ts ? " · <span>" + esc("оновлено") + "</span> " + esc(locHM(m.ts)) : "");
+    var bm = Number(m.below_min) || 0;
+    if (note) note.innerHTML = "<span>" + esc("монет") + "</span> " + rows.length + (bm ? " · <span>" + esc("нижче порогу") + "</span> " + bm : "") + (m.ts ? " · <span>" + esc("оновлено") + "</span> " + esc(locHM(m.ts)) : "");
+    fndMinPaint();
     var uh = $("#fnd-unhide"), n = (FND.hide || []).length;
     if (uh) { uh.style.display = n ? "" : "none"; uh.innerHTML = n ? "<span>" + esc("приховано") + "</span> " + n + " · <span>" + esc("показати всі") + "</span>" : ""; }
   }
@@ -5747,7 +5752,7 @@
     if (FND.busy) return Promise.resolve(null);
     FND.busy = true;
     return api("/api/info/funding").then(function (d) {
-      if (d && d.ok) { FND.rows = d.rows || []; FND.meta = d; if (Array.isArray(d.hidden)) FND.hide = d.hidden; }
+      if (d && d.ok) { FND.rows = d.rows || []; FND.meta = d; if (Array.isArray(d.hidden)) FND.hide = d.hidden; if (d.fund_min != null && !FND.minEdit) FND.min = Number(d.fund_min) || 0; }
       fndRender(); return d;
     }).catch(function () { return null; }).then(function (d) { FND.busy = false; return d; });
   }
@@ -5756,8 +5761,33 @@
     var was = FND.show;
     FND.show = !!d.fund_show;
     if (Array.isArray(d.fund_hide)) FND.hide = d.fund_hide.slice();
+    if (d.fund_min != null && !FND.minEdit) FND.min = Number(d.fund_min) || 0;
     if (FND.show && !was) loadFund(); else if (!FND.show) fndRender();
   }
+  /* 💰 24.12: особистий поріг таблиці — |фандінг| ≥ N % (0 — усі) */
+  function fndMinNorm(v) {
+    var x = Math.abs(parseFloat(String(v == null ? "" : v).replace(",", ".")));
+    return isFinite(x) ? Math.min(10, Math.round(x * 10000) / 10000) : 0;
+  }
+  function fndMinPaint() {
+    var el = $("#fnd-min"); if (!el || FND.minEdit || document.activeElement === el) return;
+    var v = Number(FND.min) || 0; el.value = v ? String(v) : "0";
+    var lb = el.closest(".fnd-min"); if (lb) lb.classList.toggle("on", v > 0);
+  }
+  function fndMinSave() {
+    var el = $("#fnd-min"); if (!el) return;
+    var v = fndMinNorm(el.value); FND.minEdit = false;
+    if (v === (Number(FND.min) || 0)) { fndMinPaint(); return; }
+    FND.min = v; fndMinPaint();
+    saveMine({ fund_min: v }).then(function () { FND.sig = ""; loadFund(); });
+  }
+  document.addEventListener("input", function (e) { if (e.target && e.target.id === "fnd-min") FND.minEdit = true; });
+  document.addEventListener("change", function (e) { if (e.target && e.target.id === "fnd-min") fndMinSave(); });
+  document.addEventListener("keydown", function (e) {
+    if (!e.target || e.target.id !== "fnd-min") return;
+    if (e.key === "Enter") { e.preventDefault(); e.target.blur(); }
+    if (e.key === "Escape") { FND.minEdit = false; e.target.blur(); fndMinPaint(); }
+  });
   setInterval(function () { document.querySelectorAll(".fnd-next[data-next]").forEach(function (el) { var v = Number(el.getAttribute("data-next")); if (v > 0) el.textContent = fndLeft(v); }); }, 1000);
   setInterval(function () { if (!document.hidden && FND.show) loadFund(); }, 15000);
   document.addEventListener("click", function (e) {

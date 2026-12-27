@@ -67,7 +67,8 @@ def test_zone_data_toggle():
     assert 'quiet: !zd' in body and 'topPct: vHas ? v.hi_pct' in body
     assert 'if (quiet || bh < 8 * vr) return;' in APP and '!b.quiet' in APP
     idx = open(os.path.join(ROOT, 'infosite/index.html'), encoding='utf-8').read()
-    assert 'id="iw-zdata"' in idx and 'iw-zd-slot' in APP
+    # 27.12: «Дані зон» — у верхньому ряду кнопок одразу за QM (zdBtnPlace)
+    assert 'id="iw-zdata"' in idx and 'zdBtnPlace' in APP
 
 
 def test_qm_button_states():

@@ -1861,7 +1861,9 @@ def user_info(prefs, uni, dfl=None):
             # 💰 23.12: дубль таблиці Funding-моніторингу на головній (деф. вимк.)
             'fund_show': bool(info.get('fund_show', False)),
             # 💰 23.12: монети, які користувач прибрав із неї для себе
-            'fund_hide': fund_hide_norm(info.get('fund_hide'))}
+            'fund_hide': fund_hide_norm(info.get('fund_hide')),
+            # 💰 24.12: свій поріг — показувати монети з |фандінгом| ≥ N % (0 = усі)
+            'fund_min': fund_min_norm(info.get('fund_min'))}
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
@@ -1879,6 +1881,43 @@ VSV_SETUP_MAX = 60           # 🛰 стеля монет із «СЕТАП → 
 
 
 FUND_HIDE_MAX = 300
+
+
+FUND_MIN_MAX = 10.0
+
+
+def fund_min_norm(v):
+    """ЧИСТА (24.12): особистий поріг таблиці Funding — |фандінг| у %, 0…10
+    (0 = показувати всі). Знак не важить: «-1» і «1» — той самий поріг."""
+    try:
+        x = abs(float(str(v).replace(',', '.')))
+    except Exception:
+        return 0.0
+    if x != x:
+        return 0.0
+    return round(min(x, FUND_MIN_MAX), 4)
+
+
+def fund_min_filter(rows, fmin):
+    """ЧИСТА (24.12): лишити монети, чий ПОТОЧНИЙ фандінг за модулем ≥ порогу
+    (-1.1 при пороозі 1 — так, -0.9 — ні). Монета з відкритою тіньовою угодою
+    (вхід є, виходу ще немає) лишається, щоб угода не зникала з таблиці.
+    Фандінгу немає → ховаємо (невідомо ≠ «досить сильний»)."""
+    fmin = fund_min_norm(fmin)
+    if fmin <= 0:
+        return list(rows or [])
+    out = []
+    for r in rows or []:
+        tr = r.get('trade') or {}
+        if tr.get('entry') and not tr.get('res'):
+            out.append(r); continue
+        try:
+            v = abs(float(r.get('rate')))
+        except Exception:
+            continue
+        if v + 1e-9 >= fmin:
+            out.append(r)
+    return out
 
 
 def fund_hide_norm(v):
@@ -2017,6 +2056,7 @@ def apply_change(cur, body, uni):
     if body.get('fund_unhide_all'):
         fh = []
     out['fund_hide'] = fund_hide_norm(fh)
+    out['fund_min'] = fund_min_norm(body['fund_min']) if 'fund_min' in body else fund_min_norm(cur.get('fund_min'))
     out['wl'], out['sel'] = wl, sel
     out['swl'] = swl_norm(swl)
     return out, err
@@ -5010,7 +5050,8 @@ def register_info_portal(app):
             body = dict(request.get_json(silent=True) or {})
             # 🛡 підписка без права не вмикається (і не зберігається)
             for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals'), ('qm_tg', 'sec_signals'),
-                          ('fund_show', 'sec_signals'), ('fund_hide', 'sec_signals')):
+                          ('fund_show', 'sec_signals'), ('fund_hide', 'sec_signals'),
+                          ('fund_min', 'sec_signals')):
                 if k in body and not pm.get(pk):
                     body.pop(k)
                     err = err or 'Адміністратор не надав доступ до цих сповіщень'
@@ -5211,10 +5252,15 @@ def register_shared_routes(app, _me, _perms, _no):
             return _no('sec_signals')
         from web.auth import _load_prefs
         u = _me()
-        hide = fund_hide_norm(((_load_prefs(u) if u else {}).get('info') or {}).get('fund_hide'))
+        _inf = (_load_prefs(u) if u else {}).get('info') or {}
+        hide = fund_hide_norm(_inf.get('fund_hide'))
+        fmin = fund_min_norm(_inf.get('fund_min'))
         d = dict(fund_payload())
-        d['rows'] = fund_filter(d.get('rows'), hide)
+        rows = fund_filter(d.get('rows'), hide)
+        d['rows'] = fund_min_filter(rows, fmin)
         d['hidden'] = hide
+        d['fund_min'] = fmin
+        d['below_min'] = len(rows) - len(d['rows'])
         r = jsonify(d)
         r.headers['Cache-Control'] = 'no-store'
         return r

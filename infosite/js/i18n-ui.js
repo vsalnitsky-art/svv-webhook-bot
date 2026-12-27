@@ -298,7 +298,8 @@
 
 /* 24.12: тумблер «Легенда на графіку» */
 (function () {
-  var D = window.VSV_I18N_DICTIONARIES || (window.VSV_I18N_DICTIONARIES = {});
+  var W = typeof window !== 'undefined' ? window : globalThis;
+  var D = W.VSV_I18N_DICTIONARIES || (W.VSV_I18N_DICTIONARIES = {});
   var T = {
     "Легенда на графіку": { en: "Chart legend", ru: "Легенда на графике", pl: "Legenda na wykresie", de: "Legende im Chart", es: "Leyenda en el gráfico" },
     "Показувати легенду на графіку, коли карту відкрито подвійним кліком по рядку": {
@@ -310,6 +311,13 @@
   };
   Object.keys(T).forEach(function (k) { Object.keys(T[k]).forEach(function (l) { (D[l] = D[l] || {})[k] = T[k][l]; }); });
 })();
+/* 24.12: особистий поріг таблиці Funding */
+(function(){var W=typeof window!=='undefined'?window:globalThis;var D=W.VSV_I18N_DICTIONARIES=W.VSV_I18N_DICTIONARIES||{};var T={
+"Фандінг ≥ ±":{en:"Funding ≥ ±",ru:"Фандинг ≥ ±",pl:"Funding ≥ ±",de:"Funding ≥ ±",es:"Funding ≥ ±"},
+"нижче порогу":{en:"below threshold",ru:"ниже порога",pl:"poniżej progu",de:"unter der Schwelle",es:"bajo el umbral"},
+"Немає монет із фандінгом не меншим за ваш поріг":{en:"No coins with funding at or above your threshold",ru:"Нет монет с фандингом не ниже вашего порога",pl:"Brak monet z fundingiem nie niższym niż Twój próg",de:"Keine Coins mit Funding auf oder über Ihrer Schwelle",es:"No hay monedas con funding igual o superior a su umbral"},
+"Ваш поріг: показувати монети, у яких поточний фандінг за модулем не менший за це значення (0 — усі). Діє лише для вас.":{en:"Your threshold: show coins whose current funding (absolute value) is at least this value (0 — all). Applies only to you.",ru:"Ваш порог: показывать монеты, у которых текущий фандинг по модулю не меньше этого значения (0 — все). Действует только для вас.",pl:"Twój próg: pokazuj monety, których bieżący funding (wartość bezwzględna) jest nie mniejszy niż ta wartość (0 — wszystkie). Dotyczy tylko Ciebie.",de:"Ihre Schwelle: Coins anzeigen, deren aktuelles Funding (Betrag) mindestens diesen Wert erreicht (0 — alle). Gilt nur für Sie.",es:"Su umbral: mostrar monedas cuyo funding actual (valor absoluto) sea al menos este valor (0 — todas). Solo se aplica a usted."}
+};Object.keys(T).forEach(function(k){Object.keys(T[k]).forEach(function(l){(D[l]=D[l]||{})[k]=T[k][l]})})})();
 
 
 /* 24.12: the authentication introduction keeps one sentence per visual line. */
