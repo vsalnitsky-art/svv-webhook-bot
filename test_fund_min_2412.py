@@ -29,14 +29,24 @@ def test_norm_keeps_sign():
 
 def test_filter_negative_threshold():
     f = _fns()['fund_thr_filter']
-    rows = [{'symbol': 'A', 'rate': -1.1}, {'symbol': 'B', 'rate': -0.9},
-            {'symbol': 'C', 'rate': -1.0}, {'symbol': 'D', 'rate': 1.2},
-            {'symbol': 'E', 'rate': -0.2, 'trade': {'entry': 1.0}},
+    rows = [{'symbol': 'A', 'rate': -0.2, 'fmax': -1.1}, {'symbol': 'B', 'rate': -0.9, 'fmax': -0.9},
+            {'symbol': 'C', 'rate': -0.1, 'fmax': -1.0}, {'symbol': 'D', 'rate': 0.4, 'fmax': 1.2},
+            {'symbol': 'E', 'rate': -1.3},                     # без максимуму → поточна
             {'symbol': 'F'}]
     assert [r['symbol'] for r in f(rows, -1)] == ['A', 'C', 'E']
-    assert [r['symbol'] for r in f(rows, 1)] == ['D', 'E']
+    assert [r['symbol'] for r in f(rows, 1)] == ['D']
     assert len(f(rows, 0)) == len(rows)
     assert len(f(rows, -1, on=False)) == len(rows)
+
+
+def test_screenshot_case_2712():
+    """Скрін 27.12: поріг −1 → зникає лише DYM (макс −0.804), навіть з тіньовою угодою."""
+    f = _fns()['fund_thr_filter']
+    rows = [{'symbol': 'DYMUSDT', 'rate': -0.020, 'fmax': -0.804, 'trade': {'entry': 1.0}},
+            {'symbol': 'SAHARAUSDT', 'rate': -0.983, 'fmax': -2.5, 'trade': {'entry': 1.0}},
+            {'symbol': 'BIGTIMEUSDT', 'rate': -0.290, 'fmax': -2.0},
+            {'symbol': 'IDUSDT', 'rate': -0.070, 'fmax': -1.0}]
+    assert [r['symbol'] for r in f(rows, -1)] == ['SAHARAUSDT', 'BIGTIMEUSDT', 'IDUSDT']
 
 
 def test_wired_defaults():
