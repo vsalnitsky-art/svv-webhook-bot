@@ -4863,6 +4863,7 @@
       if (d && d.ok) { spbRender(d); spbCachePut(d); }
       return d;
     }).catch(function (e) {
+      if (e && e.status === 403) SPB.denied = true;
       if (e && e.status === 403) { try { localStorage.removeItem(SPB_CACHE); } catch (x) {} SPB.side = {}; var c = $("#spb-card"); if (c) c.style.display = "none"; mm4Render(null); }
       return null;
     }).then(function (d) { banBusy = false; return d; });
@@ -4878,6 +4879,8 @@
     card.style.display = "";
     mm4Render(d.mm4);
     var by = {}; bs.forEach(function (b) { by[b.key] = b; });
+    /* 27.12: що вже прийшло з СЕРВЕРА (не з кешу браузера) — для старту сторінки */
+    if (!d.cached) { SPB.fresh = true; if (by.scan) SPB.gotScan = true; if (by.wl) SPB.gotWl = true; if (d.mm4) SPB.gotMm4 = true; }
     /* 22.12: сторона без даних більше НЕ стає порожнім місцем — лишається її
        останній відомий вигляд, а до першої відповіді стоїть заглушка тієї самої
        висоти (банер не «стрибає»). Перемальовуємо лише змінену сторону. */
@@ -6093,6 +6096,26 @@
     });
   }
 
+  /* 27.12: сторінку відкриваємо, коли з СЕРВЕРА прийшли всі банери (обидві
+     сторони VSV Forecast і VSV · СИНХРОН) — інакше вони «стрибали» вже на
+     відкритій сторінці. Немає права / банер вимкнено → не чекаємо; сервер
+     мовчить довше BOOT_BANNER_MAX — відкриваємо з тим, що є. */
+  var BOOT_BANNER_MAX = 12000;
+  function bannersReady() {
+    if (!pOk("sec_signals") || SPB.denied || !$("#spb-card")) return true;
+    return !!(SPB.fresh && SPB.gotScan && SPB.gotWl);
+  }
+  function waitBanners() {
+    return new Promise(function (resolve) {
+      var t0 = Date.now(), lastTry = Date.now();
+      (function tick() {
+        if (bannersReady() || Date.now() - t0 > BOOT_BANNER_MAX) { resolve(); return; }
+        if (Date.now() - lastTry >= 2000) { lastTry = Date.now(); loadBanners(); }
+        setTimeout(tick, 120);
+      })();
+    });
+  }
+
   /* 02.12: поки свічка йде живим потоком біржі, графік (структура, OB/VOB…) опитуємо раз на 30с, а не щокроку. */
   function coinDue() { return !(IW.live && IW.live.ok && IW.live.ok()) || !IW.coinAt || Date.now() - IW.coinAt >= COIN_LIVE_MS; }
   function syncMarket() { return Promise.all([loadRows(), coinDue() ? loadCoin(false) : Promise.resolve(null), loadPaper()]); }
@@ -6128,6 +6151,7 @@
       spbBoot(); loadBanners();
       return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy()])
         .then(waitInitialCoin)
+        .then(waitBanners)
         .then(revealApp);
     }).catch(function (e) {
       if (e && (e.status === 401 || e.status === 403)) {

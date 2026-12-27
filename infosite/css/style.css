@@ -2968,3 +2968,7 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 @media(prefers-reduced-motion:reduce){
   .fnd-card .fnd-badge>span{animation:none!important;background-position:50% 0}
 }
+
+/* 27.12: поки LOADING — сторінка не прокручується і смуга прокрутки не блимає */
+html:has(body:not(.app-ready)),body:not(.app-ready){overflow:hidden!important;scrollbar-width:none}
+html:has(body:not(.app-ready))::-webkit-scrollbar,body:not(.app-ready)::-webkit-scrollbar{display:none;width:0}
