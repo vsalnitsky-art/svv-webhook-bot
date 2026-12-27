@@ -1921,6 +1921,7 @@ def fund_thr_filter(rows, thr, on=True):
                 continue
         if v is None:
             continue
+        v = round(v, 3)        # як показано в комірці («макс −1.000%» = −1 → лишається)
         if (thr < 0 and v <= thr + 1e-9) or (thr > 0 and v + 1e-9 >= thr):
             out.append(r)
     return out

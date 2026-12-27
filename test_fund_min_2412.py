@@ -45,7 +45,7 @@ def test_screenshot_case_2712():
     rows = [{'symbol': 'DYMUSDT', 'rate': -0.020, 'fmax': -0.804, 'trade': {'entry': 1.0}},
             {'symbol': 'SAHARAUSDT', 'rate': -0.983, 'fmax': -2.5, 'trade': {'entry': 1.0}},
             {'symbol': 'BIGTIMEUSDT', 'rate': -0.290, 'fmax': -2.0},
-            {'symbol': 'IDUSDT', 'rate': -0.070, 'fmax': -1.0}]
+            {'symbol': 'IDUSDT', 'rate': -0.070, 'fmax': -0.99996}]   # показано «−1.000%»
     assert [r['symbol'] for r in f(rows, -1)] == ['SAHARAUSDT', 'BIGTIMEUSDT', 'IDUSDT']
 
 
@@ -59,6 +59,8 @@ def test_wired_defaults():
     js = (ROOT / 'infosite' / 'js' / 'app.js').read_text(encoding='utf-8')
     assert 'fndThrToggle' in js and 'fund_thr_on' in js and 'min: -1, thrOn: true' in js
     # мінус більше не зникає: нормалізація без Math.abs
+    css = (ROOT / 'infosite' / 'css' / 'style.css').read_text(encoding='utf-8')
+    assert '.fnd-min.off{display:none}' in css      # тумблер вимкнено → лише тумблер
     m = re.search(r'function fndMinNorm\(v\) \{.*?\n  \}', js, re.S)
     assert m and 'Math.abs' not in m.group(0)
 
