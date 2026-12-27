@@ -123,7 +123,7 @@ def test_infosite_paper_like_bot():
     assert 'peak_pnl_pct' in ip._PAPER_CLOSED_KEYS
     assert "sc.ob_mark_for(syms, tf='1h')" in IP
     row = _block(APP, 'function ppRenderOpen(', 'var PP_REASON')
-    assert 'ppObMark(p, "4h") + ppObMark(p, "1h")' in row and 'ppPnlCell(p)' in row and 'ppAlertCell(p)' in row
+    assert 'ppObMark(p, "4h") + ppObMark(p, "1h")' in row and 'ppPnlCell(p, ppExh(p))' in row and 'ppAlertCell(p)' in row
     assert 'ppPeak(c)' in APP and '>Пік</th>' in open('infosite/index.html', encoding='utf-8').read()
     fns = _block(APP, 'function ppPnlCell(', 'var PP_PIN')
     out = _node("""

@@ -4210,27 +4210,31 @@
   // цілі Пружини — смужка 0..100%, мінус = угода відхиляється від цілі.
   function ppExh(p) {
     var e = p.exh, f = p.spring_fire, fd = f && f.fired;
-    if (!e) return '<span class="muted">—</span>';
+    if (!e) return "";
     var prog = (e.prog != null && isFinite(Number(e.prog))) ? Number(e.prog) : (Number(e.pct) || 0);
-    var pct = Math.max(0, Math.min(100, prog)), col = prog < 0 ? "#f87171" : exhColor(pct);
+    var pct = Math.max(0, Math.min(100, prog)), vc = prog < 0 ? "dn" : "up";
     var tip = "Ціль (measured move) " + fmtPrice(e.target) + ": " + (prog >= 0 ? "пройдено +" : "просідання −") + Math.abs(Math.round(prog)) + "% шляху від входу";
     // 24.12: «Ціль» міряє РУХ ціни, PnL — нетто з комісіями; знак може різнитись, коли
     // рух малий (комісії ще не покриті) — тоді число приглушене і пояснене.
     var roi = p.pnl_net && p.pnl_net.roi_pct != null ? Number(p.pnl_net.roi_pct) : null;
     if (roi != null && Math.round(prog) !== 0 && (roi >= 0) !== (prog >= 0)) {
-      col = "#8a94a6";
+      vc = "mute";
       tip += prog > 0 ? "\nЦіна йде до цілі, але комісії ще не покриті — PnL поки в мінусі" : "\nЦіна нижче входу, PnL у плюсі завдяки частковій фіксації";
     }
-    var lab = '<b style="color:' + col + '">' + (prog >= 0 ? "+" : "−") + Math.abs(Math.round(prog)) + "%</b>" + (e.climax ? '<b class="pp-code" style="color:#f472b6" title="Climax-обсяг">CLX</b>' : "") + (fd && fd.side !== p.side ? '<b class="pp-blink pp-code" style="color:#f87171" title="Пружина спрацювала у протилежний бік">!</b>' : "");
-    return '<span class="pp-exh' + (prog < 0 ? " neg" : "") + '" title="' + esc(tip) + '"><i><b style="width:' + pct + "%;background-size:" + (pct > 0 ? 10000 / pct : 100) + '% 100%"></b></i>' + lab + (p.exh_trail && p.exh_trail.stop_px != null ? ' <b class="pp-exh-st" title="Climax-трейл: стоп підтягнуто за кульмінацією">TR ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "") + "</span>";
+    // 28.12: смуга як у таблиці фандінгу — градієнт на всю ширину, заповнення = пройдений шлях.
+    var mk = (e.climax ? '<b class="pp-code" style="color:#f472b6" title="Climax-обсяг">CLX</b>' : "") + (fd && fd.side !== p.side ? '<b class="pp-blink pp-code" style="color:#f87171" title="Пружина спрацювала у протилежний бік">!</b>' : "") +
+      (p.exh_trail && p.exh_trail.stop_px != null ? '<b class="pp-exh-st" title="Climax-трейл: стоп підтягнуто за кульмінацією">TR ' + fmtPrice(p.exh_trail.stop_px).replace("$", "") + "</b>" : "");
+    return '<span class="pp-tgt" title="' + esc(tip) + '"><span class="pp-tgt-l">ціль</span><span class="pp-tgt-bar"><i style="width:' + pct.toFixed(1) + "%;background-size:" + (pct > 0 ? (10000 / pct).toFixed(1) : 100) + '% 100%"></i></span>' +
+      '<b class="pp-tgt-v ' + vc + '">' + (prog >= 0 ? "+" : "−") + Math.abs(Math.round(prog)) + "%</b>" + mk + "</span>";
   }
   function ppLvl(v, done) { return !v ? '<span class="muted">—</span>' : fmtPrice(v).replace("$", "") + (done ? ' <span class="pp-up">✓</span>' : ""); }
   function ppPnlCols(pc, usd) { return '<span class="pp-pnl"><span class="pp-pnl-p" title="Рух ціни від входу (без плеча й комісій); поруч — нетто $ з комісіями">' + ppPct(pc) + "</span>" + (usd != null ? '<span class="pp-pnl-s">·</span><span class="pp-pnl-u"><b class="pp-usd ' + (Number(usd) >= 0 ? "up" : "dn") + '">' + ppUsd(usd) + "</b></span>" : "") + "</span>"; }
   // 15.11 — поля paper-таблиці ЯК У БОТІ: PnL у два рядки (рух % · нетто $ ·
   // ROI ×плече), OB 4H/1H у полі «Бік», 🚨 завжди з реальним станом SBR.
-  function ppPnlCell(p) {
+  function ppPnlCell(p, extra) {
     var pc = Number(p.pnl_pct || 0), n = p.pnl_net, z = p.paper_size || (p.leverage ? { lev: p.leverage, margin: n && n.margin_usd } : {});
-    if (!n) return '<td class="r ' + ppCls(pc) + '">' + ppPct(pc) + "</td>";
+    var tg = extra ? '<span class="pp-pnl-line pp-pnl-tgt">' + extra + "</span>" : "";
+    if (!n) return '<td class="r pp-pnl2 ' + ppCls(pc) + '"><span class="pp-pnl-line">' + ppPct(pc) + "</span>" + tg + "</td>";
     var net = Number(n.net_usd || 0), mv = (pc >= 0 ? "+" : "−") + Math.abs(pc).toFixed(2) + "%";
     var roi = n.roi_pct != null ? (n.roi_pct >= 0 ? "+" : "−") + Math.abs(Number(n.roi_pct)).toFixed(2) + "%" : ppPct(pc);
     var usdT = function (v) { v = Number(v || 0); return (typeof PP === "undefined" || PP.shown) ? (v >= 0 ? "+" : "−") + "$" + Math.abs(v).toFixed(2) : "••••"; };
@@ -4239,7 +4243,7 @@
       '<span class="pp-pnl-line pp-pnl-roi"><b>' + roi + "</b></span>" +
       '<span class="pp-pnl-line pp-pnl-main"><b class="pp-usd ' + (net >= 0 ? "up" : "dn") + '">' + ppUsd(net) + "</b>" +
       '<span class="pp-roi"><span>рух</span> ' + mv + (z.lev ? " ×" + z.lev : "") + "</span></span>" +
-      (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? '<span class="pp-pnl-line pp-roi pp-fund" title="Фандінг за час угоди — уже враховано в нетто"><span>фандінг</span> ' + (Number(n.funding_usd) > 0 ? "−" : "+") + (PP.shown ? "$" + Math.abs(Number(n.funding_usd)).toFixed(2) : "••••") + "</span>" : "") + "</td>";
+      (Math.abs(Number(n.funding_usd || 0)) >= 0.01 ? '<span class="pp-pnl-line pp-roi pp-fund" title="Фандінг за час угоди — уже враховано в нетто"><span>фандінг</span> ' + (Number(n.funding_usd) > 0 ? "−" : "+") + (PP.shown ? "$" + Math.abs(Number(n.funding_usd)).toFixed(2) : "••••") + "</span>" : "") + tg + "</td>";
   }
   function ppObMark(p, tf) {
     var o = p["ob" + tf], L = tf.toUpperCase();
@@ -4251,7 +4255,8 @@
   }
   /* 24.12: «Стан» — що з угодою ЗАРАЗ (сервер: trade_state_view) + SBR */
   function ppStateChips(p) {
-    return (p.state || []).map(function (c) {
+    var st = (p.state || []).slice().sort(function (a, b) { return (a.k === "ai" ? 1 : 0) - (b.k === "ai" ? 1 : 0); });
+    return st.map(function (c) {
       return '<span class="pp-st ' + esc(c.cls || "mute") + '" title="' + esc(c.tip || "") + '">' + esc(c.text || "") + "</span>";
     }).join("");
   }
@@ -4265,7 +4270,7 @@
   function ppAlertCell(p) {
     var st = ppStateChips(p), sb = ppSbrChip(p), lb = ppLvlBotChip(p);
     if (!st && !sb && !lb) return '<td class="nw"><span class="muted">—</span></td>';
-    return '<td class="pp-state">' + sb + lb + st + "</td>";
+    return '<td class="pp-state"><div class="pp-st2">' + sb + lb + st + "</div></td>";
   }
   function ppSbrChip(p) {
     var h = ppSbrCell(p); var m = h.match(/^<td class="nw">([\s\S]*)<\/td>$/);
@@ -4383,18 +4388,18 @@
     // ✋ дії ➕ / ✕ — лише для ВЛАСНИХ тестових угод користувача (книга бота — перегляд)
     var bk = PP.book === "real" ? "real" : "paper";
     var act = !IW.isAdmin && (bk === "real" ? !!(UT.d && UT.d.has_key) : PP.src === "own"), th = $("#pp-open-act"), thb = $("#pp-open-bot");
-    /* Спільна 13-колонкова сітка для My / Bot / Real; права змінюють лише вміст комірок. */
+    /* Спільна 11-колонкова сітка для My / Bot / Real; права змінюють лише вміст комірок. */
     if (th) th.style.display = "";
     if (thb) thb.style.display = "";
     if (act && utEditing($("#pp-open"))) return;   // не стираємо поле, яке зараз редагують
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
-    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="13" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
+    if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
     vsvPreserveScroll(tb, function () {
     tb.innerHTML = rows.map(function (p) {
       return '<tr data-chart-symbol="' + esc(p.symbol || "") + '" data-trade-side="' + esc(p.side || "") + '">' + ppCoinCell(p) +
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + ppTrendMark(p) + "</td>" +
-        '<td class="r">' + fmtPrice(p.entry_price) + '</td><td class="r">' + fmtPrice(p.current_price) + "</td>" +
-        ppPnlCell(p) + "<td>" + ppExh(p) + "</td>" + ppAlertCell(p) +
+        '<td class="r pp-ec"><span class="pp-ec-e" title="Ціна входу">' + fmtPrice(p.entry_price) + '</span><span class="pp-ec-n" title="Поточна ціна">' + fmtPrice(p.current_price) + "</span></td>" +
+        ppPnlCell(p, ppExh(p)) + ppAlertCell(p) +
         (act ? '<td class="r">' + utLvlInput(p, bk, "sl", p.manual_sl) + '</td><td class="r">' + utLvlInput(p, bk, "tp1", p.manual_tp1, p.tp1_done) +
           '</td><td class="r">' + utLvlInput(p, bk, "tp2", p.manual_tp) + "</td>"
           : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + lvlTp(p, "tp1") + '</td><td class="r pp-tp-price">' + ppLvl(lvlTpPx(p), false) + lvlTp(p, "tp2") + "</td>") +
