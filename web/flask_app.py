@@ -6596,7 +6596,7 @@ def register_api_routes(app):
         eng = get_ai_engine() or init_ai_engine(db=get_db())
         kind = request.args.get('kind') or 'dis'
         if kind not in getattr(eng, 'SHADOW_KINDS', ()):
-            return jsonify({'ok': False, 'error': 'kind: dis | sls | ovob | entries | exits | trail'}), 400
+            return jsonify({'ok': False, 'error': 'kind: dis | sls | ovob | entries | exits | trail | thesis'}), 400
         rows = eng.shadow_rows(kind)
         if request.args.get('fmt') == 'csv':
             cols = []

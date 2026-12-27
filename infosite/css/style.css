@@ -2174,6 +2174,8 @@ td.lv-over>.lv-tag,td.lv-over{opacity:1}
 .fnd-min{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted,#8a94a6);white-space:nowrap}
 .fnd-min input{width:46px;height:24px;padding:0 6px;font:600 11px "IBM Plex Mono",monospace;text-align:right;background:var(--surface,#121722);color:var(--text,#dde3ee);border:1px solid var(--line,#2a3140);border-radius:5px}
 .fnd-min.on input{border-color:#f5b83d;color:#f5b83d}
+.fnd-min.off{opacity:.5}
+.fnd-min input:disabled{cursor:not-allowed}
 
 
 /* 24.12: unify the uploaded modules with the established VSV visual language. */

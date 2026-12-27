@@ -392,3 +392,12 @@ w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(D).forEach(funct
 
 /* 25.12: єдиний підпис особистого розділу в меню та заголовку вкладки. */
 (function(w){var T={en:"My terminal",ru:"Мой терминал",pl:"Mój terminal",de:"Mein Terminal",es:"Mi terminal"};w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(T).forEach(function(l){var x=w.VSV_I18N_DICTIONARIES[l]=w.VSV_I18N_DICTIONARIES[l]||{};x["Мій термінал"]=T[l];});})(typeof window!=='undefined'?window:globalThis);
+
+/* 27.12: поріг фандінгу зі знаком + тумблер фільтра. */
+(function(w){var K={
+"Фільтр фандінгу":{en:"Funding filter",ru:"Фильтр фандинга",pl:"Filtr fundingu",de:"Funding-Filter",es:"Filtro de funding"},
+"Фандінг ≥":{en:"Funding ≥",ru:"Фандинг ≥",pl:"Funding ≥",de:"Funding ≥",es:"Funding ≥"},
+"Увімкнути або вимкнути ваш поріг фандінгу":{en:"Turn your funding threshold on or off",ru:"Включить или выключить ваш порог фандинга",pl:"Włącz lub wyłącz swój próg fundingu",de:"Ihren Funding-Schwellenwert ein- oder ausschalten",es:"Activar o desactivar su umbral de funding"},
+"Ваш поріг зі знаком: −1 — лише монети з фандінгом −1 % і далі (−1.1, −2…), +1 — +1 % і вище, 0 — усі. Діє лише для вас.":{en:"Your signed threshold: −1 — only coins with funding of −1 % or deeper (−1.1, −2…), +1 — +1 % and above, 0 — all. Applies only to you.",ru:"Ваш порог со знаком: −1 — только монеты с фандингом −1 % и глубже (−1.1, −2…), +1 — +1 % и выше, 0 — все. Действует только для вас.",pl:"Twój próg ze znakiem: −1 — tylko monety z fundingiem −1 % i głębiej (−1.1, −2…), +1 — +1 % i wyżej, 0 — wszystkie. Działa tylko dla Ciebie.",de:"Ihr Schwellenwert mit Vorzeichen: −1 — nur Coins mit Funding von −1 % oder tiefer (−1,1, −2…), +1 — +1 % und höher, 0 — alle. Gilt nur für Sie.",es:"Su umbral con signo: −1 — solo monedas con funding de −1 % o más profundo (−1.1, −2…), +1 — +1 % y más, 0 — todas. Solo se aplica a usted."},
+"Немає монет із фандінгом за вашим порогом":{en:"No coins match your funding threshold",ru:"Нет монет с фандингом по вашему порогу",pl:"Brak monet spełniających Twój próg fundingu",de:"Keine Coins erreichen Ihren Funding-Schwellenwert",es:"No hay monedas que cumplan su umbral de funding"}
+};w.VSV_I18N_DICTIONARIES=w.VSV_I18N_DICTIONARIES||{};Object.keys(K).forEach(function(k){Object.keys(K[k]).forEach(function(l){var x=w.VSV_I18N_DICTIONARIES[l]=w.VSV_I18N_DICTIONARIES[l]||{};x[k]=K[k][l];});});})(typeof window!=='undefined'?window:globalThis);

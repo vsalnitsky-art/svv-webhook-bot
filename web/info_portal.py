@@ -1862,8 +1862,9 @@ def user_info(prefs, uni, dfl=None):
             'fund_show': bool(info.get('fund_show', False)),
             # 💰 23.12: монети, які користувач прибрав із неї для себе
             'fund_hide': fund_hide_norm(info.get('fund_hide')),
-            # 💰 24.12: свій поріг — показувати монети з |фандінгом| ≥ N % (0 = усі)
-            'fund_min': fund_min_norm(info.get('fund_min'))}
+            # 💰 27.12: свій поріг зі ЗНАКОМ (деф. −1 %) + тумблер (деф. увімк.)
+            'fund_thr': fund_thr_norm(info.get('fund_thr', FUND_THR_DFL)),
+            'fund_thr_on': bool(info.get('fund_thr_on', True))}
 
 
 # 👁 07.12: користувач сам обирає, які блоки сигналів бачити на інфосайті.
@@ -1884,6 +1885,41 @@ FUND_HIDE_MAX = 300
 
 
 FUND_MIN_MAX = 10.0
+FUND_THR_DFL = -1.0          # 💰 27.12: поріг за замовчуванням −1 %
+
+
+def fund_thr_norm(v):
+    """ЧИСТА (27.12): поріг таблиці Funding ЗІ ЗНАКОМ, −10…10 %. Кома — як крапка;
+    сміття → поріг за замовчуванням (−1). 0 — фільтр нічого не відсіює."""
+    try:
+        x = float(str(v).replace(',', '.').replace('−', '-'))
+    except Exception:
+        return FUND_THR_DFL
+    if x != x:
+        return FUND_THR_DFL
+    return round(max(-FUND_MIN_MAX, min(FUND_MIN_MAX, x)), 4)
+
+
+def fund_thr_filter(rows, thr, on=True):
+    """ЧИСТА (27.12): «Фандінг ≥ поріг» у бік знаку. Поріг −1 → лишаються монети
+    з фандінгом −1 і далі (−1.1, −2…), −0.9 і позитивні — ні; поріг +1 → +1 і вище.
+    0 або тумблер вимкнено → усі. Монета з відкритою тіньовою угодою лишається;
+    фандінгу немає → ховаємо (невідомо ≠ «досить сильний»)."""
+    thr = fund_thr_norm(thr)
+    if not on or thr == 0:
+        return list(rows or [])
+    out = []
+    for r in rows or []:
+        tr = r.get('trade') or {}
+        if tr.get('entry') and not tr.get('res'):
+            out.append(r); continue
+        try:
+            v = float(r.get('rate'))
+        except Exception:
+            continue
+        if (thr < 0 and v <= thr + 1e-9) or (thr > 0 and v + 1e-9 >= thr):
+            out.append(r)
+    return out
 
 
 def fund_min_norm(v):
@@ -2057,6 +2093,8 @@ def apply_change(cur, body, uni):
         fh = []
     out['fund_hide'] = fund_hide_norm(fh)
     out['fund_min'] = fund_min_norm(body['fund_min']) if 'fund_min' in body else fund_min_norm(cur.get('fund_min'))
+    out['fund_thr'] = fund_thr_norm(body['fund_thr'] if 'fund_thr' in body else cur.get('fund_thr', FUND_THR_DFL))
+    out['fund_thr_on'] = bool(body['fund_thr_on'] if 'fund_thr_on' in body else cur.get('fund_thr_on', True))
     out['wl'], out['sel'] = wl, sel
     out['swl'] = swl_norm(swl)
     return out, err
@@ -5051,7 +5089,8 @@ def register_info_portal(app):
             # 🛡 підписка без права не вмикається (і не зберігається)
             for k, pk in (('sbr', 'ntf_sbr'), ('anom', 'ntf_anom'), ('vsv_setup', 'sec_signals'), ('qm_tg', 'sec_signals'),
                           ('fund_show', 'sec_signals'), ('fund_hide', 'sec_signals'),
-                          ('fund_min', 'sec_signals')):
+                          ('fund_min', 'sec_signals'), ('fund_thr', 'sec_signals'),
+                          ('fund_thr_on', 'sec_signals')):
                 if k in body and not pm.get(pk):
                     body.pop(k)
                     err = err or 'Адміністратор не надав доступ до цих сповіщень'
@@ -5254,12 +5293,13 @@ def register_shared_routes(app, _me, _perms, _no):
         u = _me()
         _inf = (_load_prefs(u) if u else {}).get('info') or {}
         hide = fund_hide_norm(_inf.get('fund_hide'))
-        fmin = fund_min_norm(_inf.get('fund_min'))
+        thr = fund_thr_norm(_inf.get('fund_thr', FUND_THR_DFL))
+        thr_on = bool(_inf.get('fund_thr_on', True))
         d = dict(fund_payload())
         rows = fund_filter(d.get('rows'), hide)
-        d['rows'] = fund_min_filter(rows, fmin)
+        d['rows'] = fund_thr_filter(rows, thr, thr_on)
         d['hidden'] = hide
-        d['fund_min'] = fmin
+        d['fund_thr'], d['fund_thr_on'] = thr, thr_on
         d['below_min'] = len(rows) - len(d['rows'])
         r = jsonify(d)
         r.headers['Cache-Control'] = 'no-store'

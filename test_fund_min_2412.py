@@ -1,54 +1,56 @@
-"""Особистий поріг фандінгу для таблиці Funding на інфосайті (24.12)."""
-import re, sys, types, importlib.util
+"""Особистий поріг фандінгу таблиці Funding на інфосайті: зі знаком, деф. −1 %, тумблер (27.12)."""
+import re
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 
 
 def _ip():
-    src = (ROOT / 'web' / 'info_portal.py').read_text(encoding='utf-8')
-    return src
+    return (ROOT / 'web' / 'info_portal.py').read_text(encoding='utf-8')
 
 
 def _fns():
     src = _ip()
     ns = {}
-    for name in ('fund_min_norm', 'fund_min_filter'):
+    g = {'FUND_MIN_MAX': 10.0, 'FUND_THR_DFL': -1.0}
+    for name in ('fund_thr_norm', 'fund_thr_filter'):
         m = re.search(r'^def %s\(.*?(?=^def |\Z)' % name, src, re.S | re.M)
         assert m, name
-        exec(m.group(0), {'FUND_MIN_MAX': 10.0, 'math': __import__('math')}, ns)
-    g = {'FUND_MIN_MAX': 10.0, 'math': __import__('math')}
-    g.update(ns)
+        exec(m.group(0), g, ns)
     for k in ns:
-        ns[k].__globals__.update(g)
+        ns[k].__globals__.update(ns)
     return ns
 
 
-def test_norm():
-    n = _fns()['fund_min_norm']
-    assert n(-1) == 1.0 and n('1,5') == 1.5 and n('abc') == 0
-    assert n(None) == 0 and n(99) == 10.0 and n(float('nan')) == 0
+def test_norm_keeps_sign():
+    n = _fns()['fund_thr_norm']
+    assert n(-1) == -1.0 and n('-1,5') == -1.5 and n('−2') == -2.0
+    assert n('abc') == -1.0 and n(None) == -1.0 and n(99) == 10.0 and n(-99) == -10.0
 
 
-def test_filter_threshold():
-    f = _fns()['fund_min_filter']
+def test_filter_negative_threshold():
+    f = _fns()['fund_thr_filter']
     rows = [{'symbol': 'A', 'rate': -1.1}, {'symbol': 'B', 'rate': -0.9},
             {'symbol': 'C', 'rate': -1.0}, {'symbol': 'D', 'rate': 1.2},
             {'symbol': 'E', 'rate': -0.2, 'trade': {'entry': 1.0}},
             {'symbol': 'F'}]
-    got = [r['symbol'] for r in f(rows, 1.0)]
-    assert got == ['A', 'C', 'D', 'E'], got
+    assert [r['symbol'] for r in f(rows, -1)] == ['A', 'C', 'E']
+    assert [r['symbol'] for r in f(rows, 1)] == ['D', 'E']
     assert len(f(rows, 0)) == len(rows)
+    assert len(f(rows, -1, on=False)) == len(rows)
 
 
-def test_wired():
+def test_wired_defaults():
     src = _ip()
-    assert "'fund_min'" in src and "('fund_min', 'sec_signals')" in src.replace('"', "'") \
-        or "('fund_min','sec_signals')" in src
-    assert 'fund_min_filter(rows, fmin)' in src
+    assert "'fund_thr': fund_thr_norm(info.get('fund_thr', FUND_THR_DFL))" in src
+    assert "'fund_thr_on': bool(info.get('fund_thr_on', True))" in src
+    assert 'fund_thr_filter(rows, thr, thr_on)' in src
     html = (ROOT / 'infosite' / 'index.html').read_text(encoding='utf-8')
-    assert 'id="fnd-min"' in html
+    assert 'id="fnd-min" value="-1"' in html and 'id="fnd-thr-on"' in html
     js = (ROOT / 'infosite' / 'js' / 'app.js').read_text(encoding='utf-8')
-    assert 'fndMinSave' in js and 'fund_min' in js
+    assert 'fndThrToggle' in js and 'fund_thr_on' in js and 'min: -1, thrOn: true' in js
+    # мінус більше не зникає: нормалізація без Math.abs
+    m = re.search(r'function fndMinNorm\(v\) \{.*?\n  \}', js, re.S)
+    assert m and 'Math.abs' not in m.group(0)
 
 
 if __name__ == '__main__':

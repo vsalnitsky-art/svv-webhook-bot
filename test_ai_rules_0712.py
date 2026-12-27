@@ -111,7 +111,7 @@ def test_banner_gate():
     _check(not A.banner_block('LONG', b), 'обидва без напрямку — не блокуємо')
     _check(not A.banner_block('SHORT', {'mode': 'off', 'smc': 'LONG'}), 'вимкнено')
     why = A.banner_block('SHORT', {'mode': 'smc_rdy', 'smc': 'LONG'})
-    _check(M.block_class(why) == 'banner' and 'banner' in M.NEVER, 'пам’ять не знімає')
+    _check(M.block_class(why) == 'banner' and 'banner' in M.OVERRIDABLE, 'пам’ять знімає за фактами (27.12)')
     why = A.banner_block('LONG', {'mode': 'smc_rdy', 'smc': 'FLAT', 'rdy': 'SHORT'})
     _check(M.block_class(why) == 'banner', why)
     blk = A.ai_entry_block({}, 'SHORT', {'rdy_filter': 'off'}, {'ok': True}, None, 0, [], None, NOW,

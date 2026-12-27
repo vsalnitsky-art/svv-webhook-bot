@@ -5471,7 +5471,7 @@
   /* ── 💰 23.12: «Funding — моніторинг дисбалансу» на головній (дубль таблиці бота) ──
      Показ — за вибором у особистому кабінеті (`fund_show`, деф. вимк.). ✕ прибирає
      монету ЛИШЕ для цього користувача (`fund_hide`), у боті вона лишається. */
-  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set(), min: 0, minEdit: false };
+  var FND = { show: false, hide: [], rows: [], meta: null, busy: false, sig: "", open: new Set(), min: -1, thrOn: true, minEdit: false };
   var FND_ACC = "vsv_fnd_acc_open";
   function fndAccOpen() { try { return localStorage.getItem(FND_ACC) !== "0"; } catch (e) { return true; } }
   function fndAccApply() {
@@ -5737,7 +5737,7 @@
       FND.sig = sig;
       vsvPreserveScroll(tb, function () {
         tb.innerHTML = rows.length ? rows.map(fndRow).join("") :
-          '<tr><td colspan="15" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : (Number(m.below_min) ? "Немає монет із фандінгом не меншим за ваш поріг" : "Зараз немає монет з екстремальним фандінгом")) + "</td></tr>";
+          '<tr><td colspan="15" class="muted">' + esc(m.enabled === false ? "Моніторинг фандінгу вимкнено в боті" : (Number(m.below_min) ? "Немає монет із фандінгом за вашим порогом" : "Зараз немає монет з екстремальним фандінгом")) + "</td></tr>";
       });
     }
     var note = $("#fnd-note");
@@ -5752,7 +5752,7 @@
     if (FND.busy) return Promise.resolve(null);
     FND.busy = true;
     return api("/api/info/funding").then(function (d) {
-      if (d && d.ok) { FND.rows = d.rows || []; FND.meta = d; if (Array.isArray(d.hidden)) FND.hide = d.hidden; if (d.fund_min != null && !FND.minEdit) FND.min = Number(d.fund_min) || 0; }
+      if (d && d.ok) { FND.rows = d.rows || []; FND.meta = d; if (Array.isArray(d.hidden)) FND.hide = d.hidden; fndThrTake(d); }
       fndRender(); return d;
     }).catch(function () { return null; }).then(function (d) { FND.busy = false; return d; });
   }
@@ -5761,25 +5761,41 @@
     var was = FND.show;
     FND.show = !!d.fund_show;
     if (Array.isArray(d.fund_hide)) FND.hide = d.fund_hide.slice();
-    if (d.fund_min != null && !FND.minEdit) FND.min = Number(d.fund_min) || 0;
+    fndThrTake(d);
     if (FND.show && !was) loadFund(); else if (!FND.show) fndRender();
   }
-  /* 💰 24.12: особистий поріг таблиці — |фандінг| ≥ N % (0 — усі) */
+  /* 💰 27.12: особистий поріг таблиці ЗІ ЗНАКОМ (деф. −1 %) + тумблер (деф. увімк.).
+     −1 → лише монети з фандінгом −1 і далі (−1.1, −2…); +1 → +1 і вище; 0 — усі. */
+  function fndThrTake(d) {
+    if (!d) return;
+    if (d.fund_thr != null && !FND.minEdit) FND.min = Number(d.fund_thr);
+    if (d.fund_thr_on != null) FND.thrOn = !!d.fund_thr_on;
+  }
   function fndMinNorm(v) {
-    var x = Math.abs(parseFloat(String(v == null ? "" : v).replace(",", ".")));
-    return isFinite(x) ? Math.min(10, Math.round(x * 10000) / 10000) : 0;
+    var x = parseFloat(String(v == null ? "" : v).replace(",", ".").replace("−", "-"));
+    if (!isFinite(x)) return -1;
+    return Math.max(-10, Math.min(10, Math.round(x * 10000) / 10000));
   }
   function fndMinPaint() {
-    var el = $("#fnd-min"); if (!el || FND.minEdit || document.activeElement === el) return;
-    var v = Number(FND.min) || 0; el.value = v ? String(v) : "0";
-    var lb = el.closest(".fnd-min"); if (lb) lb.classList.toggle("on", v > 0);
+    var el = $("#fnd-min"), tg = $("#fnd-thr-on");
+    var on = FND.thrOn !== false, v = FND.min == null ? -1 : Number(FND.min);
+    if (tg) { tg.setAttribute("aria-pressed", on ? "true" : "false"); tg.classList.toggle("on", on); }
+    if (!el) return;
+    var lb = el.closest(".fnd-min"); if (lb) { lb.classList.toggle("on", on && v !== 0); lb.classList.toggle("off", !on); }
+    el.disabled = !on;
+    if (FND.minEdit || document.activeElement === el) return;
+    el.value = String(v);
   }
   function fndMinSave() {
     var el = $("#fnd-min"); if (!el) return;
     var v = fndMinNorm(el.value); FND.minEdit = false;
-    if (v === (Number(FND.min) || 0)) { fndMinPaint(); return; }
+    if (v === Number(FND.min)) { fndMinPaint(); return; }
     FND.min = v; fndMinPaint();
-    saveMine({ fund_min: v }).then(function () { FND.sig = ""; loadFund(); });
+    saveMine({ fund_thr: v }).then(function () { FND.sig = ""; loadFund(); });
+  }
+  function fndThrToggle() {
+    FND.thrOn = FND.thrOn === false; fndMinPaint();
+    saveMine({ fund_thr_on: FND.thrOn }).then(function () { FND.sig = ""; loadFund(); });
   }
   document.addEventListener("input", function (e) { if (e.target && e.target.id === "fnd-min") FND.minEdit = true; });
   document.addEventListener("change", function (e) { if (e.target && e.target.id === "fnd-min") fndMinSave(); });
@@ -5803,6 +5819,7 @@
       saveMine({ fund_hide: { symbol: S, on: true } }).then(function () { loadFund(); });
       return;
     }
+    if (e.target.closest("#fnd-thr-on")) { fndThrToggle(); return; }
     if (e.target.closest("#fnd-unhide")) { saveMine({ fund_unhide_all: true }).then(function () { FND.sig = ""; loadFund(); }); }
   });
   document.addEventListener("keydown", function (e) {

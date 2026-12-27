@@ -96,8 +96,11 @@ _CLASSES = (
 )
 # ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
 OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
-               'discharge', 'conf', 'flip', 'chase', 'cooldown', 'btc_climax')
-NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'banner', 'burst')
+               'discharge', 'conf', 'flip', 'chase', 'cooldown', 'btc_climax', 'banner')
+# 27.12: 'banner' — з NEVER у OVERRIDABLE. Тінь 22.11–27.12: точки, які ворота
+# банерів ВІДСІКАЛИ (VSV Forecast проти угоди), дали +0.41R (75), а пропущені
+# (за банером) −0.27R (84). Тепер пам'ять знімає ці ворота, коли факти це доводять.
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst')
 CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',

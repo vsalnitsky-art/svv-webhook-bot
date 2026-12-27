@@ -5221,6 +5221,10 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="📦 Підтвердження входу VOB 5m (09.12): готовий вхід перевіряється ОСТАННІМ VOB 5m на графіку: він уже в бік угоди → відкриваємо одразу (14.12); проти / зламаний / немає → бот чекає НОВИЙ VOB 5m (що зʼявився після моменту готовності). Новий блок у бік угоди → відкриваємо; блок проти → хибний пробій, точку відкидаємо; нового блоку за N хв → точка згасає. Результат кожної точки пишеться в тінь («📦 вхід за VOB 5m»)."><input type="checkbox" id="aip-vob5" onchange="aipSave()"> 📦 вхід лише після VOB 5m у бік угоди</label>
             <label class="sm-checkbox" title="📦 14.12 Напрямок угоди = САМИЙ ОСТАННІЙ VOB 5m на графіку (той, що бот малює останнім, не зламаний). Готова точка сценарію (E1–E4) — лише ТРИГЕР «тут щось відбувається»; напрямок, визначений Пружиною / сценарієм, не враховується. Немає останнього VOB 5m — угоди немає. Обидва варіанти (за VOB і за сценарієм) бот веде в тіні «📦 Напрямок: VOB 5m проти сценарію»."><input type="checkbox" id="aip-dir-vob5" onchange="aipSave()"> 📦 напрямок угоди — за останнім VOB 5m</label>
             <label class="sm-checkbox" title="Скільки хвилин чекати новий VOB 5m після готовності входу">чекати ≤ <input type="number" id="aip-vob5-wait" min="10" max="480" step="5" style="width:52px" onchange="aipSave()"> хв</label>
+            <label title="🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ (27.12): готовий вхід — лише гіпотеза. Угода відкривається, коли ринок її підтвердив: відкат проти угоди (≥ N % ризику) БЕЗ дотику стопу і повернення закриттям 5m за свічку, що дала екстремум відкату. Стоп зачеплено до входу → угоди немає; ціна втекла без відкату → не женемось. «авто» — мозок сам вирішує за тінню (≥30 тез): чекати підтвердження чи входити одразу.">🧠 вхід після підтвердження <select id="aip-thesis" onchange="aipSave()"><option value="auto">авто (мозок вирішує)</option><option value="on">завжди</option><option value="off">вимкнено</option></select></label>
+            <label title="Наскільки глибокий має бути відкат проти угоди, % ризику (відстані до стопу)">відкат ≥ <input type="number" id="aip-thesis-pull" min="5" max="90" step="5" style="width:48px" onchange="aipSave()"> % ризику</label>
+            <label title="Ціна пішла в бік угоди на N R без відкату — не женемось за нею">втекла на <input type="number" id="aip-thesis-run" min="0.3" max="5" step="0.1" style="width:48px" onchange="aipSave()"> R</label>
+            <label title="Скільки хвилин теза чекає підтвердження">чекати ≤ <input type="number" id="aip-thesis-wait" min="10" max="720" step="10" style="width:52px" onchange="aipSave()"> хв</label>
             <label title="📈 Трейл прибутку угоди ШІ (07.12): коли угода показала хороший результат, стоп іде за піком на задану відстань (в R — ризиках плану угоди) і закриває на відкаті; стоп ніколи не гірший за беззбиток із комісіями, тож у мінусі трейл угоду не закриває. Тінь на КОЖНІЙ угоді ШІ веде одразу 16 варіантів (активація 0.5 / 1 / 1.5 / 2R × відстань 0.3 / 0.5 / 0.75 / 1R) — статистика нижче. 🧠 мозок — супер мозок вмикає варіант, що в тіні дав стабільний плюс (≥15 угод, сер. ≥ +0.05R; спершу для того самого сценарію й боку), поки переваги немає — лише тінь. Завжди — варіант мозку, а поки його немає — варіант з поля. Вимкнено — лише тінь.">📈 трейл прибутку <select id="aip-trail" onchange="aipSave()"><option value="learn">🧠 мозок вирішує</option><option value="on">завжди</option><option value="off">лише тінь</option></select></label>
             <label title="Варіант для режиму «завжди», поки мозок не знайшов кращого: активація / відстань у R (наприклад 1/0.5 — після піку +1R стоп іде на 0.5R за піком).">варіант <input type="text" id="aip-trail-var" style="width:52px" onchange="aipSave()"> R</label>
             <label title="🔒 Фіксація прибутку (15.12): «вихід ШІ» віддавав майже весь пік (332 угоди: пік +1.38%, закриття +0.11%). Коли пік угоди досяг N %, стоп стає на частці піку, не гірше беззбитку з комісіями. Веде бот, на біржу не ставиться."><input type="checkbox" id="aip-lock" onchange="aipSave()"> 🔒 фіксація прибутку: пік ≥ <input type="number" id="aip-lock-arm" min="0.2" max="10" step="0.1" style="width:50px" onchange="aipSave()"> % → тримати <input type="number" id="aip-lock-keep" min="0.1" max="0.9" step="0.05" style="width:50px" onchange="aipSave()"> піку</label>
@@ -5249,6 +5253,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <div id="aip-sls-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-trail-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-lock-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
+        <div id="aip-thesis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
         <div style="margin-top:4px;font-size:11px">⬇ Тіньові журнали:
             <a class="vanom-btn" href="#" onclick="aiShadowExport('dis');return false" title="📊 Тінь розряду: кожна точка, де розряд став підтвердженим на КОЖНОМУ способі (1H, 15m, 5m, VOB, VOB 15m), і що ціна робила 24 год після">📊 розряд CSV</a>
             <a class="vanom-btn" href="#" onclick="aiShadowExport('sls');return false" title="🛑 Тінь стопів: які стопи зачепили б кожну угоду ШІ і що дало б · угоди, закриті стопом, — що ціна зробила 4 год після · утримання в мінусі">🛑 стопи CSV</a>
@@ -7691,7 +7696,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 0.8); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'auto'); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 0.8); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
@@ -7717,6 +7722,8 @@ function aipApply(d) {
     if (trx) trx.innerHTML = _aipTrailHTML((d.selflearn || {}).trail);
     const lkx = g('aip-lock-stats');
     if (lkx) lkx.innerHTML = _aipLockHTML(d.lock, d.ai);
+    const thx = g('aip-thesis-stats');
+    if (thx) thx.innerHTML = _aipThesisHTML(d.thesis);
     const slx = g('aip-sl-stats');
     if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn);
     const mmx = g('aip-mem');
@@ -7986,6 +7993,8 @@ async function aipSave() {
         vob5_confirm: !!(g('aip-vob5') || {}).checked,
         dir_vob5: !!(g('aip-dir-vob5') || {}).checked,
         vob5_wait_min: parseInt((g('aip-vob5-wait') || {}).value, 10) || 30,
+        thesis_mode: (g('aip-thesis') || {}).value || 'auto', thesis_pull_pct: n('aip-thesis-pull', 25),
+        thesis_runaway_r: n('aip-thesis-run', 1), thesis_wait_min: n('aip-thesis-wait', 120),
         profit_trail: (g('aip-trail') || {}).value || 'learn', trail_variant: ((g('aip-trail-var') || {}).value || '1/0.5').trim(), profit_lock: !!(g('aip-lock') || {}).checked, lock_arm_pct: n('aip-lock-arm', 0.8), lock_keep: n('aip-lock-keep', 0.5), struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,
         exh_exit: !!(g('aip-exh-exit') || {}).checked,
@@ -8101,6 +8110,29 @@ function _aipSlsHTML(x) {
 }
 // 📈 Тінь трейлу прибутку (07.12): коли і в який момент вмикати
 // 🔒 20.12: контроль фіксації прибутку — чи вона справді працює на сервері.
+// 🧠 27.12: теза → підтвердження — що чекає, що відсіяно, і що дала б кожна політика
+function _aipThesisHTML(t) {
+    if (!t) return '';
+    const st = t.stats || {}, S = st.states || {};
+    const UA = {confirmed: '✅ підтверджено → вхід', invalid: '❌ зламана до входу', missed: '🏃 втекла без відкату',
+                expired: '⌛ не дочекались', dropped: '✕ знято'};
+    const r = v => v == null ? '—' : ((v > 0 ? '+' : '') + Number(v).toFixed(2) + 'R');
+    const col = v => v == null ? '#8b93a7' : (v > 0 ? '#4ade80' : (v < 0 ? '#f87171' : '#cbd5e1'));
+    let h = '<b style="color:#c4b5fd">🧠 Теза → підтвердження</b> · ' +
+        (t.active ? '<span style="color:#4ade80">● чекаємо підтвердження перед входом</span>' : '<span style="color:#fbbf24">○ вхід одразу</span>');
+    const pend = t.pending || [];
+    if (pend.length) h += ' · ⏳ чекають: ' + pend.map(p => `<b>${p.S}</b> ${p.side === 'LONG' ? '▲' : '▼'} ${p.pulled ? '(відкат є)' : ''} ${p.age_min} хв`).join(', ');
+    const rows = Object.keys(UA).filter(k => S[k]).map(k => {
+        const x = S[k];
+        return `<tr><td>${UA[k]}</td><td style="text-align:right">${x.n}</td>` +
+            `<td style="text-align:right;color:${col(x.imm_r)}">${r(x.imm_r)}</td>` +
+            `<td style="text-align:right;color:${col(x.conf_r)}">${x.conf_n ? r(x.conf_r) : '—'}</td></tr>`;
+    }).join('');
+    if (rows) h += '<table style="margin-top:4px;font-size:11px;border-collapse:collapse"><tr style="color:#8b93a7"><td>стан тези</td><td style="text-align:right;padding-left:10px">тез</td><td style="text-align:right;padding-left:10px" title="Якби бот увійшов у мить сигналу">вхід одразу</td><td style="text-align:right;padding-left:10px" title="Вхід після підтвердження">після підтвердж.</td></tr>' + rows + '</table>';
+    if (st.done) h += `<div style="margin-top:3px">завершено ${st.done} · сумарно: одразу <b style="color:${col(st.imm_total)}">${r(st.imm_total)}</b> · з підтвердженням <b style="color:${col(st.conf_total)}">${r(st.conf_total)}</b>` +
+        (st.verdict ? ` · мозок: <b>${st.verdict === 'confirm' ? 'чекати підтвердження' : 'входити одразу'}</b>` : ` · рішення мозку — після ${30} тез`) + '</div>';
+    return h;
+}
 function _aipLockHTML(h, ai) {
     if (!h) return '';
     if (h.missing) return '<span style="color:#f87171">🔒 Фіксація прибутку: на сервері старий файл detection/trade_manager.py — фіксація НЕ працює. Оновіть файл і перезапустіть бота.</span>';
@@ -8235,6 +8267,8 @@ const _EXPORTS = [
   d: '16 варіантів трейлу (активація × відстань у R) по кожній угоді ШІ: виграш проти фактичного виходу і час до активації. Щоб зрозуміти, коли вмикати трейл.'},
  {g: '🎓 Тінь ШІ', t: '📦 Протилежний VOB 5m', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=ovob', json: () => '/api/ai/shadow-export?fmt=json&kind=ovob'},
   d: 'Кожна поява VOB 5m проти відкритої угоди ШІ: чи мав блок рацію за 4 год і що дав би вихід у цей момент. Щоб вирішити, чи робити це правило сильнішим.'},
+ {g: '🎓 Тінь ШІ', t: '🧠 Теза → підтвердження', p: [], f: {csv: () => '/api/ai/shadow-export?fmt=csv&kind=thesis', json: () => '/api/ai/shadow-export?fmt=json&kind=thesis'},
+  d: 'Кожна теза ШІ: чим закінчилась (підтверджена / зламана до входу / ціна втекла / не дочекались) і результат двох політик на ОДНИХ точках — вхід одразу (imm_r) і вхід після підтвердження (conf_r).'},
  {g: '🌀 Пружина / 🔱 QM', t: '🧭 Точність напрямку Пружини', p: [], f: {csv: () => '/api/spring/dirstat-export?fmt=csv', json: () => '/api/spring/dirstat-export?fmt=json'},
   d: 'Епізоди заряду (напрямок Пружини → куди реально пішла ціна) і вистріли (рух 4/24 год після). Чи справджується LONG/SHORT, який показує Пружина.'},
  {g: '💰 Funding', t: '💰 Тінь входів «Funding — Моніторинг дисбалансу»', p: [], f: {csv: () => '/api/funding-watch/export?fmt=csv', json: () => '/api/funding-watch/export?fmt=json'},

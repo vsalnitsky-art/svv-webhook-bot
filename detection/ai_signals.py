@@ -146,6 +146,15 @@ AI_DEFAULTS = {
     # моменту готовності). У бік угоди → відкриваємо; проти → хибний пробій, точку
     # відкидаємо. Нового блоку за `vob5_wait_min` — точка згасає.
     'vob5_confirm': True,
+    # 🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ (27.12, аналіз архівів): готовий вхід — лише гіпотеза.
+    # Угода відкривається, коли ринок її ПІДТВЕРДИВ: відкат проти угоди (≥ thesis_pull_pct
+    # % ризику) без дотику стопу і повернення закриттям 5m за свічку, що дала екстремум
+    # відкату. Стоп зачеплено до входу → теза зламана, угоди немає; ціна втекла на
+    # thesis_runaway_r R без відкату → не женемось. 'auto' — мозок сам вирішує за тінню.
+    'thesis_mode': 'auto',     # 'auto' | 'on' | 'off'
+    'thesis_wait_min': 120,
+    'thesis_pull_pct': 25,
+    'thesis_runaway_r': 1.0,
     'vob5_wait_min': 30,       # 14.12: 90 → 30 хв (збережене 90 разово → 30)
     'vob5_wait_v2': True,
     # 🎯 Вихід на кульмінації (Виснаження) для угод ШІ (24.11): той самий
@@ -353,6 +362,16 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['discharge_tf'] = 'v15'
     elif r.get('discharge_tf') in DISCHARGE_TFS + ('auto',):
         s['discharge_tf'] = r['discharge_tf']
+    if r.get('thesis_mode') in THESIS_MODES:
+        s['thesis_mode'] = r['thesis_mode']
+    for k, lo, hi in (('thesis_wait_min', 10, 720), ('thesis_pull_pct', 5, 90),
+                      ('thesis_runaway_r', 0.3, 5.0)):
+        if r.get(k) is not None:
+            try:
+                v = max(lo, min(hi, float(r[k])))
+                s[k] = int(v) if k != 'thesis_runaway_r' else round(v, 2)
+            except (TypeError, ValueError):
+                pass
     if r.get('profit_trail') in ('learn', 'on', 'off'):
         s['profit_trail'] = r['profit_trail']
     if 'profit_lock' in r:
@@ -2327,6 +2346,7 @@ CAL_REFRESH_SEC = 3600
 CAL_MIN_N = 30
 CAL_DAYS = 30
 DB_STATE = 'ai_engine_state_v1'
+THESIS_DB = 'ai_thesis_v1'          # 🧠 27.12: журнал тез (тінь «одразу» проти «після підтвердження»)
 DB_PRO_LEARNING = 'ai_professional_learning_v1'
 PRO_BAR_LIMIT = 300
 PRO_CACHE_TTL = {'5m': 150, '15m': 240, '1h': 900, '4h': 1800}
@@ -3313,6 +3333,222 @@ def block_sig(why) -> str:
     return re.sub(r'[-−+]?\d+(?:[.,]\d+)?', '#', str(why or ''))
 
 
+# ═══ 🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ (27.12) ═══════════════════════════════════════════
+# Аналіз 428 угод і 1997 тіньових точок (22.11–27.12): точки входу мають майже
+# нульову перевагу (+0.05R), а 25 угод ШІ, що закрились по SL, від входу майже не
+# мали плюса (пік 0.1–0.3%) — бот входив у мить сигналу, і ринок одразу йшов проти.
+# Трейдер так не робить: сигнал — гіпотеза, вхід — лише коли ринок її підтвердив.
+THESIS_MODES = ('auto', 'on', 'off')
+THESIS_DB_MAX = 600
+THESIS_HORIZON_SEC = 8 * 3600      # результат тіні — як у 🎓 тіні входу (8 год)
+THESIS_WIN_R = 1.5                 # +1.5R раніше −1R → ✅ (те саме правило, що entry_update)
+THESIS_LEARN_MIN = 30              # 'auto': рішення мозку — після 30 завершених тез
+THESIS_STATE_UA = {'wait': '⏳ чекаємо підтвердження', 'confirmed': '✅ підтверджено — вхід',
+                   'invalid': '❌ теза зламана до входу (стоп зачеплено)',
+                   'missed': '🏃 ціна втекла без відкату — не женемось',
+                   'expired': '⌛ підтвердження не прийшло', 'dropped': '✕ знято'}
+
+
+def _tb(b):
+    """(t_відкриття, h, l, c) свічки; None — бита."""
+    try:
+        t = _bar_sec(b)
+        h, l = float(b.get('h')), float(b.get('l'))
+        c = float(b.get('c') if b.get('c') is not None else b.get('p'))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if t is None or not (h >= l > 0):
+        return None
+    return t, h, l, c
+
+
+def thesis_new(side: str, px: float, stop: float, now: float) -> Optional[Dict]:
+    """ЧИСТА: нова теза. Стоп мусить стояти з правильного боку ціни."""
+    try:
+        px, stop = float(px), float(stop)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0 or stop <= 0 or (side == 'LONG' and stop >= px) or (side == 'SHORT' and stop <= px):
+        return None
+    return {'side': side, 't0': float(now), 'px0': px, 'stop': stop, 'risk': abs(px - stop),
+            'risk_pct': round(abs(px - stop) / px * 100.0, 3), 'state': 'wait',
+            'ext': px, 'ext_t': None, 'ext_hi': None, 'pulled': False, 'pull_t': None,
+            'seen_t': 0, 'best': px}
+
+
+def thesis_step(th: Dict, bars5, live_px, now: float, s: Dict) -> Dict:
+    """ЧИСТА: крок тези за ЗАКРИТИМИ свічками 5m після її появи + жива ціна.
+    LONG (SHORT — дзеркально): нижня точка відкату `ext`; відкат зараховано, коли
+    ext ≤ вхід − pull·ризик; стоп зачеплено → 'invalid'; без відкату ціна пішла на
+    runaway·ризик у бік угоди → 'missed'; після відкату свічка ЗАКРИЛАСЬ вище
+    максимуму свічки-екстремуму відкату → 'confirmed'; час вийшов → 'expired'."""
+    if not th or th.get('state') != 'wait':
+        return th
+    th = dict(th)
+    sg = 1.0 if th['side'] == 'LONG' else -1.0
+    risk = float(th['risk'])
+    pull = float(s.get('thesis_pull_pct', 25) or 25) / 100.0 * risk
+    run = float(s.get('thesis_runaway_r', 1.0) or 1.0) * risk
+    px0, stop = float(th['px0']), float(th['stop'])
+
+    def adv(h, l):          # найгірша для угоди ціна свічки
+        return l if sg > 0 else h
+
+    def fav(h, l):
+        return h if sg > 0 else l
+    for b in bars5 or []:
+        x = _tb(b)
+        if not x:
+            continue
+        t, h, l, c = x
+        if t + 300 <= th['t0'] or t <= th['seen_t']:
+            continue
+        th['seen_t'] = t
+        a, f_ = adv(h, l), fav(h, l)
+        if sg * (a - stop) <= 0:
+            th.update(state='invalid', t_end=float(t + 300), px_end=stop)
+            return th
+        if sg * (f_ - th['best']) > 0:
+            th['best'] = f_
+        if th['pulled'] and th['ext_t'] is not None and t > th['ext_t'] \
+                and sg * (c - th['ext_hi']) > 0 and sg * (c - stop) > 0:
+            th.update(state='confirmed', t_end=float(t + 300), px_end=c)
+            return th
+        if sg * (th['ext'] - a) > 0:          # новий екстремум відкату
+            th.update(ext=a, ext_t=t, ext_hi=fav(h, l))
+        if not th['pulled'] and sg * (px0 - th['ext']) >= pull:
+            th.update(pulled=True, pull_t=t)
+        if not th['pulled'] and sg * (th['best'] - px0) >= run:
+            th.update(state='missed', t_end=float(t + 300), px_end=th['best'])
+            return th
+    try:
+        lp = float(live_px) if live_px is not None else None
+    except (TypeError, ValueError):
+        lp = None
+    if lp and lp > 0:
+        if sg * (lp - stop) <= 0:
+            th.update(state='invalid', t_end=float(now), px_end=stop)
+            return th
+        if not th['pulled'] and sg * (lp - px0) >= run:
+            th.update(state='missed', t_end=float(now), px_end=lp)
+            return th
+    if now - th['t0'] > float(s.get('thesis_wait_min', 120) or 120) * 60.0:
+        th.update(state='expired', t_end=float(now), px_end=lp)
+    return th
+
+
+def thesis_outcome(side: str, px_in, stop, bars5, t_in, now, horizon=THESIS_HORIZON_SEC,
+                   win_r=THESIS_WIN_R) -> Optional[Dict]:
+    """ЧИСТА: результат входу `px_in` зі стопом `stop` за закритими 5m після `t_in`
+    (те саме правило, що 🎓 тінь входу): +win_r·R раніше −1R → win; −1R першим або
+    обидва в одній свічці → loss; горизонт вичерпано → flat (r = рух / ризик);
+    інакше None (ще рано)."""
+    try:
+        px_in, stop, t_in = float(px_in), float(stop), float(t_in)
+    except (TypeError, ValueError):
+        return None
+    risk = abs(px_in - stop)
+    if risk <= 0:
+        return None
+    sg = 1.0 if side == 'LONG' else -1.0
+    tgt = px_in + sg * win_r * risk
+    last = None
+    for b in bars5 or []:
+        x = _tb(b)
+        if not x or x[0] + 300 <= t_in:
+            continue
+        t, h, l, c = x
+        if t > t_in + horizon:
+            break
+        hit_s = (l <= stop) if sg > 0 else (h >= stop)
+        hit_t = (h >= tgt) if sg > 0 else (l <= tgt)
+        if hit_s:
+            return {'res': 'loss', 'r': -1.0, 't': t + 300}
+        if hit_t:
+            return {'res': 'win', 'r': float(win_r), 't': t + 300}
+        last = (t, c)
+    if now - t_in >= horizon and last:
+        return {'res': 'flat', 'r': round(sg * (last[1] - px_in) / risk, 3), 't': last[0] + 300}
+    return None
+
+
+def thesis_stats(journal) -> Dict:
+    """ЧИСТА: що дає підтвердження. Порівнює дві політики на ОДНИХ тезах:
+    «вхід одразу» (r_imm кожної тези) і «вхід після підтвердження» (r_conf для
+    підтверджених, 0 — коли угоди не було)."""
+    by = {}
+    imm, conf = [], []
+    for r in journal or []:
+        st_ = r.get('state')
+        if st_ == 'wait':
+            continue
+        d = by.setdefault(st_, {'n': 0, 'imm': [], 'conf': []})
+        d['n'] += 1
+        ri = (r.get('imm') or {}).get('r')
+        rc = (r.get('conf') or {}).get('r')
+        done = (r.get('imm') or {}).get('res') is not None and \
+            (st_ != 'confirmed' or (r.get('conf') or {}).get('res') is not None)
+        if ri is not None:
+            d['imm'].append(float(ri))
+        if rc is not None:
+            d['conf'].append(float(rc))
+        if done and ri is not None:
+            imm.append(float(ri))
+            conf.append(float(rc) if st_ == 'confirmed' and rc is not None else 0.0)
+    out = {}
+    for k, d in by.items():
+        out[k] = {'n': d['n'],
+                  'imm_r': round(sum(d['imm']) / len(d['imm']), 3) if d['imm'] else None,
+                  'imm_n': len(d['imm']),
+                  'conf_r': round(sum(d['conf']) / len(d['conf']), 3) if d['conf'] else None,
+                  'conf_n': len(d['conf']),
+                  'imm_win': (round(sum(1 for x in d['imm'] if x > 0) / len(d['imm']) * 100)
+                              if d['imm'] else None)}
+    n = len(imm)
+    return {'states': out, 'done': n,
+            'imm_total': round(sum(imm), 2) if n else None,
+            'conf_total': round(sum(conf), 2) if n else None,
+            'imm_avg': round(sum(imm) / n, 3) if n else None,
+            'conf_avg': round(sum(conf) / n, 3) if n else None,
+            'verdict': (None if n < THESIS_LEARN_MIN else
+                        ('confirm' if sum(conf) >= sum(imm) else 'immediate'))}
+
+
+def thesis_active(s: Dict, stats: Optional[Dict]) -> bool:
+    """ЧИСТА: чи чекати підтвердження. 'auto' — так, доки тінь не довела (≥30
+    завершених тез), що вхід одразу дає більше R."""
+    m = (s or {}).get('thesis_mode', 'auto')
+    if m == 'off':
+        return False
+    if m == 'on':
+        return True
+    return (stats or {}).get('verdict') != 'immediate'
+
+
+def thesis_slim(th: Optional[Dict]) -> Optional[Dict]:
+    if not th:
+        return None
+    return {k: th.get(k) for k in ('state', 't0', 'px0', 'stop', 'risk_pct', 'ext', 'pulled',
+                                   'pull_t', 't_end', 'px_end')}
+
+
+def thesis_text(th: Optional[Dict]) -> str:
+    """Рядок у лог сигналу: як ринок підтвердив тезу."""
+    if not th:
+        return ''
+    try:
+        dep = abs(float(th['px0']) - float(th['ext'])) / float(th['risk']) * 100.0
+        wait = (float(th.get('t_end') or th['t0']) - float(th['t0'])) / 60.0
+        sg = 1.0 if th.get('side') == 'LONG' else -1.0
+        gain = sg * (float(th['px0']) - float(th.get('px_end') or th['px0'])) / float(th['px0']) * 100.0
+        return (f"🧠 теза підтверджена: відкат {dep:.0f}% ризику без зламу стопу, "
+                f"повернення закриттям 5m · чекали {wait:.0f} хв · вхід "
+                f"{'краще' if gain >= 0 else 'гірше'} за сигнал на {abs(gain):.2f}%")
+    except (TypeError, ValueError, ZeroDivisionError, KeyError):
+        return '🧠 теза підтверджена'
+
+
+
 class AiEngine:
     def __init__(self, db=None, md=None, scanner=None, tm=None, clock=time.time,
                  anom_subs=None, anom_send=None, anom_alarm=None):
@@ -3330,6 +3566,10 @@ class AiEngine:
         self._clock = clock
         self._lock = threading.Lock()
         self._eps: Dict[str, Dict] = {}
+        self._thesis: Dict[str, Dict] = {}      # 🧠 27.12: теза → підтвердження
+        self._thesis_j: List[Dict] = []
+        self._thesis_done: Dict[str, tuple] = {}   # точка сценарію → (стан, час): одна теза на точку
+        self._thesis_dirty = False
         self._live: Dict[str, tuple] = {}     # S → (ts, rec, vw)
         self._dis_shadow: List[Dict] = []     # 📊 тіньове порівняння розряду 1H / 15m
         self._vobf_wait: Dict = {}            # ⚡ SYM → старт розряду, чекаємо перший VOB 5m
@@ -3387,6 +3627,17 @@ class AiEngine:
         self._mem_bf: Dict = {'state': 'idle'}
         self._mem_ovr: Dict[str, int] = {}
         self._load()
+        try:                                  # 🧠 журнал тез переживає рестарт
+            j = self.db.get_setting(THESIS_DB, None) if self.db else None
+            if isinstance(j, str):
+                j = json.loads(j)
+            if isinstance(j, list):
+                self._thesis_j = [r for r in j if isinstance(r, dict) and r.get('k')][-THESIS_DB_MAX:]
+                for r in self._thesis_j:      # незавершена «wait» без живої тези — знято рестартом
+                    if r.get('state') == 'wait':
+                        r.update(state='dropped', why='рестарт')
+        except Exception:
+            self._thesis_j = []
         self._load_etalon()
         self._sl_load()
 
@@ -3827,7 +4078,7 @@ class AiEngine:
                 except Exception:
                     pass
 
-    SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits', 'trail')
+    SHADOW_KINDS = ('dis', 'sls', 'ovob', 'entries', 'exits', 'trail', 'thesis')
 
     def shadow_rows(self, kind: str) -> List[Dict]:
         """⬇ Тіньові журнали для вивантаження (лише читання памʼяті). kind:
@@ -3836,6 +4087,15 @@ class AiEngine:
         src = {'dis': self._dis_shadow, 'sls': getattr(self, '_sl_sls', []),
                'ovob': getattr(self, '_sl_ovob', []), 'entries': self._sl_entries,
                'exits': self._sl_exits, 'trail': getattr(self, '_sl_trail', [])}.get(kind) or []
+        if kind == 'thesis':               # 🧠 27.12: результат обох політик — пласкими колонками
+            out = []
+            for r in list(getattr(self, '_thesis_j', [])):
+                d = {k: v for k, v in r.items() if k not in ('imm', 'conf')}
+                for pre, x in (('imm', r.get('imm')), ('conf', r.get('conf'))):
+                    d[f'{pre}_res'] = (x or {}).get('res')
+                    d[f'{pre}_r'] = (x or {}).get('r')
+                out.append(d)
+            return out
         if kind == 'trail':                # варіанти — пласкими колонками для CSV
             out = []
             for r in list(src):
@@ -4139,6 +4399,10 @@ class AiEngine:
         now = self._clock() if now is None else now
         s = self.settings()
         self._learn_professional(now)
+        try:                                  # 🧠 27.12: тези чекають підтвердження ринком
+            self._thesis_tick(now)
+        except Exception as e:
+            self._stat['last_err'] = f'🧠 тези: {e}'[:200]
         if self._pro_exit_on():
             try:
                 self._pro_prefetch_open(now)
@@ -4660,9 +4924,201 @@ class AiEngine:
                         vob=v5.get('vob'))
                 self._ai_block_note(S, side, v5.get('why') or '📦 VOB 5m', now)
                 return
+        ctx = {'side': side, 'sc_res': sc_res, 'rec': rec, 'vw': vw, 'brain': brain,
+               'feat': feat, 'sim': sim, 'anti_sim': anti_sim, 'eb': eb, 'kn': kn,
+               'mem_notes': mem_notes, 'v5': v5, 'discharge': discharge, 'rdy': rdy,
+               'banner': banner, 'src': src, 'professional': professional,
+               'pro_side': pro_side, 'sl_on': sl_on}
+        # 🧠 27.12: ТЕЗА → ПІДТВЕРДЖЕННЯ. Готовий вхід — лише гіпотеза: угоду
+        # відкриваємо, коли ринок її підтвердив (відкат без зламу стопу + повернення
+        # закриттям 5m), а не в ту саму мить. Зламалась до входу → угоди немає.
+        if self._thesis_on(s):
+            self._thesis_register(S, ctx, ep, now, s)
+            return
+        self._open_ai(S, ctx, ep, now)
+
+    # ── 🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ ─────────────────────────────────────────────
+    def _thesis_on(self, s: Dict) -> bool:
+        return thesis_active(s, self.thesis_learned())
+
+    def thesis_learned(self) -> Dict:
+        now = time.time()
+        c = getattr(self, '_thesis_lc', None)
+        if c and now - c[0] < 60:
+            return c[1]
+        st_ = thesis_stats(getattr(self, '_thesis_j', []))
+        self._thesis_lc = (now, st_)
+        return st_
+
+    def _thesis_register(self, S: str, ctx: Dict, ep, now: float, s: Dict) -> None:
+        side = ctx['side']
+        plan = (ctx.get('brain') or {}).get('plan') or {}
+        cur = self._thesis.get(S)
+        if cur and cur.get('side') == side and cur.get('state') == 'wait':
+            cur['ctx'] = ctx                 # свіжий контекст, ті самі рівні тези
+            return
+        if cur and cur.get('side') != side and cur.get('state') == 'wait':
+            self._thesis_close(S, cur, 'dropped', now, why='протилежна теза')
+        sc = (ctx.get('sc_res') or {}).get('scenario') or {}
+        point = f"{S}|{side}|{sc.get('key')}|{int(float(sc.get('last_t') or 0))}"
+        done = self._thesis_done
+        for k in [k for k, v in done.items() if now - float(v[1]) > 86400]:
+            done.pop(k, None)
+        if point in done:                    # ця точка вже мала тезу — не повторюємо
+            return
+        px = _px(ctx.get('vw'), ctx.get('rec'))
+        th = thesis_new(side, px, plan.get('stop'), now)
+        if th is None:                       # немає стопу — тезу перевірити нічим
+            self._open_ai(S, ctx, ep, now)
+            return
+        th['scen'] = ((ctx.get('sc_res') or {}).get('scenario') or {}).get('key')
+        th['ctx'] = ctx
+        th['point'] = point
+        th['k'] = f"{S}|{side}|{int(now)}"
+        self._thesis[S] = th
+        self._thesis_j.append({'k': th['k'], 'S': S, 'side': side, 'scen': th['scen'],
+                               't0': th['t0'], 'px0': th['px0'], 'stop': th['stop'],
+                               'risk_pct': th['risk_pct'], 'state': 'wait', 'src': ctx.get('src')})
+        self._thesis_j = self._thesis_j[-THESIS_DB_MAX:]
+        self._thesis_dirty = True
+        self._ai_log(S, 'signal', f"🧠 ШІ {side}: теза — {th['scen'] or ''} @ {px} · стоп "
+                     f"{th['stop']} (−{th['risk_pct']}%) · чекаємо підтвердження: відкат ≥ "
+                     f"{s.get('thesis_pull_pct', 25)}% ризику без зламу стопу і повернення "
+                     f"закриттям 5m (до {s.get('thesis_wait_min', 120)} хв)", side=side)
+        _ev(ep, now, 'thesis', side=side, px=px, stop=th['stop'])
+
+    def _thesis_close(self, S, th, state, now, why=''):
+        self._thesis.pop(S, None)
+        if th.get('point'):
+            self._thesis_done[th['point']] = (state, float(now))
+        for r in reversed(self._thesis_j):
+            if r.get('k') == th.get('k'):
+                r.update(state=state, t_end=th.get('t_end') or now, px_end=th.get('px_end'),
+                         ext=th.get('ext'), pulled=th.get('pulled'), why=why or None)
+                break
+        self._thesis_dirty = True
+
+    def _thesis_last_px(self, S):
+        with self._pro_lock:
+            hit = (self._pro_bars.get(S) or {}).get('5m')
+        rows = list(hit[1]) if hit else []
+        x = _tb(rows[-1]) if rows else None
+        return x[3] if x else None
+
+    def _thesis_tick(self, now: float) -> None:
+        """Кожен такт: кожна теза — крок; підтверджена → угода (з повторною перевіркою
+        зайнятості й лімітів); журнал тіні — результат обох політик."""
+        s = self.ai_settings()
+        want = set(self._thesis) | {r['S'] for r in self._thesis_j if not r.get('done')}
+        for S in list(want)[:60]:
+            try:
+                self._pro_fetch_bars(S, '5m', now)
+            except Exception:
+                pass
+        for S, th in list(self._thesis.items()):
+            try:
+                bars = self.closed_bars(S, '5m', now)
+                nt = thesis_step(th, bars, self._thesis_last_px(S), now, s)
+            except Exception as e:
+                self._stat['last_err'] = f'🧠 теза {S}: {e}'[:200]
+                continue
+            nt['ctx'] = th.get('ctx')
+            self._thesis[S] = nt
+            st_ = nt.get('state')
+            if st_ == 'wait':
+                continue
+            side = nt['side']
+            if st_ == 'confirmed':
+                why = self._thesis_recheck(S, side, s)
+                if why:
+                    self._thesis_close(S, nt, 'dropped', now, why=why)
+                    self._ai_log(S, 'rejected', f"🧠 ШІ {side}: теза підтверджена, але {why}",
+                                 side=side)
+                    continue
+                self._thesis_close(S, nt, 'confirmed', now)
+                try:
+                    self._open_ai(S, nt['ctx'], self._eps.get(S), now,
+                                  px_override=nt.get('px_end'), thesis=nt)
+                except Exception as e:
+                    self._stat['last_err'] = f'🧠 вхід за тезою {S}: {e}'[:200]
+            else:
+                self._thesis_close(S, nt, st_, now)
+                self._ai_log(S, 'rejected', f"🧠 ШІ {side}: {THESIS_STATE_UA.get(st_, st_)} — "
+                             f"угоду НЕ відкрито", side=side)
+        for r in self._thesis_j:
+            if r.get('done') or r.get('state') == 'wait':
+                continue
+            try:
+                bars = self.closed_bars(r['S'], '5m', now)
+                if r.get('imm') is None:
+                    r['imm'] = thesis_outcome(r['side'], r['px0'], r['stop'], bars, r['t0'], now)
+                if r.get('state') == 'confirmed' and r.get('conf') is None and r.get('px_end'):
+                    r['conf'] = thesis_outcome(r['side'], r['px_end'], r['stop'], bars,
+                                               r['t_end'], now)
+                if r.get('imm') is not None and (r.get('state') != 'confirmed' or r.get('conf') is not None):
+                    r['done'] = True
+                    self._thesis_dirty = True
+                elif now - float(r.get('t0') or now) > THESIS_HORIZON_SEC * 2 + 86400:
+                    r['done'] = True           # свічок так і не стало — не рахуємо
+                    r['lost'] = True
+            except Exception:
+                continue
+        if getattr(self, '_thesis_dirty', False):
+            self._thesis_dirty = False
+            try:
+                if self.db:
+                    self.db.set_setting(THESIS_DB, self._thesis_j[-THESIS_DB_MAX:])
+            except Exception:
+                pass
+
+    def _thesis_recheck(self, S, side, s) -> str:
+        """Перед входом за підтвердженою тезою: ШІ ще увімкнено, монета вільна, ліміт."""
+        if not s.get('enabled'):
+            return 'ШІ вимкнено'
+        if side == 'LONG' and not s.get('allow_long', True) or side == 'SHORT' and not s.get('allow_short', True):
+            return 'напрямок вимкнено'
+        tm = self._tm_get()
+        try:
+            if tm is not None and hasattr(tm, 'has_open_position') and tm.has_open_position(S):
+                return 'по монеті вже є угода'
+            n = len(tm.ai_open_positions()) if tm is not None and hasattr(tm, 'ai_open_positions') else 0
+        except Exception:
+            n = 0
+        if n >= int(s.get('max_open') or 5):
+            return f'ліміт угод ШІ ({n})'
+        return ''
+
+    def thesis_state(self) -> Dict:
+        now = time.time()
+        pend = [{'S': S, 'side': t.get('side'), 'scen': t.get('scen'), 't0': t.get('t0'),
+                 'px0': t.get('px0'), 'stop': t.get('stop'), 'risk_pct': t.get('risk_pct'),
+                 'pulled': t.get('pulled'), 'ext': t.get('ext'), 'age_min': round((now - t['t0']) / 60)}
+                for S, t in self._thesis.items()]
+        return {'pending': pend, 'stats': self.thesis_learned(),
+                'recent': [{k: r.get(k) for k in ('S', 'side', 'scen', 't0', 'state', 'px0', 'px_end',
+                                                  'risk_pct', 'imm', 'conf', 'why')}
+                           for r in self._thesis_j[-20:]][::-1],
+                'active': self._thesis_on(self.ai_settings())}
+
+    def _open_ai(self, S, ctx, ep, now, px_override=None, thesis=None):
+        """🤖 Відкриття угоди ШІ за зібраним контекстом (одразу або після
+        підтвердження тези). Ті самі кроки, що й раніше: лог сигналу, ai_open,
+        облік епізоду."""
+        s = self.ai_settings()
+        side, sc_res, rec, vw = ctx['side'], ctx['sc_res'], ctx['rec'], ctx['vw']
+        brain, feat, sim, anti_sim = ctx['brain'], ctx['feat'], ctx['sim'], ctx['anti_sim']
+        eb, kn, mem_notes, v5 = ctx['eb'], ctx['kn'], ctx['mem_notes'], ctx['v5']
+        discharge, rdy, banner, src = ctx['discharge'], ctx['rdy'], ctx['banner'], ctx['src']
+        professional, pro_side, sl_on = ctx['professional'], ctx['pro_side'], ctx['sl_on']
+        tm = self._tm_get()
+        if tm is None or not hasattr(tm, 'ai_open'):
+            self._stat['last_err'] = 'Trade Manager без ai_open'
+            return
+        if ep is None:
+            ep = {}
         tr = ep.setdefault('ai_tries', {}).get(side) or [0, 0]
         ep['ai_tries'][side] = [tr[0] + 1, int(now)]
-        px = _px(vw, rec)
+        px = px_override or _px(vw, rec)
         pro_compact = self._pro_compact(professional)
         bm = _sib('ai_brain')
         plan = brain.get('plan') or {}
@@ -4675,6 +5131,8 @@ class AiEngine:
             head += (f" · план: стоп {plan.get('stop')} (−{plan.get('risk_pct')}%, {plan.get('stop_label') or 'план'}) · ціль "
                      f"{plan.get('target')} (+{plan.get('reward_pct')}%) · R {plan.get('net_rr')}")
         head += f" · впевненість {brain.get('confidence')}"
+        if thesis:
+            head += ' · ' + thesis_text(thesis)
         if v5 and v5.get('state') == 'ok':
             head += f" · {v5.get('why')}"
         if mem_notes:
@@ -4709,7 +5167,7 @@ class AiEngine:
                                     'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
                                                'knn': kn or None},
                                     'discharge': discharge, 'rdy': rdy, 'banner': banner,
-                                    'vob5': v5})
+                                    'vob5': v5, 'thesis': thesis_slim(thesis)})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}
             self._stat['last_err'] = f'ai_open {S}: {e}'[:200]
@@ -5804,6 +6262,7 @@ class AiEngine:
         return {'ok': True, 'settings': self.settings(), 'ai': self.ai_settings(),
                 'rdy_stats': rdy_stats, 'dis_shadow': self.dis_shadow_state(),
                 'selflearn': self.selflearn_state(),
+                'thesis': self.thesis_state(),
                 'memory': self.memory_state(),
                 'ai_defaults': AI_DEFAULTS, 'scenario_keys': list(AI_SCENARIOS),
                 'etalon': self.etalon_state(), 'cleanup': dict(self._cleanup_stat),
