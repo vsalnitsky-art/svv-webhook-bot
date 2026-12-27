@@ -62,7 +62,7 @@ def test_outcome_and_stats_choose_policy():
 def test_settings_and_wiring():
     s = A.ai_settings_norm({'thesis_mode': 'on', 'thesis_pull_pct': 500})
     assert s['thesis_mode'] == 'on' and s['thesis_pull_pct'] == 90
-    assert A.AI_DEFAULTS['thesis_mode'] == 'auto'
+    assert A.AI_DEFAULTS['thesis_mode'] == 'off'   # 27.12: деф. вимкнено (вхід за контекстом)
     import inspect
     src = inspect.getsource(A.AiEngine._try_signal)
     assert '_thesis_register' in src and 'self._open_ai(S, ctx, ep, now)' in src

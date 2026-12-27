@@ -46,7 +46,17 @@ AI_DEFAULTS = {
     'exit_enabled': True,      # ШІ супроводжує й закриває СВОЇ угоди
     'exit_mode': 'confirmed',  # 'confirmed' | 'all'
     'min_charge': 35,          # монета Пружини береться в роботу з цього заряду
-    'scenarios': ['E2'],       # вхід лише на E2 «💥 Пробій після стиснення» (рішення 22.11)
+    # 27.12: E1 «Розворот» + E2 «Пробій» — кожен зі своїм КОНТЕКСТОМ ДО СИГНАЛУ
+    # (див. `ctx_gate`). Аналіз 1904 тіньових входів: E1 проти перегрітого руху
+    # +0.21R / 40% у плюсі (обидві половини періоду), E2 сам — −0.03R / 23%.
+    'scenarios': ['E1', 'E2'],
+    # 🧭 КОНТЕКСТ ДО СИГНАЛУ (27.12): рішення про вхід — за ситуацією ДО сигналу.
+    # Три ознаки «проти старшого руху»: тренд 4H проти угоди · ціна по інший бік
+    # EMA200 1h · BTC за 4 год ішов проти угоди. Розворот (E1/E3/E4) — лише коли
+    # перегріто ≥ ctx_rev_min з 3; пробій (E2) — лише за рухом (≤ ctx_brk_max).
+    'ctx_gate': True,
+    'ctx_rev_min': 2,
+    'ctx_brk_max': 1,
     'allow_long': True,
     'allow_short': True,
     'book': 'auto',            # 'auto' (TRD · TM · Test Mode) | 'paper' | 'real'
@@ -151,7 +161,7 @@ AI_DEFAULTS = {
     # % ризику) без дотику стопу і повернення закриттям 5m за свічку, що дала екстремум
     # відкату. Стоп зачеплено до входу → теза зламана, угоди немає; ціна втекла на
     # thesis_runaway_r R без відкату → не женемось. 'auto' — мозок сам вирішує за тінню.
-    'thesis_mode': 'auto',     # 'auto' | 'on' | 'off'
+    'thesis_mode': 'off',      # 'auto' | 'on' | 'off' (27.12: деф. off — вхід за контекстом ДО сигналу)
     'thesis_wait_min': 120,
     'thesis_pull_pct': 25,
     'thesis_runaway_r': 1.0,
@@ -349,7 +359,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only'):
+              'sl_ob15_only', 'ctx_gate'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -408,12 +418,21 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int),
                             ('chase_btc_pct', 0.0, 20.0, float), ('loss_cooldown_min', 0, 1440, int),
                             ('burst_max', 0, 50, int), ('burst_min', 1, 240, int),
-                            ('btc_climax_h', 0.0, 24.0, float)):
+                            ('btc_climax_h', 0.0, 24.0, float),
+                            ('ctx_rev_min', 0, 3, int), ('ctx_brk_max', 0, 3, int)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
             except (TypeError, ValueError):
                 pass
+    # 27.12: новий алгоритм входу (вимога) — разово: E1 додається до збережених
+    # сценаріїв, теза «чекати відкат» вимикається. Далі вибір людини поважається.
+    if r and 'ctx_mig_2712' not in r:
+        if isinstance(r.get('scenarios'), (list, tuple)) and 'E1' not in s['scenarios']:
+            s['scenarios'] = [x for x in AI_SCENARIOS if x in set(s['scenarios']) | {'E1'}]
+        if r.get('thesis_mode') in (None, 'auto'):
+            s['thesis_mode'] = 'off'
+    s['ctx_mig_2712'] = True
     # 14.12: разова міграція стелі стопу — збережений старий дефолт 4% → 2%;
     # вибір, збережений уже після правки (несе позначку), поважається.
     if 'sl_cap_v2' not in r:
@@ -624,10 +643,84 @@ def loss_cooldown_block(loss_t, now: float, minutes) -> str:
             f'повтор не раніше ніж через {left} хв')
 
 
+# ── 🧭 КОНТЕКСТ ДО СИГНАЛУ (27.12) ────────────────────────────────────────
+CTX_REV_SCEN = ('E1', 'E3', 'E4')     # розворот / відкат — потрібен перегрів проти угоди
+CTX_BRK_SCEN = ('E2',)                # пробій — лише за старшим рухом
+CTX_MIN_BARS = 210                    # EMA200 1h + 50 чотиригодинних свічок
+CTX_PART_UA = {'trend4h': 'тренд 4H', 'ema200': 'EMA200 1h', 'btc4': 'BTC 4 год'}
+
+
+def _ema_last(vals: List[float], n: int) -> Optional[float]:
+    if len(vals) < n:
+        return None
+    k, e = 2.0 / (n + 1), vals[0]
+    for v in vals[1:]:
+        e = v * k + e * (1 - k)
+    return e
+
+
+def pre_context(side: str, bars1h, btc1h=None) -> Optional[Dict]:
+    """🧭 Ситуація ДО сигналу (27.12). ЧИСТА. Лише ЗАКРИТІ 1h-свічки монети і BTC.
+    Три ознаки «проти старшого руху» (True = проти угоди):
+      · trend4h — EMA20 < EMA50 на 4H для LONG (для SHORT навпаки);
+      · ema200  — ціна з іншого боку EMA200 1h (LONG під нею, SHORT над нею);
+      · btc4    — BTC за 4 год ішов проти угоди.
+    Мало свічок монети → None (ворота не блокують). BTC немає → ознака None."""
+    rows = [b for b in (bars1h or []) if _bar_close(b) is not None and _bar_sec(b) is not None]
+    if len(rows) < CTX_MIN_BARS:
+        return None
+    d = 1 if str(side).upper() == 'LONG' else -1
+    c = [_bar_close(b) for b in rows]
+    px = c[-1]
+    e200 = _ema_last(c, 200)
+    grp: Dict[int, float] = {}
+    cnt: Dict[int, int] = {}
+    for b, v in zip(rows, c):
+        k = _bar_sec(b) // 14400
+        grp[k] = v                      # закриття 4H = закриття останньої години
+        cnt[k] = cnt.get(k, 0) + 1
+    c4 = [grp[k] for k in sorted(grp) if cnt[k] == 4]
+    e20, e50 = _ema_last(c4, 20), _ema_last(c4, 50)
+    parts: Dict[str, Optional[bool]] = {
+        'trend4h': (d * (e20 - e50) < 0) if (e20 is not None and e50 is not None) else None,
+        'ema200': (d * (px - e200) < 0) if e200 else None,
+        'btc4': None}
+    bm = btc_move_pct(btc1h) if btc1h else None
+    if bm is not None and bm != 0:
+        parts['btc4'] = d * bm < 0
+    n = sum(1 for v in parts.values() if v)
+    known = sum(1 for v in parts.values() if v is not None)
+    txt = ' · '.join(f"{CTX_PART_UA[k]} {'проти' if v else 'за'}"
+                     for k, v in parts.items() if v is not None)
+    return {'n': n, 'known': known, 'parts': parts, 'btc4': bm,
+            'ema200_pct': round((px / e200 - 1) * 100, 3) if e200 else None,
+            'text': f'проти старшого руху {n} з 3' + (f' ({txt})' if txt else '')}
+
+
+def ctx_block(scen_key: str, ctx: Optional[Dict], s: Dict) -> str:
+    """🧭 Ворота контексту (27.12). ЧИСТА. '' = вхід дозволено.
+    Розворот без перегріву старшого руху / пробій проти старшого руху → ні."""
+    if not (s or {}).get('ctx_gate', True) or not ctx or int(ctx.get('known') or 0) < 2:
+        return ''
+    n = int(ctx.get('n') or 0)
+    k = str(scen_key or '').upper()
+    if k in CTX_REV_SCEN:
+        need = int((s or {}).get('ctx_rev_min', 2))
+        if n < need:
+            return (f"🧭 контекст: розворот без перегріву — {ctx.get('text')}, "
+                    f"потрібно ≥ {need}")
+    elif k in CTX_BRK_SCEN:
+        mx = int((s or {}).get('ctx_brk_max', 1))
+        if n > mx:
+            return (f"🧭 контекст: пробій проти старшого руху — {ctx.get('text')}, "
+                    f"дозволено ≤ {mx}")
+    return ''
+
+
 def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
                            discharge=None, scen_key='', learned=None, knn_ok=False,
                            banner=None, btc_move=None, loss_t=None, open_sides=None,
-                           btc_cl=None) -> tuple:
+                           btc_cl=None, ctx=None) -> tuple:
     """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
     Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
     КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
@@ -640,7 +733,7 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
         why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
                              discharge=discharge, scen_key=scen_key, skip=skip, banner=banner,
                              btc_move=btc_move, loss_t=loss_t, open_sides=open_sides,
-                             btc_cl=btc_cl)
+                             btc_cl=btc_cl, ctx=ctx)
         if not why:
             return '', notes
         cls = m.block_class(why)
@@ -661,7 +754,7 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
                    discharge: Optional[Dict] = None, scen_key: str = '',
                    skip=(), banner: Optional[Dict] = None, btc_move=None, loss_t=None,
-                   open_sides=None, btc_cl=None) -> str:
+                   open_sides=None, btc_cl=None, ctx=None) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -676,6 +769,10 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
         if ds.get('state') != 'confirmed':
             return '💥 розряд не підтверджено: ' + (ds.get('note') or
                                                    DISCHARGE_STATE_UA.get(ds.get('state'), 'немає даних'))
+    if 'context' not in skip:
+        cxb = ctx_block(scen_key, ctx, s)
+        if cxb:
+            return cxb
     bb = banner_block(sd, banner)
     if bb:
         return bb
@@ -5131,6 +5228,9 @@ class AiEngine:
             head += (f" · план: стоп {plan.get('stop')} (−{plan.get('risk_pct')}%, {plan.get('stop_label') or 'план'}) · ціль "
                      f"{plan.get('target')} (+{plan.get('reward_pct')}%) · R {plan.get('net_rr')}")
         head += f" · впевненість {brain.get('confidence')}"
+        _cx = self.pre_context(S, side, now)
+        if _cx:
+            head += f" · 🧭 {_cx.get('text')}"
         if thesis:
             head += ' · ' + thesis_text(thesis)
         if v5 and v5.get('state') == 'ok':
@@ -5167,7 +5267,8 @@ class AiEngine:
                                     'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
                                                'knn': kn or None},
                                     'discharge': discharge, 'rdy': rdy, 'banner': banner,
-                                    'vob5': v5, 'thesis': thesis_slim(thesis)})
+                                    'vob5': v5, 'thesis': thesis_slim(thesis),
+                                    'context': self.pre_context(S, side, now)})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}
             self._stat['last_err'] = f'ai_open {S}: {e}'[:200]
@@ -5761,16 +5862,38 @@ class AiEngine:
         lt = (getattr(self, '_loss_at', {}) or {}).get(str(S or '').upper())
         osd = getattr(self, '_ai_open_sides', None) or []
         bc = self.btc_climax(now) if float(s.get('btc_climax_h') or 0) > 0 else None
+        cx = self.pre_context(S, side, now) if (S and s.get('ctx_gate', True)) else None
         if not self._mem_on(s):
             return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                   rdy=rdy, discharge=discharge, scen_key=scen_key,
                                   banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                  btc_cl=bc), []
+                                  btc_cl=bc, ctx=cx), []
         return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                       rdy=rdy, discharge=discharge, scen_key=scen_key,
                                       learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
                                       banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                      btc_cl=bc)
+                                      btc_cl=bc, ctx=cx)
+
+    def pre_context(self, S, side, now: Optional[float] = None) -> Optional[Dict]:
+        """🧭 Контекст до сигналу (27.12): закриті 1h-свічки монети і BTC з кешу рушія
+        (за потреби — один запит). Кеш на хвилину. Помилка → None (не блокує)."""
+        now = self._clock() if now is None else now
+        S = str(S or '').upper()
+        key = (S, str(side).upper(), int(now // 60))
+        cache = self.__dict__.setdefault('_ctx_cache', {})
+        if key in cache:
+            return cache[key]
+        try:
+            self._pro_fetch_bars(S, '1h', now)
+            self._pro_fetch_bars('BTCUSDT', '1h', now)
+            r = pre_context(side, self.closed_bars(S, '1h', now),
+                            self.closed_bars('BTCUSDT', '1h', now))
+        except Exception:
+            r = None
+        if len(cache) > 400:
+            cache.clear()
+        cache[key] = r
+        return r
 
     def btc_climax(self, now: Optional[float] = None) -> Optional[List[Dict]]:
         """🌋 Кульмінації BTC 15m / 1h за вікно `btc_climax_h` (кеш барів рушія, за
@@ -5880,6 +6003,12 @@ class AiEngine:
                 r['btc4'] = self.btc_move(now)
             except Exception:
                 r['btc4'] = None
+            try:                   # 🧭 27.12: контекст до сигналу (аналітика + навчання)
+                cx = self.pre_context(S, x['side'], now)
+                r['ctx_n'] = cx.get('n') if cx else None
+                r['ctx'] = cx.get('parts') if cx else None
+            except Exception:
+                r['ctx_n'], r['ctx'] = None, None
         if not r:
             return False
         r['k'] = key

@@ -49,12 +49,13 @@ def _feat(x):
 
 # ── налаштування ─────────────────────────────────────────────────────────
 def test_settings_norm_and_migrate():
-    s = A.ai_settings_norm({'scenarios': ['e9'], 'book': 'xx', 'max_open': 999, 'etalon_min_p': 5})
+    s = A.ai_settings_norm({'scenarios': ['e9'], 'book': 'xx', 'max_open': 999, 'etalon_min_p': 5,
+                            'ctx_mig_2712': True})
     _check(s['scenarios'] == ['E2'] and s['book'] == 'auto' and s['max_open'] == 50
            and s['etalon_min_p'] == 0.95, s)
-    # 30.11: дефолти = поточний стан установки (ШІ увімкнено, 50 одночасно)
-    _check(A.AI_DEFAULTS['scenarios'] == ['E2'] and A.AI_DEFAULTS['enabled'] is True
-           and A.AI_DEFAULTS['max_open'] == 50, 'деф.: лише «💥 Старт розряду», ШІ увімкнено')
+    # 27.12: E1 + E2, кожен зі своїм контекстом до сигналу (ворота `ctx_gate`)
+    _check(A.AI_DEFAULTS['scenarios'] == ['E1', 'E2'] and A.AI_DEFAULTS['enabled'] is True
+           and A.AI_DEFAULTS['max_open'] == 50, 'деф.: E1 + E2, ШІ увімкнено')
     m = A.ai_settings_migrate({'ai_signal_enabled': True, 'ai_min_charge': 70},
                               {'use_ai_exit': False, 'ai_exit_mode': 'all'})
     # вихід ШІ — для ВЛАСНИХ угод, тож старий тумблер TM на нього не переноситься

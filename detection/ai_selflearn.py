@@ -533,6 +533,15 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         k = CHASE_BUCKET(m)
         ch.setdefault(k, []).append(r)
     ch = {k: _grp(v) for k, v in ch.items()}
+    # 🧭 27.12: контекст до сигналу — тип сценарію × к-сть ознак «проти старшого руху»
+    cx: Dict[str, Dict] = {}
+    for r in done:
+        n = r.get('ctx_n')
+        if n is None:
+            continue
+        kind = 'brk' if str(r.get('scen') or '').upper() == 'E2' else 'rev'
+        cx.setdefault(f'{kind}{int(n)}', []).append(r)
+    cx = {k: _grp(v) for k, v in cx.items()}
     ex: Dict[str, Dict] = {}
     xd = [r for r in exits or [] if r.get('done') and r.get('res')]
     for v in sorted({r.get('verdict') or '?' for r in xd}):
@@ -561,7 +570,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
-            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch,
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx,
             'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},
