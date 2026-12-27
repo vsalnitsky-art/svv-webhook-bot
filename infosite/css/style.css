@@ -3020,5 +3020,9 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 #pp-open .pp-tgt-v.mute{color:#8a94a6;text-shadow:none}
 #pp-open .pp-tgt .pp-exh-st{flex:none;margin-left:2px;font-size:9px}
 #pp-open td.pp-state{min-width:0;max-width:none;white-space:normal}
-#pp-open .pp-st2{display:flex;flex-wrap:wrap;align-items:center;gap:3px 4px;max-height:calc(2 * 22px);overflow:hidden}
-#pp-open .pp-st2 .pp-st,#pp-open .pp-st2 .pp-al{display:inline-block;margin:0;max-width:100%;padding:2px 6px;font-size:9.5px;line-height:15px;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+#pp-open .pp-st2{display:flex;flex-wrap:wrap;align-items:center;gap:4px;max-height:46px;overflow:hidden;padding:2px 0}
+#pp-open .pp-st2 .pp-st,#pp-open .pp-st2 .pp-al{display:inline-flex;align-items:center;box-sizing:border-box;height:19px;margin:0!important;max-width:100%;padding:0 6px;font-size:9.5px;line-height:17px;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis}
+
+/* 28.12: Funding — заголовок у загальному стилі (іконка + назва, як «Мій Trade Manager») */
+.fnd-card .fnd-head .fnd-t{font-size:14px;font-weight:700;line-height:1.25;white-space:nowrap}
+.fnd-card .fnd-head .fnd-title{color:var(--muted);font-size:11px;font-weight:500}

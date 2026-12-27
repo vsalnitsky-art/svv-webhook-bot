@@ -25,7 +25,7 @@ def test_entry_now_and_target_in_pnl():
 
 def test_state_two_rows_and_ai_last():
     assert 'class="pp-st2"' in JS and 'a.k === "ai"' in JS
-    assert 'max-height:calc(2 * 22px)' in CSS and 'text-overflow:ellipsis' in CSS
+    assert 'max-height:46px' in CSS and 'text-overflow:ellipsis' in CSS
 
 
 def test_sbr_chip_uses_banner_style():

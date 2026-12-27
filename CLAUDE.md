@@ -13678,3 +13678,10 @@ max-width:100%; flex-wrap:wrap`, статуси (`sm-aim-st`, `sm-alarm-st`, `sm
   сіре); «Стан» — ≤ 2 рядки (`.pp-st2`, чипи без переносу з «…», ШІ — останнім).
   `ppExh` без цілі віддає порожньо. Ассети style 402 · app 409 · i18n-ui 350.
 Тест: `test_pp_compact_2812.py` (4); замок `test_hl_peak_paper` оновлено.
+
+### 🎨 FUNDING — ЗАГОЛОВОК ЯК В ІНШИХ КАРТОК · «СТАН» БЕЗ ОБРІЗАННЯ (28.12)
+- Шапка `#fnd-head`: бейдж-смужку `.fnd-badge` «FUNDING» прибрано → іконка `h-ic` (#i-wallet) +
+  `.pp-title.fnd-t` «Funding» (14px, той самий блиск, що «Мій Trade Manager»), підзаголовок приглушений 11px.
+- `#pp-open .pp-st2`: чипи сталої висоти 19px (`margin:0!important`), gap 4px, `max-height:46px`
+  + padding 2px — два рядки повністю (раніше 44px різало низ другого рядка). Ассет style 403.
+Тест: `test_fnd_head_st2_2812.py` (2).
