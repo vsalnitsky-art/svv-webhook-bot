@@ -57,6 +57,12 @@ AI_DEFAULTS = {
     'ctx_gate': True,
     'ctx_rev_min': 2,
     'ctx_brk_max': 1,
+    # ⏳ 28.12: контекст не підходить → точку НЕ викидаємо, а ЧЕКАЄМО, поки він
+    # стане сприятливим (кожен такт), доки точка жива: ≤ ctx_wait_min хв, стоп не
+    # зачеплено, ціна не втекла на ctx_wait_run_r R у бік угоди, сценарій не зламано.
+    'ctx_wait': True,
+    'ctx_wait_min': 240,
+    'ctx_wait_run_r': 1.0,
     'allow_long': True,
     'allow_short': True,
     'book': 'auto',            # 'auto' (TRD · TM · Test Mode) | 'paper' | 'real'
@@ -368,7 +374,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only', 'ctx_gate', 'risk_sizing'):
+              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -429,7 +435,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('chase_btc_pct', 0.0, 20.0, float), ('loss_cooldown_min', 0, 1440, int),
                             ('burst_max', 0, 50, int), ('burst_min', 1, 240, int),
                             ('btc_climax_h', 0.0, 24.0, float),
-                            ('ctx_rev_min', 0, 3, int), ('ctx_brk_max', 0, 3, int)):
+                            ('ctx_rev_min', 0, 3, int), ('ctx_brk_max', 0, 3, int),
+                            ('ctx_wait_min', 10, 1440, int), ('ctx_wait_run_r', 0.2, 5.0, float)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
@@ -713,6 +720,58 @@ def pre_context(side: str, bars1h, btc1h=None) -> Optional[Dict]:
     return {'n': n, 'known': known, 'parts': parts, 'btc4': bm,
             'ema200_pct': round((px / e200 - 1) * 100, 3) if e200 else None,
             'text': f'проти старшого руху {n} з 3' + (f' ({txt})' if txt else '')}
+
+
+CTX_WAIT_PREFIX = '🧭 контекст'
+
+
+def ctx_wait_new(S: str, sc_res: Dict, px, stop, now: float, why: str) -> Optional[Dict]:
+    """⏳ Точка входу, яку відклали ворота контексту (28.12). ЧИСТА."""
+    try:
+        px = float(px)
+    except (TypeError, ValueError):
+        return None
+    if px <= 0:
+        return None
+    sc = (sc_res or {}).get('scenario') or {}
+    side = str((sc_res or {}).get('side') or '').upper()
+    try:
+        st = float(stop) if stop else None
+    except (TypeError, ValueError):
+        st = None
+    if st is not None and (st <= 0 or (side == 'LONG' and st >= px) or (side == 'SHORT' and st <= px)):
+        st = None
+    risk = abs(px - st) if st else px * 0.01
+    return {'S': S, 'side': side, 'scen': sc.get('key'), 'name': sc.get('name'),
+            'point': f"{S}|{side}|{sc.get('key')}|{int(float(sc.get('last_t') or now))}",
+            't0': float(now), 'px0': px, 'stop': st, 'risk': risk, 'why': why,
+            'best': dict(sc_res, ready=True), 'checks': 0, 'last_why': why}
+
+
+def ctx_wait_step(w: Dict, px, now: float, s: Dict, cur: Optional[Dict] = None) -> str:
+    """⏳ Чи ще чекаємо (28.12). ЧИСТА. '' = точка жива; інакше — чому знята.
+    `cur` — свіжа оцінка того самого боку (сценарій зламано / готовий інший)."""
+    s = s or {}
+    wait = float(s.get('ctx_wait_min', 240) or 240) * 60.0
+    t0 = w.get('t0')
+    if now - float(now if t0 is None else t0) > wait:
+        return f"⌛ контекст так і не став сприятливим за {int(wait // 60)} хв"
+    try:
+        px = float(px)
+    except (TypeError, ValueError):
+        return ''
+    d = 1.0 if w.get('side') == 'LONG' else -1.0
+    st = w.get('stop')
+    if st and d * (px - float(st)) <= 0:
+        return f"🛑 ціна дійшла до стопу {st} до входу — точку знято"
+    run = float(s.get('ctx_wait_run_r', 1.0) or 1.0)
+    rk = float(w.get('risk') or 0)
+    if rk > 0 and d * (px - float(w['px0'])) / rk >= run:
+        return f"🏃 ціна пішла на {run:g}R у бік угоди без нас — не женемось"
+    sc = (cur or {}).get('scenario') or {}
+    if sc.get('key') == w.get('scen') and sc.get('broken'):
+        return '✗ сценарій зламано: ' + str(sc.get('broken'))[:120]
+    return ''
 
 
 def ctx_block(scen_key: str, ctx: Optional[Dict], s: Dict) -> str:
@@ -3706,6 +3765,7 @@ class AiEngine:
         self._lock = threading.Lock()
         self._eps: Dict[str, Dict] = {}
         self._thesis: Dict[str, Dict] = {}      # 🧠 27.12: теза → підтвердження
+        self._ctxw: Dict[str, Dict] = {}        # ⏳ 28.12: точки, що чекають контексту
         self._thesis_j: List[Dict] = []
         self._thesis_done: Dict[str, tuple] = {}   # точка сценарію → (стан, час): одна теза на точку
         self._thesis_dirty = False
@@ -4758,6 +4818,28 @@ class AiEngine:
                                            banner=bn, conflict=bool(conflict))
                 except Exception as e:
                     self._stat['last_err'] = f'🎓 тінь {S}: {e}'[:200]
+                _cw = (self._ctxw_resume(S, el, es, rec, vw, now, s)
+                       if (not ready and ep is not None) else None)
+                if _cw is not None:
+                    # ⏳ 28.12: точка чекає сприятливого контексту — повторна спроба входу
+                    _b2 = dict(_cw['best'])
+                    _bc2 = self._sl_conf(brain.entry_check(_b2['side'], _b2, pro, rec,
+                                                           rr_gate=bool(s.get('rr_gate'))), _b2, s)
+                    _f2 = entry_features(_b2['side'], _b2, rec, _bc2)
+                    view[S]['block'] = (f"⏳ чекаємо контекст {int((now - _cw['t0']) // 60)} хв: "
+                                        f"{_cw.get('last_why') or ''}")
+                    view[S]['ctx_wait'] = {'side': _cw['side'], 'scen': _cw.get('scen'),
+                                           't0': _cw['t0'], 'stop': _cw.get('stop')}
+                    if _bc2.get('ok'):
+                        self._try_signal(S, _b2, rec, vw, ep, now, professional=pro, brain=_bc2,
+                                         feat=_f2,
+                                         sim=(etalon_similarity(_f2, self._etalon, _b2['side'])
+                                              if self._etalon else None),
+                                         anti_sim=(etalon_similarity(_f2, self._anti, _b2['side'])
+                                                   if self._anti else None),
+                                         src=src,
+                                         scen_note=f"⏳ після очікування контексту "
+                                                   f"{int((now - _cw['t0']) // 60)} хв")
                 if s.get('enabled') and ep is not None and ready:
                     self._try_signal(S, best, rec, vw, ep, now, professional=pro, brain=bc,
                                      feat=feat, sim=sim, anti_sim=anti_sim, eb=view[S]['etalon'],
@@ -5000,6 +5082,9 @@ class AiEngine:
             if not (ep.get('signal') or {}).get('own'):   # уже відкрита угода — не шумимо
                 self._ai_block_note(S, side, why, now)
                 self._ai_block_ev(ep, side, why, now)
+                # ⏳ 28.12: контекст не підходить → не викидаємо точку, а чекаємо
+                if s.get('ctx_wait', True) and str(why).startswith(CTX_WAIT_PREFIX):
+                    self._ctxw_register(S, sc_res, brain, rec, vw, why, now, s)
             return
         # 🛑 «SL з» ШІ: стоп за обраним джерелом + межі мін / макс → перерахунок R.
         # Вимкнено (деф.) → стоп плану (структура / ATR 15m у межах мін / макс) —
@@ -5075,6 +5160,67 @@ class AiEngine:
             self._thesis_register(S, ctx, ep, now, s)
             return
         self._open_ai(S, ctx, ep, now)
+
+    # ── ⏳ ОЧІКУВАННЯ СПРИЯТЛИВОГО КОНТЕКСТУ (28.12) ───────────────────────────
+    def _ctxw_register(self, S, sc_res, brain, rec, vw, why, now, s) -> None:
+        w0 = self.__dict__.setdefault('_ctxw', {})
+        side = str(sc_res.get('side') or '').upper()
+        cur = w0.get(S)
+        if cur and cur.get('side') == side:
+            cur['last_why'] = why
+            cur['checks'] = int(cur.get('checks') or 0) + 1
+            return
+        done = self.__dict__.setdefault('_ctxw_done', {})
+        for k in [k for k, v in done.items() if now - float(v) > 86400]:
+            done.pop(k, None)
+        stop = ((brain or {}).get('plan') or {}).get('stop')
+        w = ctx_wait_new(S, sc_res, _px(vw, rec), stop, now, why)
+        if w is None or w['point'] in done:
+            return
+        if cur:
+            self._ctxw_drop(S, 'протилежна точка входу', now)
+        w0[S] = w
+        self._stat['ctx_wait_new'] = int(self._stat.get('ctx_wait_new') or 0) + 1
+        self._ai_log(S, 'signal',
+                     f"⏳ ШІ {side}: точку {w.get('scen') or ''} відкладено — {why}. Чекаємо "
+                     f"сприятливого контексту до {s.get('ctx_wait_min', 240)} хв "
+                     f"(стоп {w.get('stop') or '—'}, ціна {w['px0']})", side=side)
+
+    def _ctxw_drop(self, S, why, now, log=True) -> None:
+        w = (self.__dict__.get('_ctxw') or {}).pop(S, None)
+        if not w:
+            return
+        self.__dict__.setdefault('_ctxw_done', {})[w['point']] = float(now)
+        self._stat['ctx_wait_drop'] = int(self._stat.get('ctx_wait_drop') or 0) + 1
+        if log:
+            self._ai_log(S, 'rejected', f"⏳ ШІ {w['side']}: очікування {w.get('scen') or ''} "
+                         f"завершено без угоди — {why}", side=w['side'])
+
+    def _ctxw_resume(self, S, el, es, rec, vw, now, s) -> Optional[Dict]:
+        """Точка чекає контексту → свіжа перевірка. Жива → збережений результат
+        сценарію (для повторної спроби входу). Знята / немає → None."""
+        w = (self.__dict__.get('_ctxw') or {}).get(S)
+        if not w:
+            return None
+        if not s.get('ctx_wait', True) or not s.get('enabled'):
+            self._ctxw_drop(S, 'очікування вимкнено', now, log=False)
+            return None
+        cur = el if w['side'] == 'LONG' else es
+        why = ctx_wait_step(w, _px(vw, rec), now, s, cur)
+        if why:
+            self._ctxw_drop(S, why, now)
+            return None
+        return w
+
+    def ctxw_state(self) -> Dict:
+        now = time.time()
+        return {'pending': [{'S': S, 'side': w.get('side'), 'scen': w.get('scen'),
+                             'age_min': round((now - w['t0']) / 60), 'px0': w.get('px0'),
+                             'stop': w.get('stop'), 'why': w.get('last_why')}
+                            for S, w in (self.__dict__.get('_ctxw') or {}).items()],
+                'opened': int(self._stat.get('ctx_wait_open') or 0),
+                'dropped': int(self._stat.get('ctx_wait_drop') or 0),
+                'new': int(self._stat.get('ctx_wait_new') or 0)}
 
     # ── 🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ ─────────────────────────────────────────────
     def _thesis_on(self, s: Dict) -> bool:
@@ -5324,6 +5470,10 @@ class AiEngine:
             _ev(ep, now, 'signal_rejected', side=side, score=sc_res['score'],
                 reason=(res or {}).get('reason'))
             return
+        _cw = (self.__dict__.get('_ctxw') or {}).get(S)
+        if _cw and _cw.get('side') == side:       # ⏳ точка дочекалась контексту
+            self._stat['ctx_wait_open'] = int(self._stat.get('ctx_wait_open') or 0) + 1
+            self._ctxw_drop(S, 'відкрито', now, log=False)
         self._ai_opens = [t for t in self._ai_opens if now - t < OPEN_WINDOW_SEC] + [now]
         self._ai_open_sides = [x for x in (getattr(self, '_ai_open_sides', None) or [])
                                if now - float(x[0]) < 4 * 3600] + [[now, side]]
