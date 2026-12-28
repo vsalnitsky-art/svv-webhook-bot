@@ -7090,6 +7090,8 @@ class TradeManager:
                                            'state': ds.get('state')}
                 if entry:
                     pos['ai_entry'] = entry      # 📸 момент входу → у базу еталонів
+                    if entry.get('src') in ('wl', 'scan'):
+                        pos['ai_src'] = entry.get('src')   # 🌀/🔭 з якої Пружини (28.12)
                     try:
                         pos['ai_conf'] = int((entry.get('brain') or {}).get('confidence'))
                     except (TypeError, ValueError):
@@ -8556,7 +8558,7 @@ class TradeManager:
             'decision': {k: es.get(k) for k in ('verdict', 'recommended', 'prob_long',
                                                  'prob_short', 'headline')} if es else None,
             'ctr_open': pos.get('ctr_open'), 'ff_kind': pos.get('ff_kind'),
-            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ob4h_open': pos.get('ob4h_open'), 'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'), 'manual_tp1': pos.get('manual_tp1'),
             'manual_sl_hist': pos.get('manual_sl_hist'), 'leverage': pos.get('leverage'),
@@ -8925,7 +8927,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -9836,7 +9838,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -10537,7 +10539,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=True),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # 🧪 Risk-sizing snapshot (at open) + net $ result (with commissions).
             'paper_sizing': _psz,

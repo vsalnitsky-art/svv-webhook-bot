@@ -2350,13 +2350,14 @@ _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    # 🧮 16.12: угода QM ↔ банер VSV-Trend
                    'qm_trend',
                    # 🏦 22.12: реальна книга — плече й ліквідація з Bybit
-                   'leverage', 'liq_price', 'pnl_source', 'qty')
+                   'leverage', 'liq_price', 'pnl_source', 'qty',
+                   'ai_src')   # 28.12: з якої Пружини відкрив ШІ
 _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at',
                       'closed_at', 'pnl_pct', 'reason', 'opened_by', 'peak_pnl_pct',
                       'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price',
                       # 15.12: тип стопа в причині · ✂️ часткові виходи (TP-1 50%)
                       'sl_kind', 'tp_src', 'partial', 'part_open', 'part_pct',
-                      'remaining_pct', 'reason_detail')   # 28.12: що саме спрацювало
+                      'remaining_pct', 'reason_detail', 'ai_src')   # 28.12: що саме спрацювало
 _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
 # 👤 15.12: окремий кеш на КОЖЕН Trade Manager (бот + особисті TM користувачів) —
 # інакше знімок однієї книги віддавався б іншому власнику.
@@ -2488,10 +2489,30 @@ def trade_cat(raw):
     return code or 'other'
 
 
+AI_SRC_CATS = {'ai_wl': 'ШІ · 🌀 Пружина WATCHLIST', 'ai_scan': 'ШІ · 🔭 Пружина — скан біржі'}
+
+
+def trade_cat_of(c, wl=None):
+    """ЧИСТА (28.12): вид угоди з урахуванням Пружини, з якої відкрив ШІ:
+    'ai' → 'ai_wl' / 'ai_scan'. Джерело — `ai_src` угоди (з 28.12); старі
+    угоди без нього — за WATCHLIST (скан монет WATCHLIST у таблицю не бере,
+    🌀 Пружина — лише WATCHLIST), без WATCHLIST — 'ai'."""
+    c = c or {}
+    k = trade_cat(c.get('opened_by'))
+    if k != 'ai':
+        return k
+    src = c.get('ai_src')
+    if src not in ('wl', 'scan') and wl is not None:
+        src = 'wl' if str(c.get('symbol') or '').upper() in wl else 'scan'
+    return 'ai_' + src if src in ('wl', 'scan') else 'ai'
+
+
 def trade_cat_label(cat):
     """ЧИСТА: людська назва виду (бейдж двигуна або сигналу)."""
     if cat == 'other':
         return 'Без мітки'
+    if cat in AI_SRC_CATS:
+        return AI_SRC_CATS[cat]
     try:
         sl = _signal_labels()
         return sl.ENGINE_BADGES.get(cat) or sl.SIGNAL_BADGES.get(cat) or cat
@@ -2509,14 +2530,14 @@ def xcat_norm(raw):
     return out
 
 
-def trade_cats(closed, positions=(), parts=()):
+def trade_cats(closed, positions=(), parts=(), wl=None):
     """ЧИСТА: види угод, що є в обраному періоді (закриті + часткові) і серед
     відкритих: [{key, label, sample, n, open}], більше закритих — першим."""
     agg = {}
 
     def _add(c, field):
         raw = (c or {}).get('opened_by') or ''
-        k = trade_cat(raw)
+        k = trade_cat_of(c, wl)
         a = agg.setdefault(k, {'key': k, 'label': trade_cat_label(k), 'sample': raw,
                                'n': 0, 'open': 0})
         a[field] += 1
@@ -2526,7 +2547,7 @@ def trade_cats(closed, positions=(), parts=()):
         if not (c or {}).get('partial'):
             _add(c, 'n')
     for c in parts or ():
-        k = trade_cat((c or {}).get('opened_by'))
+        k = trade_cat_of(c, wl)
         if k not in agg:
             _add(c, 'n')
     for p in positions or ():
@@ -2534,10 +2555,10 @@ def trade_cats(closed, positions=(), parts=()):
     return sorted(agg.values(), key=lambda a: (-a['n'], -a['open'], a['key']))[:TRADE_CAT_MAX]
 
 
-def cat_keep(xcat):
+def cat_keep(xcat, wl=None):
     """ЧИСТА: предикат «угода не вимкнена фільтром видів»."""
     xs = set(xcat or ())
-    return lambda c: trade_cat((c or {}).get('opened_by')) not in xs
+    return lambda c: trade_cat_of(c, wl) not in xs
 
 
 def paper_closed_view(c):
@@ -5160,11 +5181,12 @@ def register_info_portal(app):
         _xc = xcat_norm(a.get('xcat'))
         _per = (closed_in_period(_src, a.get('from'), a.get('to'), limit=10 ** 6)
                 if (a.get('from') or a.get('to')) else list(_src or []))
-        d['cats'] = trade_cats(_per, d.get('positions') or (), d.get('closed_parts') or ())
+        _wl = set(universe()) or None
+        d['cats'] = trade_cats(_per, d.get('positions') or (), d.get('closed_parts') or (), _wl)
         _known = {c['key'] for c in d['cats']}
         _xc = {x for x in _xc if x in _known}
         d['xcat'] = sorted(_xc)
-        _keep = cat_keep(_xc) if _xc else None
+        _keep = cat_keep(_xc, _wl) if _xc else None
         if _keep is not None:
             if _src is not None:
                 d['closed'] = [_vw(c) for c in closed_in_period(

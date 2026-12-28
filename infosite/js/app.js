@@ -4370,7 +4370,7 @@
     var pin = p.manual_mode || p.was_manual ? PP_PIN : "";
     return '<td class="sym pp-coin-cell"><span class="pp-coin">' +
       '<span class="pp-coin-pin">' + pin + '</span>' +
-      '<span class="pp-coin-sig">' + signalIconHtml(p.opened_by) + '</span>' +
+      '<span class="pp-coin-sig">' + signalIconHtml(p.opened_by) + ppAiSrcTag(p.ai_src) + '</span>' +
       '<span class="pp-coin-name">' + tvSym(p.symbol) + '</span>' +
       '<span class="pp-coin-extra">' + ppAvgMark(p) + '</span></span></td>';
   }
@@ -4520,7 +4520,14 @@
   try { localStorage.removeItem("vsv_pp_xcat"); } catch (e) {}
   function ppXcat(book) { var v = PP_XCAT[book || "paper"]; return Array.isArray(v) ? v.slice(0, 40) : []; }
   function ppXcatSet(book, list) { PP_XCAT[book || "paper"] = (list || []).filter(function (x) { return typeof x === "string" && x; }); }
-  function ppCatIcon(c) { var h = c.sample ? signalIconHtml(c.sample) : ""; return h || '<span class="signal-ic">' + uiIcon("i-qm-signal", "signal-ic-svg") + "</span>"; }
+  /* 28.12: з якої Пружини відкрив ШІ — WL (🌀 WATCHLIST) / SCAN (🔭 скан біржі). */
+  function ppAiSrcTag(src) {
+    if (src === "wl") return '<span class="pp-src-tag s-wl" title="ШІ · Пружина WATCHLIST">WL</span>';
+    if (src === "scan") return '<span class="pp-src-tag s-scan" title="ШІ · Пружина — скан біржі">SCAN</span>';
+    return "";
+  }
+  function ppCatIcon(c) {
+    if (c.key === "ai_wl" || c.key === "ai_scan") return signalIconHtml("ai") + ppAiSrcTag(c.key.slice(3)); var h = c.sample ? signalIconHtml(c.sample) : ""; return h || '<span class="signal-ic">' + uiIcon("i-qm-signal", "signal-ic-svg") + "</span>"; }
   function ppCatsPaint(d) {
     var el = $("#pp-cats"); if (!el) return;
     var cats = (d && d.cats) || [], off = ppXcat(PP.book);

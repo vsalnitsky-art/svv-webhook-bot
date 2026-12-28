@@ -5492,6 +5492,7 @@ class AiEngine:
                                                'knn': kn or None},
                                     'discharge': discharge, 'rdy': rdy, 'banner': banner,
                                     'vob5': v5, 'thesis': thesis_slim(thesis),
+                                    'src': ('scan' if (src or (ep or {}).get('src')) == 'scan' else 'wl'),
                                     'context': self.pre_context(S, side, now)})
         except Exception as e:
             res = {'ok': False, 'reason': f'помилка відкриття: {e}'}

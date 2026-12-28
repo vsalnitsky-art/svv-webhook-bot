@@ -3045,3 +3045,10 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 .pp-cat.on .pp-cat-sw:after{left:11px;background:#20b26c}
 .pp-cat-all{min-height:24px;border:1px solid var(--line);background:transparent;color:var(--txt-dim);font-size:10px;padding:0 8px;border-radius:3px;cursor:pointer;margin-left:2px}
 .pp-cat-all:hover{background:var(--elev);color:var(--txt)}
+
+/* 28.12: заголовок P&L — без горизонтальної прокрутки, переноситься в ширину екрана */
+#pp-card .pp-head{flex-wrap:wrap;overflow:visible;row-gap:8px}
+#pp-card .pp-head>*{flex:0 1 auto;min-width:0}
+#pp-card .pp-head .pp-period,#pp-card .pp-cats{flex-wrap:wrap;max-width:100%}
+.pp-src-tag{display:inline-flex;align-items:center;height:14px;margin-left:3px;padding:0 4px;border-radius:3px;font:600 8px var(--mono);letter-spacing:.04em;border:1px solid currentColor;line-height:1}
+.pp-src-tag.s-wl{color:#40e0ff}.pp-src-tag.s-scan{color:#f7a600}
