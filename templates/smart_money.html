@@ -7893,6 +7893,7 @@ function _aipSelfLearnHTML(L) {
         + cft
         + _aipCtxHTML(L.ctx)
         + _aipChaseHTML(L.chase)
+        + _aipRdnsHTML(L.rdns, L.rdns_gate, L.rdns_shadow, L.rdns_window)
         + _aipVob5HTML(L.vob5)
         + (scen ? `<div>сценарії (тінь 8 год, ✅ = +1.5R раніше −1R): ${scen}</div>` : '<div style="color:#6b7280">сценарії: даних ще немає — кожна готова точка входу ведеться 8 год</div>')
         + v1t
@@ -7908,6 +7909,17 @@ function _aipCtxHTML(c) {
     return `<div title="Усі готові точки входу (і відсічені воротами) за к-стю ознак «проти старшого руху» (тренд 4H · EMA200 1h · BTC 4 год) у момент точки. Тінь 8 год, ✅ = +1.5R раніше −1R. Розворот має давати більше R при 2–3, пробій — при 0–1.">🧭 контекст · розворот (E1/E3/E4) ${row('rev')}<br>🧭 контекст · пробій (E2) ${row('brk')}</div>`;
 }
 // 🏃 Анти-погоня (15.12): точки входу за рухом BTC за 4 год у бік угоди
+// ⚡ READINESS банера в момент точки входу + тінь «≥ 60 → не входимо» (29.12)
+function _aipRdnsHTML(r, g, thr, win) {
+    r = r || {}; g = g || {};
+    const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
+    if (!Object.keys(r).length) return '<div style="color:#6b7280">⚡ READINESS банера: даних ще немає — пишеться з 29.12 у кожну готову точку входу (тінь 8 год)</div>';
+    const U = {lt20: '<20', '20_40': '20–40', '40_50': '40–50', '50_60': '50–60', ge60: '≥60'};
+    const parts = Object.keys(U).filter(k => r[k]).map(k => `${U[k]} ${gl(r[k])}`).join(' · ');
+    return `<div title="READINESS (середній заряд монет обох пружин) банера VSV Forecast у момент кожної готової точки входу ШІ; тінь 8 год, ✅ = +1.5R раніше −1R. Правило «READINESS ≥ ${thr || 60} → ШІ не входить» лише в тіні — угод не блокує.">⚡ READINESS: ${parts}`
+        + `<br>⚡ тінь вікна «${(win || [20, 40])[0]}–${(win || [20, 40])[1]} → входимо»: нижче вікна ${gl(g.below)} · у вікні ${gl(g.window)} · вище вікна ${gl(g.above)}`
+        + `<br>⚡ тінь «≥ ${thr || 60} → не входимо»: відсіяло б ${gl(g.block)} · пропустило б ${gl(g.pass)}</div>`;
+}
 function _aipChaseHTML(c) {
     c = c || {};
     const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
@@ -8368,6 +8380,14 @@ function bnstRender(st) {
         for (const k of Object.keys(bn).sort((a, b) => Number(b) - Number(a))) h += `<tr><td>${k} за угодою</td>${_bnstCell(bn[k])}</tr>`;
         h += '</tbody></table></div>';
     }
+    // ⚡ 29.12: READINESS банера VSV Forecast на відкритті угоди
+    const rd = st.rdns || {}, RU = st.rdns_ua || {};
+    h += '<div style="margin:8px 0 4px;color:#cbd5e1" title="Середній заряд монет обох пружин (READINESS банера VSV Forecast) у мить відкриття. Записується з 29.12.">⚡ READINESS банера на відкритті:</div>';
+    if (Object.keys(rd).length) {
+        h += '<div class="tm-hscroll"><table class="tm-table" style="font-size:0.7rem"><tbody>';
+        for (const k of ['lt20', '20_40', '40_50', '50_60', 'ge60']) if (rd[k]) h += `<tr><td>${_bnstEsc(RU[k] || k)}</td>${_bnstCell(rd[k])}</tr>`;
+        h += '</tbody></table></div>';
+    } else h += '<div style="color:#6b7280">Даних ще немає — пишеться в кожну нову угоду з 29.12.</div>';
     const cl = st.close || {};
     if (Object.keys(cl).length) {
         const CU = {with: '✅ за угодою', against: '⛔ проти угоди', flat: '⚖ нейтральний', unknown: '— немає даних'};

@@ -6154,6 +6154,18 @@ class AiEngine:
         except Exception:
             return None
 
+    def readiness_banner(self) -> Optional[float]:
+        """⚡ 29.12: READINESS спільного банера VSV Forecast (лише памʼять банера)."""
+        try:
+            import sys as _sys
+            sb = _sys.modules.get('detection.spring_banner')
+            if sb is None:
+                return None
+            v = (sb.readiness_now() or {}).get('all')
+            return None if v is None else float(v)
+        except Exception:
+            return None
+
     def btc_move(self, now: Optional[float] = None) -> Optional[float]:
         """🏃 Рух BTC за 4 год (%, закриті 1h-свічки). Кеш рушія (`PRO_CACHE_TTL`),
         за потреби — один запит. Помилка → None (ворота не блокують)."""
@@ -6253,6 +6265,7 @@ class AiEngine:
                 r['ctx'] = cx.get('parts') if cx else None
             except Exception:
                 r['ctx_n'], r['ctx'] = None, None
+            r['rdns'] = self.readiness_banner()   # ⚡ 29.12: READINESS банера (тінь «≥ 60»)
         if not r:
             return False
         r['k'] = key

@@ -5110,6 +5110,10 @@ class TradeManager:
                     snap[key] = sb.lean_for(k)
                 except Exception:
                     snap[key] = None
+            try:               # ⚡ 29.12: READINESS банера на відкритті (аналітика)
+                snap['rdns'] = sb.readiness_now()
+            except Exception:
+                snap['rdns'] = None
         except Exception:
             pass
         try:

@@ -151,6 +151,41 @@ def _fin(g: Dict) -> Dict:
     return out
 
 
+# ⚡ 29.12: кошики READINESS банера на відкритті (те саме правило — у
+# `ai_selflearn.RDNS_BUCKET`, тест звіряє). Відновлена історія 17.11–28.12:
+# 20–40 — найкращі угоди ШІ, ≥ 60 — найгірші.
+RDNS_KEYS = ('lt20', '20_40', '40_50', '50_60', 'ge60')
+RDNS_UA = {'lt20': '< 20', '20_40': '20–40', '40_50': '40–50', '50_60': '50–60', 'ge60': '≥ 60'}
+
+
+def rdns_bucket(x) -> Optional[str]:
+    """ЧИСТА: READINESS 0-100 → кошик; немає числа → None."""
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    if v < 20:
+        return 'lt20'
+    if v < 40:
+        return '20_40'
+    if v < 50:
+        return '40_50'
+    if v < 60:
+        return '50_60'
+    return 'ge60'
+
+
+def rdns_of(bo) -> Optional[float]:
+    """READINESS спільного банера зі знімка `banners_open` (або None)."""
+    r = (bo or {}).get('rdns') if isinstance(bo, dict) else None
+    if not isinstance(r, dict):
+        return None
+    try:
+        return float(r.get('all'))
+    except (TypeError, ValueError):
+        return None
+
+
 def _rows(trades: Iterable[Dict]) -> List[Dict]:
     out = []
     for t in trades or []:
@@ -187,7 +222,11 @@ def stats(trades: Iterable[Dict], min_n: int = MIN_N, top: int = TOP) -> Dict:
     combo: Dict[tuple, Dict] = {}
     by_n: Dict[int, Dict] = {}
     close = {a: _new() for a in ALIGN_UA}
+    rdns = {k: _new() for k in RDNS_KEYS}
     for r in rows:
+        bk = rdns_bucket(rdns_of(r['bo']))
+        if bk:
+            _acc(rdns[bk], r['pct'], r['usd'])
         _acc(base, r['pct'], r['usd'])
         _acc(close[r['close']], r['pct'], r['usd'])
         _acc(by_n.setdefault(sum(1 for a in r['al'].values() if a == 'with'), _new()), r['pct'], r['usd'])
@@ -233,6 +272,7 @@ def stats(trades: Iterable[Dict], min_n: int = MIN_N, top: int = TOP) -> Dict:
             'best': groups[:top], 'worst': worst, 'min_n': min_n,
             'by_n': {str(k): _fin(v) for k, v in sorted(by_n.items())},
             'close': {k: _fin(v) for k, v in close.items() if v['n']},
+            'rdns': {k: _fin(v) for k, v in rdns.items() if v['n']}, 'rdns_ua': RDNS_UA,
             'names': BANNER_NAMES, 'align_ua': ALIGN_UA,
             'order': [k for k, _, _ in BANNERS]}
 
@@ -249,6 +289,9 @@ def export_rows(trades: Iterable[Dict]) -> List[Dict]:
         for k, _, _ in BANNERS:
             row[k] = norm_dir(r['bo'].get(k)) or ''
             row[k + '_al'] = r['al'][k]
+        rd = r['bo'].get('rdns') if isinstance(r['bo'].get('rdns'), dict) else {}
+        for k in ('all', 'scan', 'wl'):
+            row['rdns_' + k] = rd.get(k) if rd.get(k) is not None else ''
         row['dcc_close'] = dec_dir(t.get('exit_decision')) or ''
         row['dcc_close_al'] = r['close']
         row['with_n'] = sum(1 for a in r['al'].values() if a == 'with')

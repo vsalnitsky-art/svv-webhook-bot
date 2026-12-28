@@ -237,6 +237,42 @@ def lean_for(key: str) -> Optional[str]:
     return None
 
 
+# ⚡ 29.12: READINESS (середній заряд монет пружини) — для запису на відкритті
+# угоди і тіні правила «READINESS ≥ 60 → ШІ не входить» (лише аналітика).
+RDNS_SHADOW = 60.0
+
+
+def readiness_from(out) -> Dict:
+    """ЧИСТА: рядки `compute()` → {'all','scan','wl'}: READINESS кожної сторони
+    (`tension`) і спільна = середнє, зважене кількістю монет сторони (`total`).
+    Сторона без даних → None."""
+    res = {'all': None, 'scan': None, 'wl': None}
+    sw = ws = 0.0
+    for v in out or []:
+        k = v.get('key')
+        if k not in ('scan', 'wl') or not v.get('ok'):
+            continue
+        try:
+            t = float(v.get('tension'))
+        except (TypeError, ValueError):
+            continue
+        res[k] = round(t, 1)
+        w = float(v.get('total') or 0) or 1.0
+        sw += t * w
+        ws += w
+    if ws > 0:
+        res['all'] = round(sw / ws, 1)
+    return res
+
+
+def readiness_now() -> Dict:
+    """READINESS зараз (лише читання кешу банера, без мережі)."""
+    try:
+        return readiness_from(compute())
+    except Exception:
+        return {'all': None, 'scan': None, 'wl': None}
+
+
 def payload(now: Optional[float] = None) -> Dict:
     now = time.time() if now is None else now
     return {'ok': True, 'banners': compute(now=now), 'ts': now}

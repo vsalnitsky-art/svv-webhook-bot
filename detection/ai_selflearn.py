@@ -117,6 +117,35 @@ BANNER_UA = {'smc_with': '✅ за SMC Forecast', 'smc_against': '⛔ проти
              'none': '⚖ обидва без напрямку'}
 
 
+RDNS_SHADOW = 60.0       # ⚡ 29.12: тінь правила «READINESS ≥ 60 → ШІ не входить»
+RDNS_WINDOW = (20.0, 40.0)   # ⚡ 29.12: тінь вікна «READINESS 20–40 → входимо»
+
+
+def RDNS_ZONE(x):
+    """Положення READINESS відносно вікна: below (< 20) · window · above (≥ 40). ЧИСТА."""
+    v = _f(x)
+    if v is None:
+        return None
+    lo, hi = RDNS_WINDOW
+    return 'below' if v < lo else ('window' if v < hi else 'above')
+
+
+def RDNS_BUCKET(x):
+    """Кошик READINESS банера в момент точки входу (= banner_stats.rdns_bucket). ЧИСТА."""
+    v = _f(x)
+    if v is None:
+        return None
+    if v < 20:
+        return 'lt20'
+    if v < 40:
+        return '20_40'
+    if v < 50:
+        return '40_50'
+    if v < 60:
+        return '50_60'
+    return 'ge60'
+
+
 def CHASE_BUCKET(m: float) -> str:
     """Кошик руху BTC за 4 год у бік угоди (%). ЧИСТА."""
     if m < -1:
@@ -542,6 +571,18 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         kind = 'brk' if str(r.get('scen') or '').upper() == 'E2' else 'rev'
         cx.setdefault(f'{kind}{int(n)}', []).append(r)
     cx = {k: _grp(v) for k, v in cx.items()}
+    # ⚡ 29.12: READINESS банера в момент точки + тінь правила «≥ 60 → не входимо»
+    rd: Dict[str, List] = {}
+    rg: Dict[str, List] = {}
+    for r in done:
+        k = RDNS_BUCKET(r.get('rdns'))
+        if k is None:
+            continue
+        rd.setdefault(k, []).append(r)
+        rg.setdefault('block' if float(r['rdns']) >= RDNS_SHADOW else 'pass', []).append(r)
+        rg.setdefault(RDNS_ZONE(r['rdns']), []).append(r)
+    rd = {k: _grp(v) for k, v in rd.items()}
+    rg = {k: _grp(v) for k, v in rg.items()}
     ex: Dict[str, Dict] = {}
     xd = [r for r in exits or [] if r.get('done') and r.get('res')]
     for v in sorted({r.get('verdict') or '?' for r in xd}):
@@ -571,6 +612,8 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
             'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx,
+            'rdns': rd, 'rdns_gate': rg, 'rdns_shadow': RDNS_SHADOW,
+            'rdns_window': list(RDNS_WINDOW),
             'ovob': ovob_stats(ovob),
             'entries': {'n': len(entries or []), 'done': len(done),
                         'open': len([r for r in entries or [] if not r.get('done')])},
