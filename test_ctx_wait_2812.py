@@ -64,6 +64,26 @@ def test_engine_register_resume_drop():
     assert 'XUSDT' not in e._ctxw
 
 
+def test_shadow_both_sides_and_after_wait():
+    e = _eng()
+    e._dis_shadow = []
+    e._dirty = False
+    s = dict(S0, enabled=True)
+    e._ctxw_register('XUSDT', SC, {'plan': {'stop': 98.0}}, {'price': 100.0}, None,
+                     '🧭 контекст: x', 0.0, s)
+    tf = {r['tf']: r for r in e._dis_shadow}
+    assert tf['cwo']['side'] == 'LONG' and tf['cwf']['side'] == 'SHORT'
+    assert tf['cwo']['px'] == tf['cwf']['px'] == 100.0 and tf['cwf']['scen'] == 'E1'
+    e._cw_shadow_open('XUSDT', e._ctxw['XUSDT'], 99.5, 1800.0)
+    d = [r for r in e._dis_shadow if r['tf'] == 'cwd'][0]
+    assert d['side'] == 'LONG' and d['wait_min'] == 30
+    for r in e._dis_shadow:
+        A.dis_shadow_update(r, 101.0, [], 100000.0)
+    st = A.vdir_stats(e._dis_shadow)
+    assert st['cwo']['n'] == 1 and st['cwo']['avg_last'] > 0
+    assert st['cwf']['avg_last'] < 0 and st['cwf_e1']['n'] == 1 and st['cwd']['n'] == 1
+
+
 def test_wired():
     src = open(os.path.join(H, 'detection', 'ai_signals.py'), encoding='utf-8').read()
     assert 'self._ctxw_register(S, sc_res, brain, rec, vw, why, now, s)' in src
@@ -72,7 +92,7 @@ def test_wired():
     assert A.ctx_block('E1', {'n': 0, 'known': 3, 'text': 't'}, S0).startswith(A.CTX_WAIT_PREFIX)
     assert A.ctx_block('E2', {'n': 3, 'known': 3, 'text': 't'}, S0).startswith(A.CTX_WAIT_PREFIX)
     html = open(os.path.join(H, 'templates', 'smart_money.html'), encoding='utf-8').read()
-    assert 'aip-ctx-wait' in html and 'ctx_wait_min' in html
+    assert 'aip-ctx-wait' in html and 'ctx_wait_min' in html and 'v.cwf_e2' in html
 
 
 if __name__ == '__main__':

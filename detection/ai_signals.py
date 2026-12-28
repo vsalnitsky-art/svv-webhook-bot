@@ -1864,7 +1864,13 @@ def vdir_stats(recs: List[Dict]) -> Dict:
             'vdir': agg(vd), 'vscn': agg(vs),
             'agree': agg([r for r in vd if r.get('agree') is True]),
             'vdir_diff': agg([r for r in vd if r.get('agree') is False]),
-            'vscn_diff': agg([r for r in vs if r.get('agree') is False])}
+            'vscn_diff': agg([r for r in vs if r.get('agree') is False]),
+            # ⏳ 28.12: точка, відхилена контекстом — тінь трьох рішень з одного моменту
+            'cwo': agg([r for r in rs if r.get('tf') == 'cwo']),
+            'cwf': agg([r for r in rs if r.get('tf') == 'cwf']),
+            'cwd': agg([r for r in rs if r.get('tf') == 'cwd']),
+            'cwf_e1': agg([r for r in rs if r.get('tf') == 'cwf' and r.get('scen') == 'E1']),
+            'cwf_e2': agg([r for r in rs if r.get('tf') == 'cwf' and r.get('scen') == 'E2'])}
 
 
 def dis_shadow_stats(recs: List[Dict]) -> Dict:
@@ -4235,6 +4241,29 @@ class AiEngine:
                           'edge': None, 'last': 0.0, 'mfe': 0.0, 'mae': 0.0,
                           'pierce_side': st.get('side'), 'box_edge': st.get('edge')})
 
+    def _cw_shadow(self, S: str, w: Dict, now: float) -> None:
+        """⏳ 28.12 Тінь точки, відхиленої контекстом: вхід ОДРАЗУ у бік точки ('cwo')
+        і ПРОТИЛЕЖНИЙ — у бік старшого руху ('cwf'), 24 год. Угод не відкриває."""
+        side = w.get('side')
+        if side not in ('LONG', 'SHORT'):
+            return
+        opp = 'SHORT' if side == 'LONG' else 'LONG'
+        base = {'S': S, 't': int(now), 'px': w['px0'], 'edge': None, 'last': 0.0, 'mfe': 0.0,
+                'mae': 0.0, 'scen': w.get('scen'), 'point': w['point'], 'why': w.get('why')}
+        self._shadow_add(dict(base, key=f"{w['point']}|cwo", side=side, tf='cwo'))
+        self._shadow_add(dict(base, key=f"{w['point']}|cwf", side=opp, tf='cwf'))
+
+    def _cw_shadow_open(self, S: str, w: Dict, px, now: float) -> None:
+        """⏳ Точка дочекалась контексту і відкрилась — той самий облік для порівняння."""
+        try:
+            px = float(px)
+        except (TypeError, ValueError):
+            return
+        self._shadow_add({'key': f"{w['point']}|cwd", 'S': S, 'side': w.get('side'), 'tf': 'cwd',
+                          't': int(now), 'px': px, 'edge': None, 'last': 0.0, 'mfe': 0.0,
+                          'mae': 0.0, 'scen': w.get('scen'), 'point': w['point'],
+                          'wait_min': round((now - float(now if w.get('t0') is None else w['t0'])) / 60)})
+
     def _vdir_shadow(self, S: str, trig: Dict, vside: Optional[str], px, now: float) -> None:
         """📦 14.12 Тінь «напрямок за останнім VOB 5m»: на КОЖНІЙ готовій точці
         входу ШІ — дві тіньові угоди з одного моменту: у бік останнього VOB 5m
@@ -5181,6 +5210,10 @@ class AiEngine:
             self._ctxw_drop(S, 'протилежна точка входу', now)
         w0[S] = w
         self._stat['ctx_wait_new'] = int(self._stat.get('ctx_wait_new') or 0) + 1
+        try:
+            self._cw_shadow(S, w, now)
+        except Exception as e:
+            self._stat['last_err'] = f'⏳ тінь {S}: {e}'[:200]
         self._ai_log(S, 'signal',
                      f"⏳ ШІ {side}: точку {w.get('scen') or ''} відкладено — {why}. Чекаємо "
                      f"сприятливого контексту до {s.get('ctx_wait_min', 240)} хв "
@@ -5473,6 +5506,10 @@ class AiEngine:
         _cw = (self.__dict__.get('_ctxw') or {}).get(S)
         if _cw and _cw.get('side') == side:       # ⏳ точка дочекалась контексту
             self._stat['ctx_wait_open'] = int(self._stat.get('ctx_wait_open') or 0) + 1
+            try:
+                self._cw_shadow_open(S, _cw, px, now)
+            except Exception:
+                pass
             self._ctxw_drop(S, 'відкрито', now, log=False)
         self._ai_opens = [t for t in self._ai_opens if now - t < OPEN_WINDOW_SEC] + [now]
         self._ai_open_sides = [x for x in (getattr(self, '_ai_open_sides', None) or [])
