@@ -44,6 +44,16 @@ def test_stats_keep_and_wiring():
     assert h.index('id="pp-period"') < h.index('id="pp-cats"') < h.index('id="pp-open-slot"')
 
 
+def test_full_history_and_open_unfiltered_2812b():
+    """Друга правка 28.12: види угод і закриті — з ПОВНОЇ історії (не з
+    останніх 50 знімка стану), відкриті угоди фільтр не чіпає."""
+    src = open(os.path.join(ROOT, 'web', 'info_portal.py'), encoding='utf-8').read()
+    assert 'tm.closed_all(shadow=' in src
+    assert "d['positions'] = [p for p in (d.get('positions') or []) if _keep(p)]" not in src
+    tms = open(os.path.join(ROOT, 'detection', 'trade_manager.py'), encoding='utf-8').read()
+    assert 'def closed_all(self, shadow' in tms
+
+
 if __name__ == '__main__':
     for k, f in list(globals().items()):
         if k.startswith('test_'):

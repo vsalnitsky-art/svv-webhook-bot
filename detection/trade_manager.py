@@ -11616,6 +11616,12 @@ class TradeManager:
             }
         return result
     
+    def closed_all(self, shadow: bool = False):
+        """28.12: копія ПОВНОЇ історії закритих угод книги (та сама, що
+        stats_for_period) — для видів угод і «Останніх закритих» інфосайту."""
+        with self._lock:
+            return list(self._shadow_closed if shadow else self._closed_trades)
+
     def stats_for_period(self, t_from=None, t_to=None, shadow: bool = False, keep=None) -> Dict:
         """Статистика закритих угод за період [t_from, t_to) (epoch-секунди за
         closed_at; None = без межі). Джерело — ті самі записи й та сама

@@ -5142,6 +5142,15 @@ def register_info_portal(app):
         a = request.args
         # 28.12: «Останні закриті» — РІВНО той період, що картки P&L
         _src = d.pop('_closed_src', None)
+        # 28.12 (друга правка): ПОВНА історія книги — та сама, з якої рахуються
+        # картки (stats_for_period). Знімок стану несе лише останні 50, і види
+        # угод / «Останні закриті» за довгий період розходились з картками.
+        try:
+            _full = tm.closed_all(shadow=(bk != 'real'))
+            if _full is not None:
+                _src = _full
+        except Exception:
+            pass
         _vw = real_closed_view if bk == 'real' else paper_closed_view
         if (a.get('from') or a.get('to')) and _src is not None:
             d['closed'] = [_vw(c) for c in closed_in_period(_src, a.get('from'), a.get('to'))]
@@ -5161,7 +5170,7 @@ def register_info_portal(app):
                 d['closed'] = [_vw(c) for c in closed_in_period(
                     [c for c in _src if _keep(c)], a.get('from'), a.get('to'))]
             d['closed_parts'] = [c for c in (d.get('closed_parts') or []) if _keep(c)]
-            d['positions'] = [p for p in (d.get('positions') or []) if _keep(p)]
+            # відкриті угоди фільтр НЕ чіпає (вимога 28.12) — він лише про підсумки
         if bk == 'real':
             # 🏦 Панель P&L реальної книги — ФАКТ Bybit (той самий
             # exchange_stats_for_period, що панель бота) + звірка з ботом.
