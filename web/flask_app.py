@@ -3245,7 +3245,7 @@ def register_api_routes(app):
         try:
             data = request.get_json(silent=True) or {}
             st = _fwatch().update_settings({k: data[k] for k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides',
-                                                                     'paper', 'early', 'early_filter')
+                                                                     'paper', 'early', 'early_filter', 'max_risk_pct')
                                              if k in data})
             return jsonify({'ok': True, 'settings': st, 'saved': bool(st.get('saved', True))})
         except Exception as e:

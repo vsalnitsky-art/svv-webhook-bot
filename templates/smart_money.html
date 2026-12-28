@@ -1778,13 +1778,22 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         border:1px solid #3b3366; border-radius:6px; background:rgba(167,139,250,.06); }
     .sm-aim .ai-brand { width:16px; height:16px; border-radius:3px; }
     .sm-aim-t { font-weight:700; color:#c4b5fd; font-size:.8rem; }
-    .sm-aim-st { font-family:monospace; font-size:.72rem; color:#8b93a7; max-width:340px;
+    .sm-aim-st { font-family:monospace; font-size:.72rem; color:#8b93a7; max-width:100%; min-width:0;
         overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .sm-aim.on { border-color:#7c3aed; background:rgba(124,58,237,.14); }
     .sm-aim.st-ready .sm-aim-st, .sm-aim.st-watching .sm-aim-st { color:#4ade80; }
     .sm-aim.st-blocked .sm-aim-st { color:#f87171; }
     .sm-aim.st-full .sm-aim-st, .sm-aim.st-starting .sm-aim-st { color:#fbbf24; }
-    .sm-side-gates-left { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .sm-side-gates-left { display:flex; align-items:center; gap:10px; flex-wrap:wrap;
+        min-width:0; max-width:100%; flex:1 1 100%; }
+    /* 28.12: рядок Trade Direction НЕ виходить за екран на будь-якій ширині —
+       блоки переносяться, довгі статуси стискаються з «…» (повний текст у
+       підказці). Раніше перенос діяв лише ≤900px (vsv-theme.css). */
+    .sm-side-gates { max-width:100%; min-width:0; overflow:hidden; }
+    .sm-side-gates-left > * { max-width:100%; min-width:0; }
+    .sm-aim, .sm-alarm, .sm-vsv { flex-wrap:wrap; max-width:100%; min-width:0; }
+    .sm-aim-st, .sm-alarm-st, .sm-vsv-st { flex:1 1 180px; min-width:0; max-width:100%;
+        overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     /* Підпис стану головного вимикача: бурштин = працює половина напрямків,
        червоний = бот стоїть. Та сама типографіка, що в решті бейджів. */
     .sm-side-gates-state { font-family:monospace; font-size:0.74rem; font-weight:600;
@@ -1806,7 +1815,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
 .sm-alarm-tfs input { display:none; }
 .sm-alarm-tfs label:has(input:checked) { border-color:rgba(251,191,36,0.6); color:#fbbf24; background:rgba(251,191,36,0.08); }
 .sm-alarm:not(.armed) .sm-alarm-tfs { opacity:0.55; }
-    .sm-alarm-st { font-family:monospace; font-size:0.7rem; color:#8b93a7; }
+    .sm-alarm-st { font-family:monospace; font-size:0.7rem; color:#8b93a7; flex:1 1 180px; min-width:0;
+        overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .sm-vsv { display:inline-flex; align-items:center; gap:6px; padding:3px 8px;
         border:1px solid #2b2f36; border-radius:6px; background:rgba(255,255,255,0.02);
         font-size:0.74rem; color:#cbd5e1; white-space:nowrap; }
@@ -20097,7 +20107,7 @@ function _fwPreLine() {
     const pre = _fwMeta.pre || [], st = _fwMeta.stats || {};
     const thr = _fwMeta.show_min != null ? _fwMeta.show_min : 1;
     const nc = pre.filter(x => x.cand).length;
-    const chips = pre.slice(0, 12).map(x => `<span class="fw-pre-chip${x.cand ? ' cand' : ''}" title="${x.cand ? '🎯 кандидат — алгоритм веде монету' : 'не кандидат — лише ціна й фандінг'}${x.cand_why ? ': ' + x.cand_why : ''} · фандінг зараз ${_fwFmtRate(x.rate)} · на старті ${_fwFmtRate(x.f0)} · максимум ${_fwFmtRate(x.fmax)}">${x.cand ? '🎯 ' : ''}${String(x.symbol).replace(/USDT$/, '')} <b>${_fwFmtRate(x.rate)}</b></span>`).join('');
+    const chips = pre.slice(0, 12).map(x => `<span class="fw-pre-chip${x.cand ? ' cand' : ''}" title="${x.cand ? '🎯 кандидат — алгоритм веде монету' : 'не кандидат — лише ціна й фандінг'}${x.cand_why ? ': ' + x.cand_why : ''} · фандінг зараз ${_fwFmtRate(x.rate)} · на старті ${_fwFmtRate(x.f0)} · максимум ${_fwFmtRate(x.fmax)}">${x.cand ? '🎯 ' : ''}${_fwPrePump(x.pump)}${String(x.symbol).replace(/USDT$/, '')} <b>${_fwFmtRate(x.rate)}</b></span>`).join('');
     const rest = pre.length > 12 ? ` <span style="color:#6b7280">+${pre.length - 12}</span>` : '';
     const rs = st.restored ? ` · ↻ відновлено з БД: ${st.restored}` : '';
     return `<div class="spr-row"><span class="spr-k">у моніторинг — від |фандінг| ≥</span>`
@@ -20106,7 +20116,8 @@ function _fwPreLine() {
         + `<div class="spr-row"><label onclick="event.stopPropagation()" title="Алгоритм працює від появи монети в 💰 Funding Rate Scanner: накопичення / виснаження / вхід ДО порогу таблиці — монета одразу переходить у моніторинг"><input type="checkbox" id="fw-early" ${_fwMeta.early !== false ? 'checked' : ''} onchange="fwSaveFlags()"> ⚡ реагувати до порогу</label>`
         + `<label onclick="event.stopPropagation()" title="Повний аналіз (15m-свічки, історія фандінгу, етапи) до порогу таблиці — ЛИШЕ для кандидатів: сильно заряджені (Пружина заряджена / вистрілила, фандінг ≥ 0.5%) або ті, що розряджаються (памп стартував, фандінг поглиблюється, OI росте, ціна рушила ≥ 2% за годину). Решта монет сканера — лише ціна й фандінг, без зайвих запитів."><input type="checkbox" id="fw-early-filter" ${_fwMeta.early_filter !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🎯 лише кандидати (заряджені / розряджаються)</label>`
         + `<label onclick="event.stopPropagation()" title="Кожна точка входу (🎯 MSS 15m · ⚡ після зламу · ⚡ після сквізу) відкриває ТЕСТОВУ угоду (paper, потрібен Test Mode); угоду супроводжує ШІ бота"><input type="checkbox" id="fw-paper" ${_fwMeta.paper !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🧪 тестові угоди за сигналом (супровід ШІ)</label>`
-        + `<span style="color:#9aa4b2">🧪 відкрито: <b>${st.paper_opened || 0}</b>${st.paper_rejected ? ` · відмов ${st.paper_rejected}` : ''} · ⚡ ранніх: ${st.early || 0}</span></div>`
+        + `<label onclick="event.stopPropagation()" title="Стоп сигналу далі за N % від входу (після великого руху стоп за вершиною відкату буває 10–30 %) → тестову угоду НЕ відкриваємо, щоб одна угода не з'їла рахунок з плечем. Тінь записується все одно — видно, що дали відсічені входи. 0 = без обмеження.">🛑 стоп ≤ <input id="fw-max-risk" type="text" inputmode="decimal" value="${_fwMeta.max_risk}" onchange="fwSaveFlags()" onclick="event.stopPropagation()" style="width:38px"> %</label>`
+        + `<span style="color:#9aa4b2">🧪 відкрито: <b>${st.paper_opened || 0}</b>${st.paper_rejected ? ` · відмов ${st.paper_rejected}` : ''}${st.risk_gated ? ` · ⛔ стоп задалекий ${st.risk_gated}` : ''} · ⚡ ранніх: ${st.early || 0}</span></div>`
         + `<div class="spr-row"><span class="spr-k">🎯 основний (проти натовпу)</span>${_fwSideSel('main_sides', _fwMeta.main_sides)}`
         + `<span class="spr-k">📉 після зламу (за натовпом)</span>${_fwSideSel('post_sides', _fwMeta.post_sides)}`
         + `<span class="spr-k">🚀 після сквізу (на виснаженні)</span>${_fwSideSel('sqz_sides', _fwMeta.sqz_sides)}</div>`
@@ -20140,11 +20151,25 @@ async function fwRemove(sym) {
         if (typeof fwLoad === 'function') fwLoad(true);
     } catch (e) { alert('Не видалено: немає звʼязку з сервером'); }
 }
+function _fwRiskVal() {
+    const el = document.getElementById('fw-max-risk');
+    if (!el) return {};
+    const v = parseFloat(String(el.value).replace(',', '.').replace(/\s/g, ''));
+    return isFinite(v) && v >= 0 ? {max_risk_pct: v} : {};
+}
+function _fwPrePump(p) {
+    // 🎢 28.12: етап Пампометра ще ДО моніторингу (монета лише в сканері)
+    if (!p || !p.stage) return '';
+    const m = {pre: ['🟡', 'перед пампом', p.pre], ignite: ['🚀', 'памп стартував', null], pump: ['📈', 'памп іде', null],
+               exhaust: ['🔥', 'памп виснажується', p.exh], drop: ['📉', 'памп скинуто', null]}[p.stage];
+    return m ? `<span title="🎢 Пампометр: ${m[1]}${m[2] != null ? ' · бал ' + Math.round(m[2]) : ''}">${m[0]}</span>` : '';
+}
 async function fwSaveFlags() {
     const g = id => { const el = document.getElementById(id); return el ? el.checked : true; };
     try {
         const r = await fetch('/api/funding-watch/settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({paper: g('fw-paper'), early: g('fw-early'), early_filter: g('fw-early-filter')})});
+            body: JSON.stringify(Object.assign({paper: g('fw-paper'), early: g('fw-early'), early_filter: g('fw-early-filter')},
+                _fwRiskVal()))});
         const d = await r.json();
         if (!d.ok || d.saved === false) alert('⚠️ Не записано в БД: ' + (d.reason || ''));
     } catch (e) { alert('⚠️ Немає звʼязку з ботом'); }
@@ -20321,7 +20346,7 @@ function fwRender(force) {
     const brk = (st.brk_trend || 0) + (st.brk_squeezed || 0) + (st.brk_flat || 0) + (st.brk_side_off || 0);
     const postLine = `<div style="margin-top:3px">📉 Після зламу: зламів ${brk} (продовження ${st.brk_trend || 0} · сквіз без нас ${st.brk_squeezed || 0} · без руху ${st.brk_flat || 0}${st.brk_side_off ? ' · бік вимкнено ' + st.brk_side_off : ''}${st.repeat ? ' · 🔁 повторних хвиль ' + st.repeat : ''}) · тінь входів продовження: ${kl(pk)} · проти натовпу: ${kl(mk)}</div>`
         + `<div style="margin-top:3px">🚀 Після сквізу: почато ${st.sqz_started || 0} · тінь входів на виснаженні: ${kl(qk)}</div>`;
-    if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
+    if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R${sh.avg_r_be != null ? ` · з беззбитком після +0.7R <b style="color:${sh.avg_r_be >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r_be >= 0 ? '+' : ''}${sh.avg_r_be}R</b>` : ''}${sh.avg_pct != null ? ` · у ціні ${sh.avg_pct >= 0 ? '+' : ''}${sh.avg_pct}%` : ''}${sh.gated ? ` · ⛔ стоп задалекий ${sh.gated} (сер. ${sh.gated_r}R)` : ''} · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
 }
 async function fwLoad(force) {
     if (!force && (_qCollapsed('fund') || (typeof document !== 'undefined' && document.hidden))) return;
@@ -20333,7 +20358,8 @@ async function fwLoad(force) {
         _fwMeta = {enabled: d.enabled, stats: d.stats || {}, counts: d.counts || {}, shadow: d.shadow || {}, shadow_kind: d.shadow_kind || {}, running: d.running, signals: d.signals || [],
                    show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0,
                    main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT'], sqz_sides: d.sqz_sides || ['SHORT'],
-                   paper: d.paper !== false, early: d.early !== false, early_filter: d.early_filter !== false};
+                   paper: d.paper !== false, early: d.early !== false, early_filter: d.early_filter !== false,
+                   max_risk: d.max_risk_pct != null ? d.max_risk_pct : 6};
         try { window.ffFundingSyms = new Set(_fwRows.filter(x => x.stage !== 'exit' && x.stage !== 'invalid').map(x => x.symbol)); } catch (e) {}
         fwRender();
     } catch (e) {
@@ -23198,6 +23224,7 @@ function _sbrApplyAlarm(st) {
             out.style.color = '#6b7280';
             out.textContent = 'вимкнено';
         }
+        out.title = out.textContent;
     }
 }
 // ⏰ TF будильника: `alarm_tfs` (список), старий бекенд — `alarm_tf`.

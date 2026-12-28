@@ -404,13 +404,15 @@ def _default_fetch(sym, tf, limit):
 
 def _default_universe(s):
     """🎢 23.12 (уточнення): Пампометр працює ЛИШЕ з монетами «💰 Funding —
-    моніторинг дисбалансу» (і ті, що в сканері, і в моніторингу)."""
+    моніторинг дисбалансу». 28.12: УСІ монети 💰 Funding Rate Scanner — ще до
+    моніторингу, щоб памп було видно до порогу таблиці."""
     try:
         from detection.funding_watch import get_funding_watch
         fw = get_funding_watch()
         if fw is None or not fw.is_enabled():
             return []
-        return [str(x).upper() for x in (fw.symbols() or []) if x and not str(x).upper().endswith('.FX')]
+        src = getattr(fw, 'pump_symbols', None) or fw.symbols   # 28.12: усі монети сканера
+        return [str(x).upper() for x in (src() or []) if x and not str(x).upper().endswith('.FX')]
     except Exception:
         return []
 

@@ -108,6 +108,8 @@ PRICE_STALL_1H = 0.3       # ціна за 1 год пішла за натовп
 NO_EXT_BARS = 3            # 3 закриті 15m без нового екстремуму
 NORMAL_SHARE = 0.25        # фандінг знято до ¼ порогу входу → дисбаланс зник
 SL_ATR_BUF = 0.1           # стоп = екстремум ± 0.1·ATR(15m)
+MAX_RISK_PCT = 6.0         # 28.12: стоп далі за N% від входу → тестову угоду не відкриваємо (лише тінь)
+BE_AT_R = 0.7              # 28.12: тінь «беззбиток»: після +0.7R стоп на вхід
 TARGET_R = 2.0
 PIVOT_N = 2
 PRE_TRACK_SEC = 6 * 3600
@@ -585,6 +587,27 @@ def exit_step(side: str, plan: Dict, price: float, lo: float, hi: float, rate,
     return None, ''
 
 
+def risk_gate(plan: Optional[Dict], max_pct) -> str:
+    """ЧИСТА (28.12): причина НЕ відкривати тестову угоду через задалекий стоп
+    ('' — можна). Тінь пишеться завжди: так видно, що дали відсічені входи."""
+    mx = _f(max_pct, 0.0) or 0.0
+    rp = _f((plan or {}).get('risk_pct'))
+    if mx <= 0 or rp is None or rp <= mx:
+        return ''
+    return f'стоп {rp:.1f}% від входу > {mx:g}% — тестову угоду не відкрито'
+
+
+def be_result(res: str, r, mfe_r, be_at: float = BE_AT_R):
+    """ЧИСТА (28.12): результат тієї самої тіні з беззбитком — після +be_at·R
+    стоп переноситься на вхід, тож вибитий стоп = 0R (комісії не рахуємо)."""
+    rr = _f(r)
+    if rr is None:
+        return None
+    if res == 'sl' and (_f(mfe_r, 0.0) or 0.0) >= be_at:
+        return 0.0
+    return rr
+
+
 def result_r(side: str, plan: Dict, px: float) -> Optional[float]:
     if not plan or not px:
         return None
@@ -606,6 +629,17 @@ def shadow_stats(rows: List[Dict]) -> Dict:
            'avg_r': round(sum(rs) / len(rs), 2),
            'mfe_r': round(sum(r.get('mfe_r') or 0 for r in done) / len(done), 2)}
     out['wr'] = round(out['win'] / len(done) * 100)
+    be = [be_result(r.get('res'), r.get('r'), r.get('mfe_r')) for r in done]
+    be = [x for x in be if x is not None]
+    if be:
+        out['avg_r_be'] = round(sum(be) / len(be), 2)
+    # 28.12: R у відсотках ціни (R × ризик) — при ризику 20 % «+0.3R» це +6 %
+    pc = [(_f(r.get('r'), 0.0) or 0.0) * (_f(r.get('risk_pct'), 0.0) or 0.0) for r in done]
+    out['avg_pct'] = round(sum(pc) / len(pc), 2)
+    gated = [r for r in done if r.get('gate')]
+    if gated:
+        out['gated'] = len(gated)
+        out['gated_r'] = round(sum((_f(r.get('r'), 0.0) or 0.0) for r in gated) / len(gated), 2)
     return out
 
 
@@ -803,7 +837,7 @@ class FundingWatch:
         self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT,
                           'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES),
                           'sqz_sides': list(SQZ_SIDES), 'paper': True, 'early': True,
-                          'early_filter': True}
+                          'early_filter': True, 'max_risk_pct': MAX_RISK_PCT}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -826,7 +860,7 @@ class FundingWatch:
             if isinstance(s, dict):
                 self._settings.update({k: v for k, v in s.items()
                                        if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides',
-                                                'paper', 'early', 'early_filter')})
+                                                'paper', 'early', 'early_filter', 'max_risk_pct')})
         except Exception:
             pass
         try:
@@ -973,6 +1007,9 @@ class FundingWatch:
     def is_enabled(self) -> bool:
         return bool(self._settings.get('enabled', True))
 
+    def max_risk(self) -> float:
+        return max(0.0, _f(self._settings.get('max_risk_pct'), MAX_RISK_PCT))
+
     def show_min(self) -> float:
         return max(0.0, _f(self._settings.get('show_min_pct'), SHOW_MIN_PCT))
 
@@ -989,6 +1026,10 @@ class FundingWatch:
         for k in ('enabled', 'paper', 'early', 'early_filter'):
             if k in (patch or {}):
                 self._settings[k] = bool(patch[k])
+        if 'max_risk_pct' in (patch or {}):
+            v = _f(patch['max_risk_pct'])
+            if v is not None:
+                self._settings['max_risk_pct'] = round(min(50.0, max(0.0, v)), 2)
         if 'show_min_pct' in (patch or {}):
             v = _f(patch['show_min_pct'])
             if v is not None:
@@ -1384,14 +1425,26 @@ class FundingWatch:
             st = {'ext': ps.get('ext'), 'mss_level': ps.get('level'), 'no_ext': None}
             vv = volume_view(c.get('bars') or [], side)
             _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
-            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, {},
+            sc = self._score_safe(m, fh, c.get('ls'), st, vv, side)
+            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, sc,
                                    plan, c.get('added_at'), c.get('stage_t'), _oi)
             snap.update({'kind': 'post', 'pull_hi': ps.get('pull_hi'), 'brk_t': p.get('t'),
                          'move': p.get('move')})
-            c['trade'] = dict(plan, t=now, kind='post', rate=rate, mfe_r=0.0, snap=snap)
+            c['trade'] = dict(plan, t=now, kind='post', rate=rate, mfe_r=0.0, snap=snap,
+                              score=sc.get('score'))
             self._persist_at = 0
             why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
         self._set_stage(c, nxt, now, why)
+
+    def _pump_brief(self, S):
+        """🎢 28.12: етап Пампометра для монет ДО моніторингу (лише памʼять)."""
+        try:
+            v = self._pump_view(S) or {}
+        except Exception:
+            return None
+        if not v.get('stage') or v.get('stage') == 'calm':
+            return None
+        return {k: v.get(k) for k in ('stage', 'pre', 'exh')}
 
     def _pump_view(self, S):
         try:
@@ -1457,12 +1510,14 @@ class FundingWatch:
             fh = fund_history_stats(c.get('fhist'), m.get('rate'))
             vv = volume_view(c.get('bars') or [], side)
             _oi = (c['samples'][-1][3] if c['samples'] and len(c['samples'][-1]) > 3 else None)
-            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, {},
+            sc = self._score_safe(m, fh, c.get('ls'), st, vv, side)
+            snap = signal_snapshot(side, c.get('crowd'), now, m, fh, c.get('ls'), st, vv, sc,
                                    plan, c.get('added_at'), c.get('stage_t'), _oi)
             snap.update({'kind': 'sqz', 'sqz_t': q.get('t'), 'move': q.get('move'),
                          'exh_src': q.get('exh_src'), 'pump_stage': (pump or {}).get('stage'),
                          'pump_exh': (pump or {}).get('exh')})
-            c['trade'] = dict(plan, t=now, kind='sqz', rate=m.get('rate'), mfe_r=0.0, snap=snap)
+            c['trade'] = dict(plan, t=now, kind='sqz', rate=m.get('rate'), mfe_r=0.0, snap=snap,
+                              score=sc.get('score'))
             self._persist_at = 0
             why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
         self._set_stage(c, nxt, now, why)
@@ -1497,6 +1552,13 @@ class FundingWatch:
             except Exception:
                 pass
 
+    @staticmethod
+    def _score_safe(m, fh, ls, st, vv, side) -> Dict:
+        try:
+            return score(m, fh, ls, st, vv, side) or {}
+        except Exception:
+            return {}
+
     def _ev(self, c, now, stage, why):
         c.setdefault('events', []).append({'t': now, 'stage': stage, 'why': why})
         c['events'] = c['events'][-EVENTS_MAX:]
@@ -1508,10 +1570,16 @@ class FundingWatch:
             c['done_at'] = now
         self._ev(c, now, stage, why)
         self._dirty = True
-        if stage in ('entry', 'pentry', 'sentry') and c.get('trade') and self.paper_on():
+        if stage in ('entry', 'pentry', 'sentry') and c.get('trade'):
             tr = c['trade']
-            self._to_trade.append((c['symbol'], c.get('side'), dict(tr, snap=None),
-                                   tr.get('kind') or 'main'))
+            g = risk_gate(tr, self.max_risk())
+            if g:
+                tr['gate'] = 'risk'          # тінь пишеться, угоди немає
+                why += ' · ⛔ ' + g
+                self._stats['risk_gated'] = self._stats.get('risk_gated', 0) + 1
+            elif self.paper_on():
+                self._to_trade.append((c['symbol'], c.get('side'), dict(tr, snap=None),
+                                       tr.get('kind') or 'main'))
         try:
             self._log(c['symbol'], 'fund_stage', f'💰 Funding: {STAGE_UA[stage]} — {why}',
                       side=c.get('side'), source='FUND', extra={'stage': stage})
@@ -1538,7 +1606,8 @@ class FundingWatch:
                                 'f0': c.get('f0'), 'fmax': c.get('fmax'),
                                 'added_at': c.get('added_at'), 'next_ms': c.get('next_ms'),
                                 'cand': (c.get('cand_until') or 0) > now or not self.filter_on(),
-                                'cand_why': c.get('cand_why')})
+                                'cand_why': c.get('cand_why'),
+                                'pump': self._pump_brief(S)})
                     continue
                 v = c.get('view') or {}
                 m = v.get('m') or {}
@@ -1575,7 +1644,7 @@ class FundingWatch:
                 'main_sides': list(self.sides('main_sides')), 'post_sides': list(self.sides('post_sides')),
                 'sqz_sides': list(self.sides('sqz_sides')),
                 'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
-                'paper': self.paper_on(), 'early': self.early_on(), 'early_filter': self.filter_on(),
+                'paper': self.paper_on(), 'early': self.early_on(), 'early_filter': self.filter_on(), 'max_risk_pct': self.max_risk(),
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh), 'shadow_kind': shadow_by_kind(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}
@@ -1614,6 +1683,13 @@ class FundingWatch:
             return [S for S, c in self._coins.items() if c.get('stage') != 'invalid'
                     and (c.get('promoted') or not self.filter_on() or (c.get('cand_until') or 0) > now
                          )]
+
+    def pump_symbols(self) -> List[str]:
+        """🎢 28.12: Пампометр бачить ВСІ монети 💰 Funding Rate Scanner — ще ДО
+        моніторингу (памп має бути видно до того, як монета дійде до порогу).
+        Лише читання памʼяті; ✕ злам — ні."""
+        with self._lock:
+            return [S for S, c in self._coins.items() if c.get('stage') != 'invalid']
 
     def export_rows(self) -> List[Dict]:
         """Тінь входів + ВІДКРИТІ сигнали; знімок 📸 розкладено в колонки `s_*`."""
