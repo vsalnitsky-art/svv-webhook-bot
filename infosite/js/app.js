@@ -4876,7 +4876,7 @@
   function spbBoot() {
     if (SPB.booted) return; SPB.booted = true;
     var c = spbCacheGet();
-    if (c) { c.ok = true; c.cached = true; spbRender(c); }
+    if (c) { SPB.bootCache = c; c.ok = true; c.cached = true; spbRender(c); }
   }
   var banBusy = false;
   function loadBanners() {
@@ -6076,7 +6076,10 @@
     var tb = $(".topbar"); if (tb) tb.style.display = ok ? "" : "none";
   }
 
-  var appRevealed = false, bootTimer = null, BOOT_COIN_MAX = 12000;
+  var appRevealed = false, bootTimer = null, BOOT_COIN_MAX = 12000, BOOT_RETRY_MS = 1500;
+  /* 28.12: банери з кешу браузера, свіжіші за BOOT_BANNER_CACHE_MS, вважаються
+     готовими: вигляд той самий, сервер лише оновить числа (без «стрибків»). */
+  var BOOT_BANNER_CACHE_MS = 10 * 60 * 1000;
   function revealApp() {
     if (appRevealed) return Promise.resolve();
     var language = window.VSV_I18N && window.VSV_I18N.ready ? window.VSV_I18N.ready : Promise.resolve();
@@ -6124,7 +6127,7 @@
            (він домалюється наступним опитуванням), а не тримаємо LOADING */
         if (Date.now() - t0 > BOOT_COIN_MAX) { finish(resolve); return; }
         var now = Date.now();
-        if (!coinBusy && now - lastTry >= 4000) {
+        if (!coinBusy && now - lastTry >= BOOT_RETRY_MS) {
           lastTry = now;
           loadCoin(false, true).catch(function (e) { finish(reject, e); });
         }
@@ -6141,14 +6144,20 @@
   var BOOT_BANNER_MAX = 12000;
   function bannersReady() {
     if (!pOk("sec_signals") || SPB.denied || !$("#spb-card")) return true;
-    return !!(SPB.fresh && SPB.gotScan && SPB.gotWl);
+    if (SPB.fresh && SPB.gotScan && SPB.gotWl) return true;
+    var c = SPB.bootCache;
+    return !!(c && Date.now() - Number(c.at || 0) < BOOT_BANNER_CACHE_MS && spbHasBoth(c));
+  }
+  function spbHasBoth(c) {
+    var k = {}; ((c && c.banners) || []).forEach(function (b) { k[b && b.key] = 1; });
+    return !!(k.scan && k.wl);
   }
   function waitBanners() {
     return new Promise(function (resolve) {
       var t0 = Date.now(), lastTry = Date.now();
       (function tick() {
         if (bannersReady() || Date.now() - t0 > BOOT_BANNER_MAX) { resolve(); return; }
-        if (Date.now() - lastTry >= 2000) { lastTry = Date.now(); loadBanners(); }
+        if (Date.now() - lastTry >= BOOT_RETRY_MS) { lastTry = Date.now(); loadBanners(); }
         setTimeout(tick, 120);
       })();
     });
@@ -6187,10 +6196,13 @@
       startSync();
       if (first) syncAccount();
       spbBoot(); loadBanners();
-      return Promise.all([loadUniverse(), loadRows(), loadCoin(true), loadPaper(), loadRec(), loadQm(), loadRdy()])
-        .then(waitInitialCoin)
-        .then(waitBanners)
-        .then(revealApp);
+      /* 28.12: старт НЕ чекає таблиць (список, P&L, сигнали, QM, READY) — вони
+         домальовуються вже на відкритій сторінці і розмітку вище не зсувають.
+         Чекаємо лише графік і банери, і ПАРАЛЕЛЬНО (раніше — одне за одним,
+         та ще й після найповільнішого з усіх запитів). */
+      [loadUniverse, loadRows, loadPaper, loadRec, loadQm, loadRdy].forEach(function (f) { try { f(); } catch (x) {} });
+      var c0 = loadCoin(true).catch(function () { return null; });
+      return Promise.all([c0.then(waitInitialCoin), waitBanners()]).then(revealApp);
     }).catch(function (e) {
       if (e && (e.status === 401 || e.status === 403)) {
         var deny = e.status === 403 && DENY_TXT[e.code];

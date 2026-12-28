@@ -5408,6 +5408,10 @@ WARM_TICK = 0.5
 WARM_RETRY = 1.0               # перерахунок не дав нового знімка → не частіше
 WARM_TOUCH_EVERY = 10.0        # веб-сервер: позначка перегляду ключа ≤ раз на N с
 WARM_WORKERS = 2
+# 28.12: ключі, які бот тримає свіжими ЗАВЖДИ, навіть коли ніхто не дивиться —
+# перший відвідувач (і перший після рестарту) одразу бере готовий знімок.
+# Лише дешеві: банери = читання пам'яті рушіїв (spring_banners + mm4_view).
+WARM_PINNED = ('ban',)
 _warm = {}                     # key → {'fn', 'seen', 'busy', 'try'}
 _warm_lock = threading.Lock()
 _warm_stats = {'refreshed': 0, 'errors': 0, 'dropped': 0, 'last_err': ''}
@@ -5484,7 +5488,7 @@ def warm_plan(warm, pub_t, now):
     drop, due = [], []
     for key, w in warm.items():
         kind = key[0] if isinstance(key, tuple) and key else None
-        if now - w['seen'] > WARM_IDLE:
+        if now - w['seen'] > WARM_IDLE and not w.get('pin'):
             drop.append(key)
             continue
         if w.get('busy') or now - w.get('try', 0.0) < WARM_RETRY:
@@ -5552,6 +5556,23 @@ def _warm_loop():
         time.sleep(WARM_TICK)
 
 
+def _warm_pin_seed(now=None):
+    """28.12: закріплені ключі — у плані фонового оновлення з самого старту."""
+    now = time.time() if now is None else now
+    fns = {'ban': lambda: _banners_payload_build(None)}
+    with _warm_lock:
+        for kind in WARM_PINNED:
+            fn = fns.get(kind)
+            if fn is None:
+                continue
+            key = (kind,)
+            w = _warm.get(key)
+            if w is None:
+                _warm[key] = {'fn': fn, 'seen': now, 'busy': False, 'try': 0.0, 'pin': True}
+            else:
+                w['pin'] = True
+
+
 def warm_start():
     """Запуск фонового оновлення (лише бот і лише з налаштованим Redis)."""
     global _warm_thread
@@ -5560,6 +5581,7 @@ def warm_start():
     ss = _snapshot_store()
     if ss is None or not ss.configured():
         return False
+    _warm_pin_seed()
     _warm_thread = threading.Thread(target=_warm_loop, name='snap-warm', daemon=True)
     _warm_thread.start()
     return True

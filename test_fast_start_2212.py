@@ -72,7 +72,7 @@ class Banners(unittest.TestCase):
 
     def test_page_draws_banners_first_and_keeps_sides(self):
         boot = APP[APP.index('function boot()'):]
-        self.assertLess(boot.index('loadBanners()'), boot.index('loadRec()'))
+        self.assertLess(boot.index('loadBanners()'), boot.index('loadRec'))
         self.assertIn('spbBoot()', boot)
         self.assertIn('/api/info/banners', APP)
         self.assertIn('spbSkel(', APP)

@@ -6,7 +6,8 @@ R = Path(__file__).resolve().parent / 'infosite'
 
 def test_reveal_waits_for_banners():
     js = (R / 'js' / 'app.js').read_text(encoding='utf-8')
-    assert '.then(waitInitialCoin)\n        .then(waitBanners)\n        .then(revealApp);' in js
+    # 28.12: графік і банери чекаємо ПАРАЛЕЛЬНО, таблиці старт не тримають
+    assert 'Promise.all([c0.then(waitInitialCoin), waitBanners()]).then(revealApp);' in js
     assert 'function bannersReady()' in js and 'SPB.fresh && SPB.gotScan && SPB.gotWl' in js
     assert "if (!d.cached) { SPB.fresh = true;" in js          # кеш браузера не рахується
     assert 'BOOT_BANNER_MAX' in js                             # сторінка не зависає назавжди
