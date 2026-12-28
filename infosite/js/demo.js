@@ -68,7 +68,7 @@
     if(path==="/api/info/rows")return{rows:Object.keys(market).map(function(s){return{symbol:s,price:market[s][0],chg24:market[s][1],mm:s==="BTCUSDT"?{dir:"SHORT",str:77}:null}})};
     if(path==="/api/info/universe")return{symbols:Object.keys(market).concat(["ADAUSDT","LINKUSDT","AVAXUSDT","TONUSDT"])};
     if(path==="/api/info/coin")return demoSince(coin(q),q.get("since"));
-    if(path==="/api/info/paper")return q&&q.get("book")==="real"?realPaper():paper();
+    if(path==="/api/info/paper"){var _d=q&&q.get("book")==="real"?realPaper():paper();_d.cats=[{key:"ai",label:"🤖 Сигнал ШІ",sample:"ai",n:5,open:1},{key:"qm",label:"🔱 Quasimodo",sample:"qm → QMT",n:2,open:0},{key:"fund",label:"💰 Funding-монітор",sample:"fund → FND",n:1,open:1}];return _d;}
     if(path==="/api/info/paper/days"){var t=now();return{ok:true,items:[[t-7200,2.59,2.56],[t-12600,.42,.31]]}}
     if(path==="/api/info/decision")return{ok:true,recommended:"SHORT",headline:"SHORT 75%",verdict:"good",verdict_ua:"СИЛЬНИЙ",confidence:"medium",
       rationale:"Старший TF: SHORT · Обсяг: 4.2× від середнього → SHORT — ⚠ ризик: SHORT на дні циклу CTR (максимальна перепроданість), ймовірний відскок угору — ймовірність знижено",

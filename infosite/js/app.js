@@ -4493,6 +4493,7 @@
     if (r.from != null) qa.push("from=" + r.from, "to=" + r.to);
     if (src === "own") qa.push("own=1");
     if (book === "real") qa.push("book=real");
+    var xc = ppXcat(book); if (xc.length) qa.push("xcat=" + encodeURIComponent(xc.join(",")));
     var q = qa.length ? "?" + qa.join("&") : "";
     PP.busy = true;
     return api("/api/info/paper" + q).then(function (d) {
@@ -4504,12 +4505,47 @@
       if (book !== "real") PP.paperN = (d.positions || []).length;
       card.style.display = ""; var cs = (d.closed || []).length + "|" + ((d.closed || [])[0] || {}).closed_at;
       if (cs !== PP.closedSig) { PP.closedSig = cs; PP.daysAt = 0; }
-      PP.last = d; PP.label = r.label; ppSync(); ppClosedApply(); $("#pp-note").textContent = r.label;
+      PP.last = d; PP.label = r.label; ppSync(); ppClosedApply(); ppCatsPaint(d); $("#pp-note").textContent = r.label;
       var sa = d.account || {}; $("#pp-inline").innerHTML = book === "real" ? ppInlineRealHTML(sa) : ppInlineHTML(sa); ppRenderKpis(d, r.label); ppRenderRecon(d); ppRenderOpen(d); ppRenderClosed(d);
       if ($("#ut-tabs")) utTabsPaint();
       return d;
-    }).catch(function () { return null; }).then(function (result) { PP.busy = false; return result; });
+    }).catch(function () { return null; }).then(function (result) { PP.busy = false; if (PP.again) { PP.again = false; loadPaper(); } return result; });
   }
+  /* 🏷 28.12: фільтр P&L за видами угод — картинка виду + тумблер «враховувати».
+     Види — лише ті, що є в обраному періоді (сервер: cats); вимкнені —
+     ?xcat=…, сервер рахує картки, закриті й відкриті без них. Вибір — на книгу. */
+  var PP_XCAT_KEY = "vsv_pp_xcat";
+  function ppXcatAll() { try { var o = JSON.parse(localStorage.getItem(PP_XCAT_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
+  function ppXcat(book) { var v = ppXcatAll()[book || "paper"]; return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string" && x; }).slice(0, 40) : []; }
+  function ppXcatSet(book, list) { var o = ppXcatAll(); o[book || "paper"] = list; try { localStorage.setItem(PP_XCAT_KEY, JSON.stringify(o)); } catch (e) {} }
+  function ppCatIcon(c) { var h = c.sample ? signalIconHtml(c.sample) : ""; return h || '<span class="signal-ic">' + uiIcon("i-qm-signal", "signal-ic-svg") + "</span>"; }
+  function ppCatsPaint(d) {
+    var el = $("#pp-cats"); if (!el) return;
+    var cats = (d && d.cats) || [], off = ppXcat(PP.book);
+    if (!cats.length) { el.style.display = "none"; el.innerHTML = ""; return; }
+    var known = {}; cats.forEach(function (c) { known[c.key] = 1; });
+    var offK = off.filter(function (k) { return known[k]; });
+    var html = '<span class="pp-cats-l">Види угод</span>' + cats.map(function (c) {
+      var on = offK.indexOf(c.key) < 0;
+      var tip = (c.label || c.key) + " · закритих " + (c.n || 0) + (c.open ? " · відкритих " + c.open : "") + " · " + (on ? "враховується — клік: без цього виду" : "вимкнено — клік: врахувати");
+      return '<button type="button" class="pp-cat' + (on ? " on" : "") + '" data-ppcat="' + esc(c.key) + '" title="' + esc(tip) + '" aria-pressed="' + (on ? "true" : "false") + '">' + ppCatIcon(c) + '<span class="pp-cat-n">' + (c.n || 0) + "</span>" + '<i class="pp-cat-sw" aria-hidden="true"></i></button>';
+    }).join("");
+    if (offK.length) html += '<button type="button" class="pp-cat-all" data-ppcatall="1" title="Врахувати всі види угод">Усі</button>';
+    el.innerHTML = html; el.style.display = "";
+  }
+  function ppCatToggle(k) {
+    var list = ppXcat(PP.book), i = list.indexOf(k);
+    if (i >= 0) list.splice(i, 1); else list.push(k);
+    ppXcatSet(PP.book, list);
+    if (PP.last) ppCatsPaint(PP.last);
+    if (PP.busy) PP.again = true; else loadPaper();
+  }
+  document.addEventListener("click", function (e) {
+    if (!e.target.closest) return;
+    var b = e.target.closest("[data-ppcat]");
+    if (b) { ppCatToggle(b.getAttribute("data-ppcat")); return; }
+    if (e.target.closest("[data-ppcatall]")) { ppXcatSet(PP.book, []); if (PP.last) ppCatsPaint(PP.last); if (PP.busy) PP.again = true; else loadPaper(); }
+  });
   function ppRerender() { if (PP.last) { ppSync(); ppRenderKpis(PP.last, PP.label || ""); ppRenderRecon(PP.last); ppRenderOpen(PP.last); ppRenderClosed(PP.last); } }
   function ppOpenCal(inp) {
     var go = function () { tcalOpen(inp, PP.days, function (ymd) { PP.period[inp.dataset.k] = ymd; ppSave(); loadPaper(); }, PP.shown); };

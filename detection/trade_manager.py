@@ -11616,13 +11616,18 @@ class TradeManager:
             }
         return result
     
-    def stats_for_period(self, t_from=None, t_to=None, shadow: bool = False) -> Dict:
+    def stats_for_period(self, t_from=None, t_to=None, shadow: bool = False, keep=None) -> Dict:
         """Статистика закритих угод за період [t_from, t_to) (epoch-секунди за
         closed_at; None = без межі). Джерело — ті самі записи й та сама
-        closed_stats, що панель «за весь час»."""
+        closed_stats, що панель «за весь час». `keep` (28.12) — предикат
+        запису: фільтр P&L за видами угод (усе, і база «% депозиту» теж)."""
         with self._lock:
             src = list(self._shadow_closed if shadow else self._closed_trades)
             parts = part_rows_of(getattr(self, '_shadow_positions' if shadow else '_positions', None) or {}, shadow)
+        all_src, all_parts = src, parts     # база «% депозиту» — увесь рахунок
+        if keep is not None:
+            src = [c for c in src if keep(c)]
+            parts = [c for c in parts if keep(c)]
         lo = float(t_from) if t_from not in (None, '') else None
         hi = float(t_to) if t_to not in (None, '') else None
         sel = [c for c in src
@@ -11634,11 +11639,11 @@ class TradeManager:
         st = closed_stats(sel, psel)
         st['entry_score_breakdown'] = self._compute_entry_score_stats(sel)
         st['from'], st['to'] = lo, hi
-        st['oldest_at'] = float(src[0].get('closed_at') or 0) if src else None
+        st['oldest_at'] = float(all_src[0].get('closed_at') or 0) if all_src else None
         # 💰 База «% депозиту»: баланс на ПОЧАТОК періоду = поточний баланс
         # мінус усе, що закрилось ВІДТОДІ (і в періоді, і після нього).
         st['pnl_since_from_usd'] = round(sum(
-            _trade_usd(c) for c in list(src) + parts
+            _trade_usd(c) for c in list(all_src) + list(all_parts)
             if lo is None or float(c.get('closed_at') or 0) >= lo), 2)
         return st
 

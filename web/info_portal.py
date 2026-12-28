@@ -2450,6 +2450,96 @@ def paper_pos_view(p, spring=None):
     return out
 
 
+# ═══ 🏷 28.12: ФІЛЬТР P&L ЗА ВИДАМИ УГОД (категорія = картинка угоди) ═══
+TRADE_CAT_MAX = 40
+
+
+def _signal_labels():
+    """detection/signal_labels.py — без пакета (detection/__init__ тягне pybit)."""
+    m = sys.modules.get('detection.signal_labels')
+    if m is not None:
+        return m
+    import importlib.util
+    p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                     'detection', 'signal_labels.py')
+    spec = importlib.util.spec_from_file_location('detection.signal_labels', p)
+    m = importlib.util.module_from_spec(spec)
+    sys.modules['detection.signal_labels'] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+def trade_cat(raw):
+    """ЧИСТА: вид угоди = ТЕ, що вирішує її картинку (правило signalIconHtml /
+    signal_labels.icon_of): двигун з ENGINE_ICON_OVERRIDE, інакше код сигналу.
+    Ручні варіанти (manual_ui…) — один вид 'manual'; без мітки — 'other'."""
+    if not raw:
+        return 'other'
+    try:
+        sl = _signal_labels()
+        eng = sl.engine_code_of(raw)
+        if eng and eng in sl.ENGINE_ICON_OVERRIDE:
+            return eng
+        code = sl.signal_code_of(raw)
+    except Exception:
+        code = str(raw).split(' · ', 1)[0].split(' → ', 1)[0].strip()
+    if code.startswith('manual'):
+        return 'manual'
+    return code or 'other'
+
+
+def trade_cat_label(cat):
+    """ЧИСТА: людська назва виду (бейдж двигуна або сигналу)."""
+    if cat == 'other':
+        return 'Без мітки'
+    try:
+        sl = _signal_labels()
+        return sl.ENGINE_BADGES.get(cat) or sl.SIGNAL_BADGES.get(cat) or cat
+    except Exception:
+        return cat
+
+
+def xcat_norm(raw):
+    """ЧИСТА: ?xcat=a,b → множина вимкнених видів (≤ TRADE_CAT_MAX)."""
+    out = set()
+    for x in str(raw or '').split(','):
+        x = x.strip()
+        if x and len(x) <= 40 and len(out) < TRADE_CAT_MAX:
+            out.add(x)
+    return out
+
+
+def trade_cats(closed, positions=(), parts=()):
+    """ЧИСТА: види угод, що є в обраному періоді (закриті + часткові) і серед
+    відкритих: [{key, label, sample, n, open}], більше закритих — першим."""
+    agg = {}
+
+    def _add(c, field):
+        raw = (c or {}).get('opened_by') or ''
+        k = trade_cat(raw)
+        a = agg.setdefault(k, {'key': k, 'label': trade_cat_label(k), 'sample': raw,
+                               'n': 0, 'open': 0})
+        a[field] += 1
+        if not a['sample'] and raw:
+            a['sample'] = raw
+    for c in closed or ():
+        if not (c or {}).get('partial'):
+            _add(c, 'n')
+    for c in parts or ():
+        k = trade_cat((c or {}).get('opened_by'))
+        if k not in agg:
+            _add(c, 'n')
+    for p in positions or ():
+        _add(p, 'open')
+    return sorted(agg.values(), key=lambda a: (-a['n'], -a['open'], a['key']))[:TRADE_CAT_MAX]
+
+
+def cat_keep(xcat):
+    """ЧИСТА: предикат «угода не вимкнена фільтром видів»."""
+    xs = set(xcat or ())
+    return lambda c: trade_cat((c or {}).get('opened_by')) not in xs
+
+
 def paper_closed_view(c):
     """ЧИСТА: закрита paper-угода → поля кабінету + віртуальний нетто $."""
     out = {k: c.get(k) for k in _PAPER_CLOSED_KEYS if c.get(k) is not None}
@@ -5052,11 +5142,26 @@ def register_info_portal(app):
         a = request.args
         # 28.12: «Останні закриті» — РІВНО той період, що картки P&L
         _src = d.pop('_closed_src', None)
+        _vw = real_closed_view if bk == 'real' else paper_closed_view
         if (a.get('from') or a.get('to')) and _src is not None:
-            _vw = real_closed_view if bk == 'real' else paper_closed_view
             d['closed'] = [_vw(c) for c in closed_in_period(_src, a.get('from'), a.get('to'))]
             d['closed_parts'] = [c for c in (d.get('closed_parts') or [])
                                  if closed_in_period([c], a.get('from'), a.get('to'))]
+        # 🏷 28.12: види угод періоду + фільтр «без цього виду» (?xcat=a,b)
+        _xc = xcat_norm(a.get('xcat'))
+        _per = (closed_in_period(_src, a.get('from'), a.get('to'), limit=10 ** 6)
+                if (a.get('from') or a.get('to')) else list(_src or []))
+        d['cats'] = trade_cats(_per, d.get('positions') or (), d.get('closed_parts') or ())
+        _known = {c['key'] for c in d['cats']}
+        _xc = {x for x in _xc if x in _known}
+        d['xcat'] = sorted(_xc)
+        _keep = cat_keep(_xc) if _xc else None
+        if _keep is not None:
+            if _src is not None:
+                d['closed'] = [_vw(c) for c in closed_in_period(
+                    [c for c in _src if _keep(c)], a.get('from'), a.get('to'))]
+            d['closed_parts'] = [c for c in (d.get('closed_parts') or []) if _keep(c)]
+            d['positions'] = [p for p in (d.get('positions') or []) if _keep(p)]
         if bk == 'real':
             # 🏦 Панель P&L реальної книги — ФАКТ Bybit (той самий
             # exchange_stats_for_period, що панель бота) + звірка з ботом.
@@ -5066,7 +5171,13 @@ def register_info_portal(app):
                 return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
             except Exception as e:
                 ex = {'ok': False, 'reason': str(e)[:200]}
-            if ex.get('ok') and isinstance(ex.get('stats'), dict):
+            if _keep is not None:
+                # факт Bybit не знає видів угод → розрахунок бота по обраних видах
+                d['stats'] = tm.stats_for_period(a.get('from') or None, a.get('to') or None,
+                                                 shadow=False, keep=_keep)
+                ex = dict(ex or {}, ok=False,
+                          reason='фільтр видів угод — розрахунок бота (факт Bybit видів не знає)')
+            elif ex.get('ok') and isinstance(ex.get('stats'), dict):
                 d['stats'] = ex['stats']
             else:
                 try:
@@ -5082,9 +5193,10 @@ def register_info_portal(app):
             r = jsonify({'ok': True, 'ts': time.time(), **d})
             r.headers['Cache-Control'] = 'no-store'
             return r
-        if a.get('from') or a.get('to'):
+        if a.get('from') or a.get('to') or _keep is not None:
             try:
-                d['stats'] = tm.stats_for_period(a.get('from'), a.get('to'), shadow=True)
+                d['stats'] = tm.stats_for_period(a.get('from') or None, a.get('to') or None,
+                                                 shadow=True, keep=_keep)
             except (TypeError, ValueError) as e:
                 return jsonify({'ok': False, 'reason': f'некоректний період: {e}'})
         else:

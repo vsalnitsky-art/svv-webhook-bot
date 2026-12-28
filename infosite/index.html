@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>html.vsv-boot,html.vsv-boot body{overflow:hidden}</style>
   <script>setTimeout(function(){document.documentElement.classList.remove("vsv-boot")},30000)</script>
-  <link rel="stylesheet" href="css/style.css?v=404">
+  <link rel="stylesheet" href="css/style.css?v=405">
 </head>
 <body class="perm-no-sec_paper pp-none">
   <svg class="svg-sprite" aria-hidden="true">
@@ -389,6 +389,7 @@
           <span class="pp-dates" id="pp-day-wrap" style="display:none"><input type="text" readonly class="pp-dateinp" id="pp-day" data-k="day" title="Відкрити календар" aria-label="Обраний день"></span>
           <span class="pp-dates" id="pp-range-wrap" style="display:none"><input type="text" readonly class="pp-dateinp" id="pp-from" data-k="from" title="Початок періоду" aria-label="Початок періоду"><span class="muted">—</span><input type="text" readonly class="pp-dateinp" id="pp-to" data-k="to" title="Кінець періоду" aria-label="Кінець періоду"></span>
         </div>
+        <div class="pp-cats" id="pp-cats" style="display:none" aria-label="Фільтр за видами угод"></div>
         <div class="pp-open-slot" id="pp-open-slot"></div>
         <span class="pp-note muted" id="pp-note"></span>
         <button type="button" class="pp-eye" id="pp-amt"><svg><use href="#i-eye"/></svg>Показати суми</button>
@@ -421,15 +422,15 @@
     (function(){var k="vsv-info-theme",s=null;try{s=localStorage.getItem(k)}catch(e){}document.documentElement.setAttribute("data-theme",s||"dark");document.addEventListener("click",function(e){if(!e.target.closest||!e.target.closest("#theme-btn"))return;var c=document.documentElement.getAttribute("data-theme")||"dark",n=c==="dark"?"light":"dark";document.documentElement.setAttribute("data-theme",n);try{localStorage.setItem(k,n)}catch(x){}})})();
   </script>
   <script src="js/vendor/lightweight-charts.js"></script>
-  <script src="js/demo.js?v=31"></script>
+  <script src="js/demo.js?v=32"></script>
   <script src="js/config.js?v=77"></script>
   <script src="js/version-sync.js?v=2"></script>
   <script src="js/i18n-dictionaries.js?v=276"></script>
   <script src="js/i18n-patterns.js?v=275"></script>
   <script src="js/i18n-market.js?v=275"></script>
-  <script src="js/i18n-ui.js?v=351"></script>
+  <script src="js/i18n-ui.js?v=352"></script>
   <script src="js/i18n.js?v=275"></script>
-  <script src="js/app.js?v=411"></script>
+  <script src="js/app.js?v=412"></script>
   <script src="js/chart-pro.js?v=232"></script>
   <script src="js/chart-tools.js?v=288"></script>
   <script src="js/sessions.js?v=3"></script>
