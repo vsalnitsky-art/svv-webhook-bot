@@ -215,8 +215,8 @@ def test_ltf_confirmation_uses_the_1h_box_level():
     h = _bars(FLAT)                                   # коробка 1h 99.8 … 100.2
     t0 = h[-1]['t'] // 1000 + 3600                    # 15m-свічки після останньої 1h
     s = A.ai_settings_norm({})
-    assert s['discharge_tf'] == 'vobf' and s['discharge_bars_15m'] == 2   # 14.12: дефолт vobf
-    assert A.ai_settings_norm({'discharge_tf': '1m'})['discharge_tf'] == 'vobf'  # невідоме → дефолт
+    assert s['discharge_tf'] == '15m' and s['discharge_bars_15m'] == 2   # 29.12: дефолт 15m
+    assert A.ai_settings_norm({'discharge_tf': '1m'})['discharge_tf'] == '15m'  # невідоме → дефолт
     # 15m: пробій 100.3 + дві свічки втримали → confirmed (на 1h ще нічого)
     r = A.discharge_state_ltf(h, _bars15([100.1, 100.3, 100.4, 100.5], t0), 'LONG', 100.5, need=2)
     assert r['state'] == 'confirmed' and r['tf'] == '15m' and abs(r['edge'] - 100.2) < 1e-9
@@ -348,7 +348,7 @@ def test_vob_5m_shadow_only():
     assert A.discharge_state_vob(h, m5, 'LONG', 100.5)['state'] in ('none', 'pending', 'confirmed', 'false')
     # ЛИШЕ тінь: для входу «vob» не обирається
     assert 'vob' not in A.DISCHARGE_TFS and 'vob' in A.DIS_SHADOW_TFS
-    assert A.ai_settings_norm({'discharge_tf': 'vob'})['discharge_tf'] == 'vobf'
+    assert A.ai_settings_norm({'discharge_tf': 'vob'})['discharge_tf'] == '15m'
     # тіньовий запис: ціна дійшла до зони → «вибило б стоп»
     rec = {'S': 'X', 'side': 'LONG', 'tf': 'vob', 't': t0 + 3600, 'px': 100.5, 'edge': 100.2,
            'zone': 100.05, 'risk': 0.448, 'last': 0.0, 'mfe': 0.0, 'mae': 0.0}
@@ -427,7 +427,7 @@ def test_vob_last_shadow():
     # реальний детектор не падає; ЛИШЕ тінь
     assert A.discharge_state_vob_last(h, m5, 'LONG', 100.5)['state'] in ('none', 'pending', 'confirmed', 'false')
     assert 'vobl' not in A.DISCHARGE_TFS and 'vobl' in A.DIS_SHADOW_TFS
-    assert A.ai_settings_norm({'discharge_tf': 'vobl'})['discharge_tf'] == 'vobf'
+    assert A.ai_settings_norm({'discharge_tf': 'vobl'})['discharge_tf'] == '15m'
     # рушій: обидва VOB-рядки з ОДНОГО прогону детектора; кожен новий блок — нова точка
     NOW_E = 1.8e9
     eng = A.AiEngine(db=None, clock=lambda: NOW_E)

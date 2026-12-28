@@ -162,8 +162,9 @@ AI_DEFAULTS = {
     # ціну за межею. Повернення в коробку = хибний старт.
     'discharge_confirm': True,
     'discharge_bars': 1,
-    'discharge_tf': 'vobf',      # 14.12: перший VOB 5m після старту (було 'v15')
+    'discharge_tf': '15m',       # 29.12: закриття 15m (було 'vobf' — найгірший у тіні)
     'dis_vobf_v1': True,         # разова міграція збереженого → 'vobf'
+    'dis_15m_v1': True,          # 29.12: разова міграція 'vobf' → '15m'
     'dir_vob5': True,            # 14.12: напрямок угоди = останній VOB 5m на графіку       # TF підтвердження розряду: '1h' | '15m' (рівень — коробка 1h)
     'discharge_bars_15m': 2,    # для 15m: закритих 15m-свічок утримали ціну за межею
     'false_start_exit': True,   # угода ШІ з E2: ціна повернулась у коробку → вихід
@@ -465,6 +466,11 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     if r and 'dis_vobf_v1' not in r and r.get('discharge_tf') in (None, 'v15', 'v1h'):
         s['discharge_tf'] = 'vobf'
     s['dis_vobf_v1'] = True
+    # 29.12: тінь розряду 24–27.12 — «перший VOB 5m» найгірший (−1.13% за 24 год), закриття
+    # 15m — найкращий серед входів у бік пробою за обома мірками → разово vobf → 15m.
+    if 'dis_15m_v1' not in r and s.get('discharge_tf') == 'vobf':
+        s['discharge_tf'] = '15m'
+    s['dis_15m_v1'] = True
     # 14.12: очікування нового VOB 5m — старий дефолт 90 хв разово → 30 хв.
     if 'vob5_wait_v2' not in r:
         try:

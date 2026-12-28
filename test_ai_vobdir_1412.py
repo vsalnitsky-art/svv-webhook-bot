@@ -56,9 +56,9 @@ def test_last_vob_side_and_pick():
 
 def test_settings_and_migration():
     s = A.ai_settings_norm({})
-    assert s['discharge_tf'] == 'vobf' and s['dir_vob5'] is True
+    assert s['discharge_tf'] == '15m' and s['dir_vob5'] is True
     # збережений старий спосіб (без позначки) → разово vobf
-    assert A.ai_settings_norm({'discharge_tf': 'v15'})['discharge_tf'] == 'vobf'
+    assert A.ai_settings_norm({'discharge_tf': 'v15'})['discharge_tf'] == '15m'
     assert A.ai_settings_norm({'discharge_tf': '1h'})['discharge_tf'] == '1h'
     # після позначки вибір поважається
     assert A.ai_settings_norm({'discharge_tf': 'v15', 'dis_vobf_v1': True})['discharge_tf'] == 'v15'
