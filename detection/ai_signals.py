@@ -113,6 +113,14 @@ AI_DEFAULTS = {
     # 172 відмови за ніч). Збережене 4.0 (старий дефолт) разово переводиться на 2.0.
     'sl_max_pct': 2.0,         # стоп не далі N % (0 = без стелі)
     'sl_cap_v2': True,         # позначка разової міграції стелі 4 → 2
+    # ⚖ 28.12 РОЗМІР ПІД ШИРОКИЙ СТОП: стоп за OB 15m без стелі `sl_max_pct`. Розмір
+    # — ЗВИЧАЙНИЙ розмір книги (напр. 5% депозиту × плече); стоп ширший за
+    # `risk_ref_pct` → частка депозиту зменшується пропорційно (збиток на стопі = як у
+    # звичайної угоди зі стопом risk_ref_pct); плече знижується, щоб стоп стояв не
+    # далі `liq_share` шляху до ліквідації. Діє на real і paper.
+    'risk_sizing': True,
+    'risk_ref_pct': 2.0,
+    'liq_share': 0.8,
     # 📐 КОНТРОЛЬ R:R (14.12, деф. ВИМК): увімкнено → вхід лише при R після комісій
     # ≥ ai_brain.MIN_NET_RR (1.3); вимкнено → R лише рахується і записується.
     'rr_gate': False,
@@ -360,7 +368,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only', 'ctx_gate'):
+              'sl_ob15_only', 'ctx_gate', 'risk_sizing'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -415,6 +423,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('etalon_min_r', 0.5, 10.0, float), ('etalon_min_sim', 0.0, 1.0, float),
                             ('etalon_min_p', 0.3, 0.95, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
+                            ('risk_ref_pct', 0.5, 10.0, float), ('liq_share', 0.3, 0.95, float),
                             ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
                             ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int),
                             ('chase_btc_pct', 0.0, 20.0, float), ('loss_cooldown_min', 0, 1440, int),
@@ -913,7 +922,7 @@ def ob15_plan(side: str, price, plan: Optional[Dict], ob_stop, s: Optional[Dict]
     if not lvl or px <= 0 or (sd == 'LONG' and not lvl < px) or (sd == 'SHORT' and not lvl > px):
         return None, '🛑 немає OB 15m у бік угоди — SL ставимо лише за ним, угоду не відкриваємо'
     dist = abs(px - lvl) / px * 100.0
-    hi = float(s.get('sl_max_pct') or 0.0)
+    hi = 0.0 if s.get('risk_sizing') else float(s.get('sl_max_pct') or 0.0)
     if hi > 0 and dist > hi:
         return None, f'🛑 OB 15m далі за стелю стопу: −{dist:.2f}% > {hi}% — угоду не відкриваємо'
     p = ai_stop_for(sd, px, plan, lvl, OB15_LABEL + ' + буфер',
@@ -5291,6 +5300,9 @@ class AiEngine:
             res = tm.ai_open(S, side, plan=plan or None, book=_book,
                              sl_fallback_pct=s.get('sl_fallback_pct'), place_sl=sl_on,
                              feat=feat, scenario=scen.get('key'),
+                             risk=({'ref_pct': s.get('risk_ref_pct', 2.0),
+                                    'liq_share': s.get('liq_share', 0.8)}
+                                   if s.get('risk_sizing') else None),
                              scenario_name=scen.get('name'), context=pro_compact or {},
                              entry={**ai_entry_snapshot(side, sc_res, rec, brain, sim, px, now,
                                                         self.anomaly_dir(S), anti_sim),

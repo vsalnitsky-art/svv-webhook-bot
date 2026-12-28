@@ -514,6 +514,77 @@ def size_override_margin():
     return getattr(_SIZE_OVR, 'margin', None)
 
 
+# ⚖ 28.12 РОЗМІР УГОДИ ПІД ШИРОКИЙ СТОП (угоди ШІ, real + paper). Стоп за
+# структурою (OB 15m) буває 3-6% від входу; при тому самому розмірі такий стоп
+# удвічі-утричі збільшував би збиток. Береться ЗВИЧАЙНИЙ розмір угоди (налаштування
+# книги, напр. 5% депозиту × плече); стоп ширший за `ref` (2%) → розмір
+# зменшується пропорційно (збиток на стопі = як у звичайної угоди зі стопом 2%),
+# а плече знижується, якщо стоп зайшов би за ціну ліквідації.
+LIQ_MMR_PCT = 0.5       # підтримуюча маржа Bybit на мейджорах ≈ 0.5% нотіоналу
+LIQ_SHARE = 0.8         # стоп мусить стояти не далі 80% шляху до ліквідації
+
+
+def liq_dist_pct(lev, mmr=LIQ_MMR_PCT) -> float:
+    """⚖ ЧИСТА: відстань до ліквідації в % ціни при плечі `lev` (ізольована маржа,
+    без комісій): 100/lev − підтримуюча маржа."""
+    try:
+        l = float(lev)
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, 100.0 / l - float(mmr)) if l >= 1 else 0.0
+
+
+def safe_leverage(stop_pct, want, share=LIQ_SHARE, mmr=LIQ_MMR_PCT):
+    """⚖ ЧИСТА: найбільше ціле плече ≤ `want`, за якого стоп `stop_pct` лежить не
+    далі `share` шляху до ліквідації. → int | None (навіть 1× небезпечне)."""
+    try:
+        d, w, sh = float(stop_pct), int(float(want)), float(share)
+    except (TypeError, ValueError):
+        return None
+    if d <= 0 or w < 1 or sh <= 0:
+        return None
+    lim = 100.0 / (d / sh + float(mmr))
+    lev = min(w, int(lim + 1e-9))
+    return lev if lev >= 1 and d <= sh * liq_dist_pct(lev, mmr) + 1e-9 else None
+
+
+def risk_scale(stop_pct, ref_pct) -> float:
+    """⚖ ЧИСТА: у скільки разів зменшити ЗВИЧАЙНИЙ розмір угоди, щоб збиток на
+    стопі `stop_pct` не перевищив збитку тієї самої угоди зі стопом `ref_pct`.
+    Стоп ≤ ref → 1 (повний розмір, не збільшуємо)."""
+    try:
+        d, r = float(stop_pct), float(ref_pct)
+    except (TypeError, ValueError):
+        return 1.0
+    if d <= 0 or r <= 0 or d <= r:
+        return 1.0
+    return r / d
+
+
+class risk_override:
+    """with risk_override(scale, stop, lev_cap): відкриття в цьому потоці беруть
+    ЗВИЧАЙНИЙ розмір угоди (налаштування книги: % депозиту × плече), зменшений у
+    `scale` разів (широкий стоп), а плече обох книг — не вище `lev_cap`
+    (безпечне щодо ліквідації)."""
+
+    def __init__(self, scale, stop, lev_cap=None):
+        self.v = {'scale': max(0.0, min(1.0, float(scale))), 'stop': float(stop),
+                  'lev_cap': int(lev_cap) if lev_cap else None}
+
+    def __enter__(self):
+        self.prev = getattr(_SIZE_OVR, 'risk', None)
+        _SIZE_OVR.risk = self.v
+        return self
+
+    def __exit__(self, *a):
+        _SIZE_OVR.risk = self.prev
+        return False
+
+
+def size_override_risk():
+    return getattr(_SIZE_OVR, 'risk', None)
+
+
 def size_override_lev():
     """📈 23.12: плече людини з торгової панелі (у потоці виклику) або None."""
     return getattr(_SIZE_OVR, 'lev', None)
@@ -6948,7 +7019,7 @@ class TradeManager:
                 book: str = 'auto', sl_fallback_pct=2.0, feat: Optional[Dict] = None,
                 scenario: Optional[str] = None, scenario_name: Optional[str] = None,
                 context: Optional[Dict] = None, entry: Optional[Dict] = None,
-                place_sl: bool = True) -> Dict:
+                place_sl: bool = True, risk: Optional[Dict] = None) -> Dict:
         """🤖 ВІДКРИТТЯ УГОДИ ШІ (22.11) — власний шлях ШІ: ворота бота, кнопки
         напрямку й черги FF НЕ діють (`by_hand`-шлях `manual_open`), книга — з
         налаштувань ШІ ('auto' = правило TRD · TM · Test Mode). Стоп плану одразу
@@ -6975,8 +7046,25 @@ class TradeManager:
         if not place_sl and not strict:          # 🛑 «SL з» ШІ вимкнено (23.11): Manual SL не ставимо
             stop, slbl = None, ''
         forced = book if book in ('real', 'paper') else None
-        res = self.manual_open(sym, sd, bypass_gates=True, opened_by='ai',
-                               manual_sl=stop, by_hand=True, book=forced)
+        # ⚖ 28.12: розмір від ризику + плече, безпечне щодо ліквідації (обидві книги)
+        rk_cm = None
+        if risk and stop:
+            d_pct = abs(px - float(stop)) / px * 100.0
+            want = max(int(float(self._settings.get('leverage', 10) or 10)),
+                       int(float(self._settings.get('paper_leverage', 10) or 10)))
+            lev_cap = safe_leverage(d_pct, want, float(risk.get('liq_share') or LIQ_SHARE))
+            if lev_cap is None:
+                return {'ok': False, 'reason': f'{sym}: стоп −{d_pct:.2f}% зайшов би за ціну '
+                                               f'ліквідації навіть при 1× — угоду не відкриваємо'}
+            rk_cm = risk_override(risk_scale(d_pct, float(risk.get('ref_pct') or 2.0)),
+                                  float(stop), lev_cap)
+        if rk_cm:
+            with rk_cm:
+                res = self.manual_open(sym, sd, bypass_gates=True, opened_by='ai',
+                                       manual_sl=stop, by_hand=True, book=forced)
+        else:
+            res = self.manual_open(sym, sd, bypass_gates=True, opened_by='ai',
+                                   manual_sl=stop, by_hand=True, book=forced)
         if not (res or {}).get('ok') or res.get('queued'):
             return res or {'ok': False, 'reason': 'невідома відмова'}
         is_shadow = res.get('mode') == 'test'
@@ -7144,7 +7232,7 @@ class TradeManager:
         if lvl:
             dist = abs(entry - lvl) / entry * 100.0
             lo = float(ai_s.get('sl_min_pct') or 0)
-            hi = float(ai_s.get('sl_max_pct') or 0)
+            hi = 0.0 if ai_s.get('risk_sizing') else float(ai_s.get('sl_max_pct') or 0)
             if (lo > 0 and dist < lo) or (hi > 0 and dist > hi):
                 dist = min(max(dist, lo or dist), hi or dist)
                 lvl = entry * (1 - sg * dist / 100.0)
@@ -8658,6 +8746,10 @@ class TradeManager:
         # інакше кількість (маржа × плече) порахована під одне плече, а позиція
         # відкрилась би з іншим, і маржа на біржі була б не та, що обрала людина.
         _lev_ov = size_override_lev()
+        _rk = size_override_risk()
+        if not _lev_ov and _rk and _rk.get('lev_cap'):
+            # ⚖ 28.12: плече не вище безпечного щодо ліквідації — біржа МУСИТЬ прийняти
+            _lev_ov = min(int(float(s.get('leverage', 10) or 10)), int(_rk['lev_cap']))
         leverage = _lev_ov or s.get('leverage', 10)
         _lev_ok = True
         try:
@@ -8737,6 +8829,12 @@ class TradeManager:
         position['exchange_sltp'] = False   # 🏦 біржа рівнів не тримає
         if size_override_lev():
             position['leverage'] = size_override_lev()
+        _rk = size_override_risk()
+        if _rk and not size_override_lev():
+            if _rk.get('lev_cap'):
+                position['leverage'] = min(int(float(self._settings.get('leverage', 10) or 10)),
+                                           int(_rk['lev_cap']))
+            position['risk_size'] = dict(getattr(self, '_risk_last', None) or {})
         if decision is not None:
             # Stored under entry_score key for backward-compat with the UI
             # column and legacy load_positions code; the dict shape is the
@@ -10539,6 +10637,17 @@ class TradeManager:
             _st = dict(_st, paper_sizing_mode='fixed', paper_margin_usd=_ov)
         if size_override_lev():                 # 📈 23.12: плече з торгової панелі
             _st = dict(_st, paper_leverage=size_override_lev())
+        _rk = size_override_risk()
+        if _rk and not _ov:                     # ⚖ 28.12: звичайний розмір × scale, плече ≤ безпечного
+            z0 = paper_size(_st, entry, sl_price,
+                            balance=led.get('available'), available=led.get('available'))
+            n0 = float((z0 or {}).get('notional') or 0)
+            if n0 > 0:
+                _pl = max(1, int(float(_st.get('paper_leverage', _st.get('leverage', 10)) or 10)))
+                if _rk.get('lev_cap'):
+                    _pl = min(_pl, int(_rk['lev_cap']))
+                _st = dict(_st, paper_sizing_mode='fixed', paper_leverage=_pl,
+                           paper_margin_usd=n0 * float(_rk['scale']) / _pl)
         sz = paper_size(_st, entry, sl_price,
                         balance=led.get('available'), available=led.get('available'))
         if sz and symbol:
@@ -10679,6 +10788,7 @@ class TradeManager:
         mode = s.get('sizing_mode', 'fixed_usd')
         _ov = size_override_margin()
         
+        _rk = size_override_risk()
         if _ov:                                 # 📈 маржа з торгової панелі × плече
             qty = _ov * float(size_override_lev() or max(1.0, float(s.get('leverage', 10) or 10))) / entry_price
         elif mode == 'fixed_usd':
@@ -10705,6 +10815,13 @@ class TradeManager:
         
         if qty <= 0:
             return 0
+        if _rk and not _ov:                     # ⚖ 28.12: звичайний розмір × scale (широкий стоп)
+            q0 = qty
+            qty = qty * float(_rk['scale'])
+            self._risk_last = {'qty0': round(q0, 8), 'qty': round(qty, 8),
+                               'scale': round(float(_rk['scale']), 4),
+                               'stop_pct': round(abs(entry_price - float(_rk['stop'])) / entry_price * 100, 3),
+                               'lev_cap': _rk.get('lev_cap')}
         
         # === Round qty to the instrument's lot size ===
         # Bybit rejects orders whose qty doesn't match the symbol's qtyStep
