@@ -4370,9 +4370,11 @@
     var pin = p.manual_mode || p.was_manual ? PP_PIN : "";
     return '<td class="sym pp-coin-cell"><span class="pp-coin">' +
       '<span class="pp-coin-pin">' + pin + '</span>' +
-      '<span class="pp-coin-sig">' + signalIconHtml(p.opened_by) + ppAiSrcTag(p.ai_src) + '</span>' +
+      '<span class="pp-coin-sig">' + signalIconHtml(p.opened_by) + '</span>' +
       '<span class="pp-coin-name">' + tvSym(p.symbol) + '</span>' +
-      '<span class="pp-coin-extra">' + ppAvgMark(p) + '</span></span></td>';
+      /* 29.12: мітка WL / SCAN — окремою колонкою ПІСЛЯ назви (раніше стояла в
+         колонці значка 24px і наїжджала на назву монети). */
+      '<span class="pp-coin-extra">' + ppAiSrcTag(p.ai_src) + ppAvgMark(p) + '</span></span></td>';
   }
   function ppFitTradeTable(id) {
     var w = $("#" + id); if (!w) return;
@@ -4881,7 +4883,7 @@
   }
   function spbSide(b) {
     var icon = SPB_ICON[b.ex] || "", head = '<div class="spb-h">' + icon + '<span class="spb-lab">' + esc(b.label) + "</span>";
-    if (!b.ok) return head + '</div><div class="spb-empty muted">ще немає даних</div>';
+    if (!b.ok) return spbStub(b.key, b.ex, b.label, "НЕМАЄ ДАНИХ");
     var dir = b.lean === "LONG" || b.lean === "SHORT", pl = Math.max(0, Math.min(100, Number(b.prob_long) || 50)), ps = 100 - pl;
     var st = b.lean === "LONG" ? ['<span class="spb-dot up"></span>LONG', "up"] : (b.lean === "SHORT" ? ['<span class="spb-dot dn"></span>SHORT', "dn"] : ["⚖ " + (b.enough ? "РІВНОВАГА" : "НАКОПИЧЕННЯ"), "flat"]);
     var tip = "▲ LONG " + pl.toFixed(1) + "% · ▼ SHORT " + ps.toFixed(1) + "%";
@@ -4900,11 +4902,20 @@
       '<div class="spb-bar' + (dir ? "" : " mute") + '" title="' + esc(tip) + '" style="background:' + grad + '">' + labels + "</div>";
   }
   /* 22.12: заглушка сторони банера — та сама розмітка й висота, що в живої. */
-  function spbSkel(key) {
-    var ex = key === "wl" ? "bybit" : "binance";
-    return '<div class="spb-h">' + (SPB_ICON[ex] || "") + '<span class="spb-lab">' + (ex === "bybit" ? "Bybit" : "Binance") + "</span>" +
-      '<span class="spb-grp"><span class="spb-st flat spb-skel-st">···</span></span></div><div class="spb-bar spb-skel" aria-hidden="true"></div>';
+  /* 29.12: сторона БЕЗ даних — РІВНО та сама розмітка, що жива (кільце
+     READINESS, чип статусу, смуга 50/50 із підписами), лише приглушена.
+     Ні «скелета», ні порожнього місця: обидві сторони виглядають однаково. */
+  function spbStub(key, ex, label, txt) {
+    ex = ex || (key === "wl" ? "bybit" : "binance");
+    var right = ex === "bybit";
+    var ring = '<span class="spb-ready lo spb-ready-na" role="img" aria-label="Readiness —"><span class="spb-ready-ring" style="--p:0"><b>—</b></span><small>READINESS</small></span>';
+    var lab = esc(label || (right ? "Bybit" : "Binance"));
+    var em = right ? '<em class="l">▼ —</em><em class="r">— ▲</em>' : '<em class="l">▲ —</em><em class="r">— ▼</em>';
+    return '<div class="spb-h">' + (SPB_ICON[ex] || "") + '<span class="spb-lab">' + lab + "</span>" +
+      '<span class="spb-grp">' + ring + '<span class="spb-st flat spb-st-na">⏳ ' + esc(txt) + "</span></span></div>" +
+      '<div class="spb-bar mute spb-bar-na" aria-hidden="true">' + em + "</div>";
   }
+  function spbSkel(key) { return spbStub(key, null, null, "ЗАВАНТАЖЕННЯ"); }
   /* 22.12: останні банери — у браузері, щоб на старті показати їх ОДРАЗУ (сервер
      підтвердить / оновить за мить). Лише для того, хто їх уже бачив (є право). */
   var SPB_CACHE = "vsv_spb_v1", SPB_CACHE_MAX_MS = 30 * 60000;

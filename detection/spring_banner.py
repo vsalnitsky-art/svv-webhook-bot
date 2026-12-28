@@ -161,6 +161,10 @@ def sources(sc, eng) -> List[tuple]:
             st = eng.state().get('result') or {}
             ex = str(st.get('exchange') or 'binance').lower()
             src.append(('scan', ex, eng.banner_agg(), st.get('ts')))
+        else:
+            # 29.12: рушія скану ще немає — сторона все одно є (ok: False), щоб
+            # сторінка малювала її тим самим виглядом, а не порожнім місцем.
+            src.append(('scan', 'binance', None, None))
     except Exception:
         pass
     try:

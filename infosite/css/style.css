@@ -3052,3 +3052,15 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 #pp-card .pp-head .pp-period,#pp-card .pp-cats{flex-wrap:wrap;max-width:100%}
 .pp-src-tag{display:inline-flex;align-items:center;height:14px;margin-left:3px;padding:0 4px;border-radius:3px;font:600 8px var(--mono);letter-spacing:.04em;border:1px solid currentColor;line-height:1}
 .pp-src-tag.s-wl{color:#40e0ff}.pp-src-tag.s-scan{color:#f7a600}
+
+/* 29.12: сторона банера без даних — той самий вигляд, що жива (не скелет) */
+.spb-bar.spb-bar-na{background:linear-gradient(90deg,#3a414c 0%,#3a414c 49%,#2c323b 51%,#2c323b 100%);animation:none}
+.spb-bar.spb-bar-na:after{display:none}
+.spb-bar.spb-bar-na em{color:var(--txt-dim);text-shadow:none}
+.spb-st.spb-st-na{color:var(--txt-dim)}
+.spb-ready.spb-ready-na{color:var(--txt-dim)}
+.spb-ready.spb-ready-na .spb-ready-ring:after{animation:none;border-top-color:transparent;border-right-color:transparent}
+/* 29.12: мітка WL / SCAN після назви монети — у стовпчик, без накладань */
+.pp-coin-extra .pp-src-tag{margin-left:5px}
+.pp-coin-extra{gap:0}
+#pp-open .pp-coin{grid-template-columns:16px 22px minmax(0,max-content) auto;justify-content:start}
