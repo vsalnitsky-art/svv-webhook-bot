@@ -3064,3 +3064,8 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 .pp-coin-extra .pp-src-tag{margin-left:5px}
 .pp-coin-extra{gap:0}
 #pp-open .pp-coin{grid-template-columns:16px 22px minmax(0,max-content) auto;justify-content:start}
+/* 29.12: «за N днів» і «Сховати суми» — у шапці Trade Manager одразу за вкладками */
+#trade-head .ut-head-extra{display:inline-flex;align-items:center;gap:10px;margin-left:10px;min-width:0;flex:0 1 auto}
+#trade-head .ut-head-extra:empty{display:none}
+#trade-head .ut-head-extra .pp-note{font-size:11px;font-weight:400;white-space:nowrap}
+#trade-head .ut-head-extra .pp-eye{font-size:11px;min-height:30px;white-space:nowrap}

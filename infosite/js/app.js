@@ -603,7 +603,7 @@
     if (!e.target.closest || !e.target.closest("#trade-head")) return;
     /* Вкладки живуть у шапці, але є самостійними контролами: їхній клік не
        повинен згортати Trade Manager. */
-    if (e.target.closest("#ut-tabs")) return;
+    if (e.target.closest("#ut-tabs") || e.target.closest("#ut-head-extra")) return;
     try { localStorage.setItem(TR_KEY, trOpen() ? "0" : "1"); } catch (x) {}
     trApplyAcc();
   });
@@ -858,9 +858,24 @@
     var pc = $("#pp-card"), anchor = $("#pp-anchor"); if (!pc) return;
     var to = host || anchor; if (!to || pc.parentNode === to) return;
     to.appendChild(pc); pc.classList.toggle("pp-docked", !!host);
+    ppHeadExtraDock(!!host);
     var slot = $("#pp-open-slot"); if (slot) slot.innerHTML = host ? '<div id="ut-open-paper" style="display:none">' + utOpenBar(host.id === "ut-pp-real-host" ? "real" : "paper") + "</div>" : "";
     var lg = $("#pp-log-slot"); if (lg && !host) lg.innerHTML = "";
     ppFitTradeTables();
+  }
+  /* 29.12: «за 7 днів» і «Сховати суми» — у шапці Trade Manager, одразу за
+     вкладками (вимога «перенеси їх до кнопки Налаштування»). Вузли ті самі
+     (#pp-note, #pp-amt) — лише переїжджають; без картки Trade Manager — назад
+     у шапку P&L. Видно лише на вкладках рахунків (не на «Налаштуваннях»). */
+  function ppHeadExtraDock(on) {
+    var slot = $("#ut-head-extra"), head = $("#pp-card .pp-head");
+    var nodes = [$("#pp-note"), $("#pp-amt")];
+    nodes.forEach(function (n) {
+      if (!n) return;
+      var to = on && slot ? slot : head;
+      if (to && n.parentNode !== to) to.appendChild(n);
+    });
+    if (slot) slot.style.display = on && utTab() !== "set" ? "" : "none";
   }
   /* 🏦 22.12: блок P&L живе у вкладці, яку зараз відкрито: тестова книга —
      «Тестовий рахунок», реальна — «Реальний рахунок». Вкладка «Налаштування» —
@@ -902,6 +917,7 @@
       var on = p.getAttribute("data-utpanel") === cur;
       p.style.display = on ? "" : "none"; p.setAttribute("aria-hidden", on ? "false" : "true");
     });
+    var hx = $("#ut-head-extra"); if (hx) hx.style.display = cur !== "set" && $("#pp-card.pp-docked") ? "" : "none";
     if (cur === "paper") ppFitTradeTables();
     utLogFitSoon();
   }
