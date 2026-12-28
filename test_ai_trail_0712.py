@@ -97,15 +97,15 @@ def test_loss_gate_only_in_minus():
 def test_wiring():
     tm = open(os.path.join(HERE, 'detection', 'trade_manager.py'), encoding='utf-8').read()
     assert tm.count('self._ai_trail_tick(symbol, pos, current_price') >= 2
-    assert "'ai_trail_exit': '📈 Трейл прибутку ШІ'" in tm
+    assert "'ai_trail_exit': ('📈', 'Трейл прибутку ШІ'" in open(os.path.join(HERE, 'detection', 'close_reasons.py'), encoding='utf-8').read()
     assert "'ai_trail': pos.get('ai_trail')" in tm
     ai = open(os.path.join(HERE, 'detection', 'ai_signals.py'), encoding='utf-8').read()
     assert "'profit_trail': 'learn'" in ai and 'def trail_pick' in ai and "'trail'" in ai
     html = open(os.path.join(HERE, 'templates', 'smart_money.html'), encoding='utf-8').read()
-    assert "'ai_trail_exit': '📈 Трейл прибутку ШІ'" in html and 'id="aip-trail"' in html
+    assert '"ai_trail_exit": "📈 Трейл прибутку ШІ"' in html and 'id="aip-trail"' in html
     assert 'function _aipTrailHTML' in html
     js = open(os.path.join(HERE, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    assert 'ai_trail_exit: "Трейл прибутку ШІ"' in js   # 13.12: інфосайт без емодзі
+    assert '"ai_trail_exit": "Трейл прибутку ШІ"' in js   # 13.12: інфосайт без емодзі
 
 
 if __name__ == '__main__':

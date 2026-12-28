@@ -222,6 +222,25 @@ def merge_real_parts(closed: Dict, parts) -> Dict:
     return out
 
 
+_CR_MOD = None
+
+
+def _close_reasons():
+    """28.12: довідник причин закриття (сусідній файл; без пакетного імпорту)."""
+    global _CR_MOD
+    if _CR_MOD is None:
+        try:
+            from detection import close_reasons as m
+        except Exception:
+            import importlib.util as _u, os as _o
+            sp = _u.spec_from_file_location('detection.close_reasons',
+                                            _o.path.join(_o.path.dirname(__file__), 'close_reasons.py'))
+            m = _u.module_from_spec(sp)
+            sp.loader.exec_module(m)
+        _CR_MOD = m
+    return _CR_MOD
+
+
 def sl_kind_of(pos: Dict) -> Optional[str]:
     """ЧИСТА (15.12): хто тримав Manual SL на момент закриття — щоб причина
     «Manual SL» не брехала: 'be' беззбиток (після TP-1) · 'trail' трейл
@@ -6023,6 +6042,10 @@ class TradeManager:
         except Exception:
             pass
         px = current_price or pos.get('entry_price')
+        try:
+            pos['_exit_why'] = str(why or '')[:300]   # 28.12: правда в описі причини
+        except Exception:
+            pass
         if is_shadow:
             self._close_shadow(symbol, px, reason=reason)
         else:
@@ -9514,10 +9537,10 @@ class TradeManager:
             'signal_exit_and': '🔗 AND: усі увімкнені вердикти проти позиції',
             'pilot_target': '🎯 Автопілот: ціль на графіку досягнута',
         }
-        base = detail_map.get(reason)
-        if base is None and reason.startswith('bos_') and reason.endswith('_partial'):
-            n = reason.split('_')[1]
-            base = f'Частковий вихід на BOS-{n}'
+        # 28.12: ЩО САМЕ спрацювало (вердикт ШІ, TF сигналу…) — передає
+        # правило виходу; інакше опис коду з ЄДИНОГО довідника.
+        why = str((pos or {}).get('_exit_why') or '').strip()
+        base = why or _close_reasons().detail(reason) or detail_map.get(reason)
         parts.append(base or reason)
 
         # NB: duration / peak / ММ-at-open were removed from this text — that
@@ -9676,7 +9699,7 @@ class TradeManager:
             _mh = self._fmt_manual_hist(pos)
             _obl = _pretty_ob(pos.get('opened_by') or '')
             log_activity(symbol, 'closed',
-                         f'{self._reason_label(reason)} · PnL {pnl_pct:+.2f}%'
+                         f'{self._close_label(reason, pos)} · PnL {pnl_pct:+.2f}%'
                          + (f' · {_obl}' if _obl else '')
                          + (f' · {_mh}' if _mh else ''),
                          side=pos['side'], source='TM',
@@ -10380,7 +10403,7 @@ class TradeManager:
             _pt = (f' · з них ✂️ {len(_parts)} частк. вихід(и), останній вихід {exit_pnl_pct:+.2f}%'
                    if _parts else '')
             log_activity(symbol, 'closed',
-                         f'{self._reason_label(reason)} · PnL {pnl_pct:+.2f}% (paper)' + _pr + _pt
+                         f'{self._close_label(reason, pos)} · PnL {pnl_pct:+.2f}% (paper)' + _pr + _pt
                          + (f' · {_obl}' if _obl else '')
                          + (f' · {_mh}' if _mh else ''),
                          side=pos['side'], source='TM',
@@ -10478,7 +10501,7 @@ class TradeManager:
             f"{icon} ⏹ ЗАКРИТО {dot}<b>{pos['side']}</b> <b>{pnl_pct:+.2f}%</b>\n"
             f"<b>#{symbol}</b>   🧪 ТЕСТ\n"
             f"📍 Вихід: <b>{self._fmt_price(exit_price)}</b>\n"
-            f"🔖 Причина: {self._reason_label(reason)}\n"
+            f"🔖 Причина: {self._close_label(reason, pos)}\n"
             f"{peak_line}"
         ).rstrip()
         if self._paper_close_tg_on():        # 👤 21.12: вибір користувача (деф. так)
@@ -13280,7 +13303,7 @@ class TradeManager:
             f"{icon} ⏹ ЗАКРИТО {dot}<b>{side}</b> <b>{pnl_pct:+.2f}%</b>\n"
             f"<b>#{closed['symbol']}</b>\n"
             f"📍 Вихід: <b>{self._fmt_price(closed['exit_price'])}</b>\n"
-            f"🔖 Причина: {self._reason_label(closed['reason'])}\n"
+            f"🔖 Причина: {self._close_label(closed['reason'], closed)}\n"
             f"{peak_line}"
         ).rstrip()
         self._notify(msg, category='trades')
@@ -13338,52 +13361,19 @@ class TradeManager:
             return ''
 
     @staticmethod
+    def _close_label(reason: str, rec: Optional[Dict] = None) -> str:
+        """28.12: підпис причини з урахуванням, ХТО тримав рівень (позиція або
+        закритий запис) — те саме правило, що таблиці бота й інфосайту."""
+        rec = rec if isinstance(rec, dict) else {}
+        c = {'reason': reason,
+             'sl_kind': rec.get('sl_kind') if 'sl_kind' in rec else sl_kind_of(rec),
+             'tp_src': rec.get('tp_src') if 'tp_src' in rec else rec.get('manual_tp_src')}
+        return _close_reasons().close_label(c, icon=True)
+
+    @staticmethod
     def _reason_label(reason: str) -> str:
-        return {
-            'stop_loss': '🛡 Stop Loss',
-            'take_profit': '🎯 Take Profit',
-            'reverse_smc': '🔄 Reverse SMC (CHoCH)',
-            'reverse_signal': '🔁 Reverse Signal (qualified)',
-            'mirror_close': '🪞 Дзеркало бота',
-            'opposite_ob_exit': '🔃 Opposite OB Exit',
-            'forecast_1h_exit': '🔮 Forecast 1H Exit',
-            'forecast_4h_exit': '🔮 Forecast 4H Exit',
-            'decision_exit': '🧠 Decision Exit',
-            'mm_flat_exit': '🧮 VSV LiQ ⚖',
-            'mm_against_exit': '🧮 VSV LiQ ПРОТИ',
-            'sbr_exit': '🔔 SBR проти',
-            'sbr_trail_exit': '🔔⏳ SBR трейл',
-            'spring_fired_exit': '💥 Пружина вистрілила',
-            'exh_exit': '🎯 Відкат від вершини',
-            'ai_trail_exit': '📈 Трейл прибутку ШІ',
-            'ai_lock_exit': '🔒 Фіксація прибутку ШІ',
-            'qm_time': '🔱 QM: вихід за часом',
-            'ai_exit': '🤖 Вихід ШІ',
-            'ai_pro_exit': '🧠 Проф. вихід ШІ',
-            'signal_exit_and': '🔗 Signal Exit (AND)',
-            'pilot_target': '🎯 Автопілот (ціль)',
-            'forecast_1h_confluence': '🔮 Forecast 1H Confluence',
-            'htf_flip': '📡 HTF Trend Flip',
-            'time_stop': '⏱ Time Stop',
-            'trailing_stop': '📈 Trailing Stop',
-            'bot_sl': '🤖🛡 Бот-софт SL',
-            'bot_tp_trail': '🤖📈 Бот-софт трейл-TP',
-            'ctr_reversal_after_peak': '🔄 Розворот після піку',
-            'manual': '✋ Manual',
-            'manual_sl': '✋🛡 Manual SL',
-            'manual_tp': '✋🎯 Manual TP',
-            'breakeven_close': '🟰 Беззбиток (не в мінус)',
-            'external_close': '🔄 External Close (off-bot)',
-            'mm_below_min': '📉 ММ нижче порога',
-            'btc_flip': '₿ Розворот банера',
-            'fuel_flipped': '🔄 ММ розворот',
-            'fuel_faded': '💨 ММ згасло',
-            'potential_reached': '🔥 Виснаженість',
-            'wait_verdict': '⏸ WAIT',
-            'bos_2_partial': '✂️ BOS-2 partial',
-            'bos_3_partial': '✂️ BOS-3 partial',
-            'bos_4_partial': '✂️ BOS-4 partial',
-        }.get(reason, reason)
+        # 28.12: ЄДИНИЙ довідник причин — detection/close_reasons.py
+        return _close_reasons().label(reason, icon=True)
     
     @staticmethod
     def _fmt_price(price: float) -> str:

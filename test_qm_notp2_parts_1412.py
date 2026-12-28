@@ -128,7 +128,7 @@ def test_ui_header_two_rows_parts_and_logo():
     assert 'TP2 · ' not in rm
     sm = _src('templates/smart_money.html')
     assert 'function tmPartRowsHTML' in sm and "tmPartRowsHTML(closedParts, false)" in sm
-    assert "tmPartRowsHTML(d.shadow_closed_parts, true)" in sm and 'st.partial_n' in sm
+    assert "tmPartRowsHTML(shadowParts, true)" in sm and 'st.partial_n' in sm
     assert '<th>TP2</th>' not in sm[sm.index('qm-tbody') - 900:sm.index('qm-tbody')]
     js = _src('static/js/vsv-logo.js')
     assert 'vsv_logo_variant' in js and '/info/img/logo-' in js

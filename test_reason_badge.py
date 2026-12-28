@@ -16,17 +16,20 @@ def _fn(src, name):
 
 
 def test_infosite_explains_every_reason_the_bot_knows():
-    bot = set(re.findall(r"'(\w+)': '", _fn(SM, 'reasonLabel')))
-    i = APP.index('var PP_REASON = {'); site = set(re.findall(r'(\w+): "', APP[i:APP.index('\n', i)]))
+    # 28.12: обидві мапи — дзеркала detection/close_reasons.py (JSON)
+    bot = set(re.findall(r'"(\w+)": "', SM[SM.index('const CLOSE_REASON_LABEL = '):].split('\n', 1)[0]))
+    i = APP.index('var PP_REASON = {'); site = set(re.findall(r'"(\w+)": "', APP[i:APP.index('\n', i)]))
     assert bot <= site, bot - site
     assert 'reverse_signal' in site and 'exh_exit' in site
     assert 'ppReason(c) + "</td>"' in APP
 
 
 def test_culmination_is_renamed_everywhere():
-    assert 'Кульмінація' not in _fn(SM, 'reasonLabel')
-    assert "'exh_exit': '🎯 Відкат від вершини'" in SM and "'exh_exit': '🎯 Відкат від вершини'" in TM
-    assert 'exh_exit: "Відкат від вершини"' in APP   # 13.12: інфосайт без емодзі
+    assert 'Кульмінація' not in SM[SM.index('const CLOSE_REASON_LABEL'):][:6000]
+    cr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection', 'close_reasons.py'), encoding='utf-8').read()
+    assert "'exh_exit': ('🎯', 'Відкат від вершини'" in cr       # 28.12: ЄДИНИЙ довідник
+    assert '"exh_exit": "🎯 Відкат від вершини"' in SM
+    assert '"exh_exit": "Відкат від вершини"' in APP   # 13.12: інфосайт без емодзі
 
 
 def test_peak_share_is_result_over_peak():

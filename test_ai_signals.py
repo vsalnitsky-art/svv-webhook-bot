@@ -399,7 +399,7 @@ def test_tm_ai_exit_reason():
            and pos['ai_exit']['checklist'], f'знімок на позиції: {pos["ai_exit"]}')
     _check('бал ≥' not in hit[1] and '✓ аномалії' in hit[1], f'причина — вердикт, а не поріг: {hit[1]}')
     _check(TM._ai_exit_reason(stub, 'XUSDT', pos, 99.0, False) is None, 'власний тротл 20с')
-    _check("'ai_exit': '🤖 Вихід ШІ" in _TM, 'підпис причини')
+    _check("'ai_exit': ('🤖', 'Вихід ШІ'" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection', 'close_reasons.py'), encoding='utf-8').read(), 'підпис причини')
 
 
 # ── 6. Налаштування / UI / мітки ─────────────────────────────────────────
@@ -418,7 +418,7 @@ def test_settings_and_ui():
     for r in ("'/api/ai/state'", "'/api/ai/settings'", "'/api/ai/etalon/clear'", "'/api/ai/cleanup'",
               "'/api/ai/episodes-export'"):
         _check(r in _APP, f'API ШІ {r}')
-    _check("'ai':" in _SL and 'ai_exit: "Вихід ШІ"' in _JS, 'мітки ШІ (бот + інфосайт)')
+    _check("'ai':" in _SL and '"ai_exit": "Вихід ШІ"' in _JS, 'мітки ШІ (бот + інфосайт)')
 
 
 def test_one_bad_coin_does_not_empty_the_view_2211():

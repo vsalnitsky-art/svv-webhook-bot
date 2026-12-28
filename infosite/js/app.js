@@ -4111,7 +4111,13 @@
       }).join("") : "";
     }
   }
-  try { PP.period = JSON.parse(localStorage.getItem(PP_KEY) || "") || PP.period; } catch (e) {}
+  /* 28.12: на кожному завантаженні — «7Д» (вибір не відновлюємо); «День» =
+     сьогодні, «Період» = 1-ше число місяця … сьогодні (годинник ПК). */
+  function ppPeriodBoot(now) {
+    var d = now || new Date(), today = tcalYmd(d);
+    return { mode: "7d", day: today, from: tcalYmd(new Date(d.getFullYear(), d.getMonth(), 1)), to: today };
+  }
+  PP.period = ppPeriodBoot();
   try { PP.shown = localStorage.getItem(PP_AMT) === "1"; } catch (e) {}
   var PP_MON = 86400;
   function ppDayStart(ymd) { var a = String(ymd || "").split("-").map(Number); return a[0] ? new Date(a[0], a[1] - 1, a[2]).getTime() / 1000 : null; }
@@ -4411,7 +4417,9 @@
     ppFitTradeTable("pp-open-body");
     });
   }
-  var PP_REASON = { manual: "Закрито вручну", stop_loss: "Stop Loss", take_profit: "Take Profit", manual_sl: "Manual SL", manual_tp: "Manual TP-2", pilot_target: "Автопілот: ціль досягнута", breakeven: "Беззбиток", breakeven_close: "Беззбиток", sbr_exit: "Протилежний сигнал SBR", sbr_trail_exit: "Трейл після SBR", opposite_ob_exit: "Новий протилежний OB", mm_flat_exit: "VSV LiQ · рівновага", mm_against_exit: "VSV LiQ проти", reverse_signal: "Протилежний сигнал (реверс)", mirror_close: "Дзеркало: бот закрив угоду", reverse_smc: "Розворот структури", exh_exit: "Відкат від вершини", ai_trail_exit: "Трейл прибутку ШІ", ai_lock_exit: "Фіксація прибутку ШІ", qm_time: "QM: вихід за часом", spring_fired_exit: "Пружина вистрілила", ai_exit: "Вихід ШІ", ai_pro_exit: "Проф. вихід ШІ", forecast_1h_exit: "Прогноз 1H проти", forecast_4h_exit: "Прогноз 4H проти", forecast_1h_confluence: "Прогноз 1H + розворот", decision_exit: "Decision проти", signal_exit_and: "Усі вердикти проти", htf_flip: "Розворот старшого TF", time_stop: "Вихід за часом", trailing_stop: "Трейлінг-стоп", external_close: "Закрито на біржі", auto_gate_wait: "Пауза Auto-gate", bos_2_partial: "Часткове BOS-2", bos_3_partial: "Часткове BOS-3", bos_4_partial: "Часткове BOS-4", fuel_flipped: "VSV розвернувся", fuel_faded: "VSV згас" };
+  // 28.12: ДЗЕРКАЛО detection/close_reasons.py (тест-замок звіряє з Python)
+  var PP_REASON = {"manual": "Закрито вручну", "stop_loss": "Стоп-лос (стратегія)", "take_profit": "Тейк-профіт (стратегія)", "manual_sl": "Manual SL", "manual_tp": "Manual TP-2", "breakeven_close": "Беззбиток", "trailing_stop": "Трейлінг-стоп", "time_stop": "Вихід за часом", "bot_sl": "Програмний стоп бота", "bot_tp_trail": "Програмний трейл-TP бота", "pilot_target": "Автопілот: ціль досягнута", "exh_exit": "Відкат від вершини", "ai_trail_exit": "Трейл прибутку ШІ", "ai_lock_exit": "Фіксація прибутку ШІ", "ai_exit": "Вихід ШІ", "ai_pro_exit": "Професійний вихід ШІ", "qm_time": "QM: вихід за часом", "spring_fired_exit": "Пружина вистрілила", "sbr_exit": "Протилежний сигнал SBR", "sbr_trail_exit": "Трейл після сигналу SBR", "opposite_ob_exit": "Новий протилежний OB", "forecast_1h_exit": "Прогноз 1H проти", "forecast_4h_exit": "Прогноз 4H проти", "forecast_1h_confluence": "Прогноз 1H + розворот", "decision_exit": "Decision проти", "signal_exit_and": "Усі вердикти проти", "mm_flat_exit": "VSV LiQ: рівновага", "mm_against_exit": "VSV LiQ проти", "mm_below_min": "VSV нижче порога", "fuel_flipped": "VSV розвернувся", "fuel_faded": "VSV згас", "potential_reached": "Рух виснажився", "wait_verdict": "Вердикт WAIT", "btc_flip": "Розворот банера BTC", "auto_gate_wait": "Пауза Auto-gate", "htf_flip": "Розворот старшого TF", "reverse_smc": "Розворот структури", "ctr_reversal_after_peak": "Розворот після піку", "reverse_signal": "Протилежний сигнал (реверс)", "reverse_via_queue2": "Реверс через чергу", "mirror_close": "Дзеркало: бот закрив угоду", "external_close": "Закрито на біржі"};
+  var PP_REASON_DETAIL = {"manual": "Угоду закрила людина (кнопка «Закрити»)", "stop_loss": "Ціна дійшла до стратегічного стоп-лосу Trade Manager", "take_profit": "Ціна дійшла до стратегічного тейк-профіту Trade Manager", "manual_sl": "Ціна дійшла до рівня Manual SL", "manual_tp": "Ціна дійшла до рівня Manual TP-2 — закрито залишок угоди", "breakeven_close": "Ціна повернулась до входу — закрито без збитку", "trailing_stop": "Ціна відкотилась від піку угоди на відстань трейлу", "time_stop": "Угода не дала результату за відведений час", "bot_sl": "Спрацював програмний стоп-лос бота (відсоток від входу)", "bot_tp_trail": "Програмний трейлінг тейк-профіт бота: відкат від піку", "pilot_target": "Ціна дійшла до цілі автопілота на графіку", "exh_exit": "Після сплеску «Виснаження» в бік угоди ціна відкотилась від вершини — прибуток зафіксовано", "ai_trail_exit": "Ціна відкотилась від піку угоди на відстань трейлу ШІ (не гірше беззбитку)", "ai_lock_exit": "Після піку угоди ціна відкотилась до зафіксованої частки прибутку", "ai_exit": "ШІ побачив зворотні процеси: кілька незалежних свідчень проти угоди", "ai_pro_exit": "Стоп / ціль плану, розворот 15m / 1h, віддача прибутку або часовий стоп", "qm_time": "Угода Quasimodo не дала ≥ 0.5R за відведену кількість свічок", "spring_fired_exit": "Пружина монети вистрілила після входу", "sbr_exit": "Після входу з’явився протилежний сигнал VSV-SBR", "sbr_trail_exit": "Після протилежного сигналу SBR ціна не продовжила угоду — спрацював трейл від ціни сигналу", "opposite_ob_exit": "З’явився новий протилежний Order Block (новіший за той, що був на вході)", "forecast_1h_exit": "Прогноз 1H розвернувся проти угоди", "forecast_4h_exit": "Прогноз 4H розвернувся проти угоди", "forecast_1h_confluence": "Прогноз 1H проти угоди і структура молодшого TF розвернулась", "decision_exit": "Decision Center рекомендує протилежний напрямок", "signal_exit_and": "Усі увімкнені вердикти виходу одночасно проти угоди", "mm_flat_exit": "VSV LiQ втратив напрямок (⚖ рівновага)", "mm_against_exit": "VSV LiQ розвернувся проти угоди", "mm_below_min": "Сила VSV впала нижче порога утримання", "fuel_flipped": "VSV розвернувся в протилежний бік", "fuel_faded": "VSV втратив напрямок", "potential_reached": "Потенціал руху вичерпано", "wait_verdict": "Сеанс перейшов у WAIT", "btc_flip": "Банер ₿ BTCUSDT розвернувся проти угоди", "auto_gate_wait": "Auto-gate перейшов у WAIT (немає узгодження таймфреймів)", "htf_flip": "Тренд старшого таймфрейму розвернувся проти угоди", "reverse_smc": "Структура SMC розвернулась (CHoCH проти угоди)", "ctr_reversal_after_peak": "Розворот циклу CTR після піку угоди з підтвердженням", "reverse_signal": "Прийшов протилежний сигнал входу — угоду закрито для реверсу", "reverse_via_queue2": "Протилежний сигнал пройшов чергу — угоду закрито для реверсу", "mirror_close": "Бот закрив свою угоду — копію закрито так само", "external_close": "Позицію закрито поза ботом (на біржі)"};
   // 🎯 «Досягнення вершини»: частка піку угоди, взята на виході (результат ÷ пік).
   function ppPeakShare(c) {
     if (!c || c.reason !== "exh_exit") return null;
@@ -4423,12 +4431,14 @@
   }
   // 15.12: «Manual SL» — лише ручний стоп; бот / трейл / беззбиток — своїми словами
   // (sl_kind закритого запису — те саме правило, що в боті: trade_manager.sl_kind_of).
-  var PP_SL_KIND = { user: "Manual SL (ручний)", auto: "Stop Loss (бот)", trail: "Трейлінг-стоп", be: "Беззбиток після TP-1" };
+  var PP_SL_KIND = {"user": "Manual SL (ручний)", "auto": "Стоп-лос бота", "trail": "Трейлінг-стоп бота", "be": "Беззбиток після TP-1"};
+  var PP_TP_SRC = {"auto": "TP-2 бота", "user": "Manual TP-2 (ручний)"};
   function ppReasonText(c) {
     if (c.partial) return "TP-1 · частина " + (Number(c.part_pct) || 50) + "% · угода відкрита";
     if (c.reason === "manual_sl" && PP_SL_KIND[c.sl_kind]) return PP_SL_KIND[c.sl_kind];
-    if (c.reason === "manual_tp" && c.tp_src === "auto") return "TP-2 (бот)";
-    if (c.reason === "manual_tp" && c.tp_src === "user") return "Manual TP-2 (ручний)";
+    if (c.reason === "manual_tp" && PP_TP_SRC[c.tp_src]) return PP_TP_SRC[c.tp_src];
+    var bn = /^bos_(\d+)_partial$/.exec(String(c.reason || ""));
+    if (bn) return "Частковий вихід BOS-" + bn[1];
     return PP_REASON[c.reason] || c.reason || "—";
   }
   // ✂️ 15.12: позначка часткових виходів у рядку угоди (TP-1 50% …)
@@ -4437,8 +4447,16 @@
     var tip = (c.parts || []).map(function (p) { return "✂️ " + (Number(p.pct) || 0) + "% · " + fmtPrice(p.px) + (p.net_usd != null ? " · " + ppUsd(p.net_usd) : ""); }).join("\n");
     return ' <span class="pp-parts" title="' + esc("Часткові виходи:\n" + tip) + '">✂️' + n + "</span>";
   }
+  // 28.12: що САМЕ спрацювало — опис сервера (вердикт ШІ, TF сигналу…), інакше довідник
+  function ppReasonTip(c) {
+    if (c.partial) return "";
+    var d = String(c.reason_detail || "").trim();
+    if (!d || d === c.reason) d = PP_REASON_DETAIL[c.reason] || "";
+    return d;
+  }
   function ppReason(c) {
-    var t = esc(ppReasonText(c)) + ppPartsMark(c), v = ppPeakShare(c);
+    var tip = ppReasonTip(c);
+    var t = '<span class="pp-rsn"' + (tip ? ' title="' + esc(tip) + '"' : "") + ">" + esc(ppReasonText(c)) + "</span>" + ppPartsMark(c), v = ppPeakShare(c);
     if (v == null) return t;
     var pk = Math.max(Number(c.peak_pnl_pct), Number(c.pnl_pct)), give = Math.max(0, pk - Number(c.pnl_pct));
     return t + ' <b class="pp-share ' + (v >= 80 ? "hi" : v >= 50 ? "mid" : "lo") + '" title="Capture: зафіксовано ' + v + '% від MFE угоди">' + v + "%</b>"
@@ -4504,7 +4522,7 @@
   document.addEventListener("click", function (e) {
     if (!e.target.closest) return;
     var b = e.target.closest("#pp-period button[data-p]");
-    if (b) { var P = PP.period, today = tcalYmd(new Date()); P.mode = b.getAttribute("data-p"); if (P.mode === "day" && !P.day) P.day = today; if (P.mode === "range") { if (!P.from) P.from = today; if (!P.to) P.to = today; } ppSave(); ppSync(); loadPaper(); return; }
+    if (b) { var P = PP.period, today = tcalYmd(new Date()); P.mode = b.getAttribute("data-p"); var bt = ppPeriodBoot(); if (P.mode === "day" && !P.day) P.day = bt.day; if (P.mode === "range") { if (!P.from) P.from = bt.from; if (!P.to) P.to = bt.to; } ppSave(); ppSync(); loadPaper(); return; }
     var di = e.target.closest(".pp-dateinp"); if (di) { ppOpenCal(di); return; }
     var ps = e.target.closest("[data-ppsrc]");
     if (ps) { PP.src = ps.getAttribute("data-ppsrc"); try { localStorage.setItem(PP_SRC, PP.src); } catch (x) {}

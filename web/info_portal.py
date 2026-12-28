@@ -2315,6 +2315,29 @@ def anom_personal_send(symbol, text):
 # ── 🧪 ТЕСТОВІ (paper) угоди бота — лише читання (вимога 08.11) ─────────
 PAPER_TTL = 2.0                 # спільний кеш знімка (сторінки опитують часто)
 PAPER_CLOSED_SHOW = 50          # скільки останніх закритих paper-угод віддаємо
+PAPER_CLOSED_PERIOD_MAX = 500   # 28.12: стеля закритих угод за ОБРАНИЙ період
+
+
+def closed_in_period(rows, t_from=None, t_to=None, limit=PAPER_CLOSED_PERIOD_MAX):
+    """28.12 (ЧИСТА): закриті угоди, чий closed_at у [from, to) — ТЕ САМЕ
+    правило, що stats_for_period (картки P&L). Новіші першими. Без меж —
+    останні PAPER_CLOSED_SHOW (як раніше)."""
+    def _f(v):
+        try:
+            return float(v) if v not in (None, '') else None
+        except (TypeError, ValueError):
+            return None
+    a, b = _f(t_from), _f(t_to)
+    rows = list(rows or [])
+    if a is None and b is None:
+        return rows[-PAPER_CLOSED_SHOW:][::-1]
+    out = []
+    for c in rows:
+        t = _f((c or {}).get('closed_at'))
+        if t is None or (a is not None and t < a) or (b is not None and t >= b):
+            continue
+        out.append(c)
+    return out[-int(limit):][::-1]
 _PAPER_POS_KEYS = ('symbol', 'side', 'entry_price', 'current_price', 'pnl_pct',
                    'pnl_net', 'paper_size', 'opened_at', 'opened_by', 'manual_sl',
                    'manual_tp', 'manual_tp1', 'tp1_done', 'spring_open', 'mmd',
@@ -2333,7 +2356,7 @@ _PAPER_CLOSED_KEYS = ('symbol', 'side', 'entry_price', 'exit_price', 'opened_at'
                       'was_manual', 'cab_avg_n', 'exit_pnl_pct', 'exit_avg_price',
                       # 15.12: тип стопа в причині · ✂️ часткові виходи (TP-1 50%)
                       'sl_kind', 'tp_src', 'partial', 'part_open', 'part_pct',
-                      'remaining_pct')
+                      'remaining_pct', 'reason_detail')   # 28.12: що саме спрацювало
 _paper_cache = {'at': 0.0, 'data': None, 'sig': None}
 # 👤 15.12: окремий кеш на КОЖЕН Trade Manager (бот + особисті TM користувачів) —
 # інакше знімок однієї книги віддавався б іншому власнику.
@@ -2600,6 +2623,7 @@ def _paper_snapshot_build(tm, book='paper'):
             'positions': [paper_pos_view(p, spr.get(str(p.get('symbol') or '').upper())) for p in pos],
             'closed': [real_closed_view(c) for c in (st.get('closed_trades') or [])[-PAPER_CLOSED_SHOW:]][::-1],
             'closed_parts': [real_closed_view(c) for c in (st.get('closed_parts') or [])][::-1],
+            '_closed_src': list(st.get('closed_trades') or []),
             'enabled': bool(st.get('enabled')),
             'has_key': getattr(tm, 'bybit', None) is not None and bool(
                 getattr(getattr(tm, 'bybit', None), 'api_key', None)),
@@ -2615,6 +2639,7 @@ def _paper_snapshot_build(tm, book='paper'):
         'closed': [paper_closed_view(c) for c in (st.get('shadow_closed') or [])[-PAPER_CLOSED_SHOW:]][::-1],
         # ✂️ 15.12: часткові виходи (TP-1 50%) ще ВІДКРИТИХ угод — окремі рядки закритих
         'closed_parts': [paper_closed_view(c) for c in (st.get('shadow_closed_parts') or [])][::-1],
+        '_closed_src': list(st.get('shadow_closed') or []),
         'test_mode': bool((st.get('settings') or {}).get('test_mode', True)),
     }
     with _lock:
@@ -5025,6 +5050,13 @@ def register_info_portal(app):
         d = dict(_paper_snapshot(tm, bk))
         d['source'] = src
         a = request.args
+        # 28.12: «Останні закриті» — РІВНО той період, що картки P&L
+        _src = d.pop('_closed_src', None)
+        if (a.get('from') or a.get('to')) and _src is not None:
+            _vw = real_closed_view if bk == 'real' else paper_closed_view
+            d['closed'] = [_vw(c) for c in closed_in_period(_src, a.get('from'), a.get('to'))]
+            d['closed_parts'] = [c for c in (d.get('closed_parts') or [])
+                                 if closed_in_period([c], a.get('from'), a.get('to'))]
         if bk == 'real':
             # 🏦 Панель P&L реальної книги — ФАКТ Bybit (той самий
             # exchange_stats_for_period, що панель бота) + звірка з ботом.

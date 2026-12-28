@@ -16,6 +16,7 @@ _sp = importlib.util.spec_from_file_location('spring_coil_fx', os.path.join(_ROO
 S = importlib.util.module_from_spec(_sp)
 _sp.loader.exec_module(S)
 _TM = open(os.path.join(_ROOT, 'detection', 'trade_manager.py'), encoding='utf-8').read()
+_CR = open(os.path.join(_ROOT, 'detection', 'close_reasons.py'), encoding='utf-8').read()
 _HTML = open(os.path.join(_ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
 _APP = open(os.path.join(_ROOT, 'web', 'flask_app.py'), encoding='utf-8').read()
 _IP = open(os.path.join(_ROOT, 'web', 'info_portal.py'), encoding='utf-8').read()
@@ -157,10 +158,10 @@ def test_wiring():
     T = sys.modules['detection.trade_manager']
     _check(T.DEFAULT_SETTINGS['use_spring_fired_exit'] is False
            and T.DEFAULT_SETTINGS['spring_fired_exit_dir'] == 'any', 'дефолти')
-    _check(_TM.count("'spring_fired_exit':") >= 2, 'підпис у _close_detail і бейджі')
+    _check(_TM.count("'spring_fired_exit':") >= 1 and "'spring_fired_exit': (" in _CR, 'підпис у _close_detail і довіднику причин')
     _check("_spring_fired_exit_reason(symbol, pos, is_shadow)" in _TM, 'кличеться з _check_signal_exits')
     _check(_TM.count('            self._spring_fire_view(symbol)\n        except Exception:') == 2, 'обидва монітори тягнуть живий бар')
-    _check("'spring_fired_exit': '💥 Пружина вистрілила'" in _HTML, 'JS-мапа причин')
+    _check('"spring_fired_exit": "💥 Пружина вистрілила"' in _HTML, 'JS-мапа причин')
     _check('id="tm-use-spring-fired-exit"' in _HTML and 'id="tm-spring-fired-exit-dir"' in _HTML, 'UI')
     _check(_HTML.count('${springFireCellHTML(p)}') == 2 and '${springTradeCellHTML(p)}' not in _HTML,
            'колонка «💥 Виснаження» замість «🌀 Заряд» у обох таблицях')
@@ -243,7 +244,7 @@ def test_exhaustion_climax_exit():
     T = sys.modules['detection.trade_manager']
     _check(T.DEFAULT_SETTINGS['use_exh_exit'] is True, '30.11: дефолт ON, як на установці')
     _check(_TM.count('self._exh_exit_tick(symbol, pos, current_price,') == 2, 'обидва монітори')
-    _check(_TM.count("'exh_exit':") >= 2 and "'exh_exit': '🎯 Відкат від вершини'" in _HTML, 'підписи причини')
+    _check("'exh_exit': (" in _CR and '"exh_exit": "🎯 Відкат від вершини"' in _HTML, 'підписи причини')
     _check('id="tm-use-exh-exit"' in _HTML and 'exhTrailBadgeHTML(p)' in _HTML, 'UI бота')
     _check("'exh_trail'" in _IP and 'pp-exh-st' in _JS, 'інфосайт')
 

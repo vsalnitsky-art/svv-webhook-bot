@@ -136,8 +136,8 @@ def test_signal_before_entry_does_not_close():
 
 def test_default_is_off_and_labels_exist_everywhere():
     _check(tmmod.DEFAULT_SETTINGS['use_sbr_exit'] is False, 'дефолт OFF')
-    _check(_TMSRC.count("'sbr_exit':") >= 2, 'підпис причини в _close_detail і бейджі TM')
-    for k in ("'sbr_exit': '🔔 SBR проти'", 'id="tm-use-sbr-exit"', 'id="tm-sbr-exit-1h"',
+    _check("'sbr_exit': (" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection', 'close_reasons.py'), encoding='utf-8').read(), 'підпис причини в довіднику (28.12)')
+    for k in ('"sbr_exit": "🔔 Протилежний сигнал SBR"', 'id="tm-use-sbr-exit"', 'id="tm-sbr-exit-1h"',
               'id="tm-sbr-exit-4h"', 'use_sbr_exit:', 'sbr_exit_1h:', 'sbr_exit_4h:'):
         _check(k in _HTML, k)
 
@@ -226,9 +226,9 @@ def test_trail_settings_and_ui():
     _check(d['sbr_exit_trail'] is False and d['sbr_trail_pct'] == 0.3
            and d['sbr_trail_charge_min'] == 40, 'дефолти')
     for k in ('id="tm-sbr-exit-trail"', 'id="tm-sbr-trail-pct"', 'id="tm-sbr-trail-charge"',
-              "'sbr_trail_exit': '🔔⏳ SBR трейл'", 'sbr_exit_trail:'):
+              '"sbr_trail_exit": "🔔 Трейл після сигналу SBR"', 'sbr_exit_trail:'):
         _check(k in _HTML, k)
-    _check(_TMSRC.count("'sbr_trail_exit':") >= 2, 'підписи причини в TM')
+    _check("'sbr_trail_exit': (" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'detection', 'close_reasons.py'), encoding='utf-8').read(), 'підписи причини в довіднику (28.12)')
     _check(_TMSRC.count('self._sbr_trail_tick(symbol, pos, current_price,') == 2,
            'трейл у ОБОХ моніторах (real + paper)')
 

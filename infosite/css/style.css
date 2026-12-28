@@ -3026,3 +3026,6 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 /* 28.12: Funding — заголовок у загальному стилі (іконка + назва, як «Мій Trade Manager») */
 .fnd-card .fnd-head .fnd-t{font-size:14px;font-weight:700;line-height:1.25;white-space:nowrap}
 .fnd-card .fnd-head .fnd-title{color:var(--muted);font-size:11px;font-weight:500}
+
+/* 28.12: QUASIMODO — перша паличка ліворуч жовта (фірмовий --brand), як у решти карток */
+.rec-badge.qm-badge:before,.qm-badge:before{background:var(--brand)!important}

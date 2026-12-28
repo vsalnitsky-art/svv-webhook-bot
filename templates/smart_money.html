@@ -13825,46 +13825,14 @@ function fmtTimeJS(unix) {
            d.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
 }
 
+// 28.12: ДЗЕРКАЛО detection/close_reasons.py (тест-замок звіряє з Python).
+const CLOSE_REASON_LABEL = {"manual": "✋ Закрито вручну", "stop_loss": "🛡 Стоп-лос (стратегія)", "take_profit": "🎯 Тейк-профіт (стратегія)", "manual_sl": "🛡 Manual SL", "manual_tp": "🎯 Manual TP-2", "breakeven_close": "⚖️ Беззбиток", "trailing_stop": "📈 Трейлінг-стоп", "time_stop": "⏱ Вихід за часом", "bot_sl": "🛡 Програмний стоп бота", "bot_tp_trail": "📈 Програмний трейл-TP бота", "pilot_target": "🎯 Автопілот: ціль досягнута", "exh_exit": "🎯 Відкат від вершини", "ai_trail_exit": "📈 Трейл прибутку ШІ", "ai_lock_exit": "🔒 Фіксація прибутку ШІ", "ai_exit": "🤖 Вихід ШІ", "ai_pro_exit": "🧠 Професійний вихід ШІ", "qm_time": "🔱 QM: вихід за часом", "spring_fired_exit": "💥 Пружина вистрілила", "sbr_exit": "🔔 Протилежний сигнал SBR", "sbr_trail_exit": "🔔 Трейл після сигналу SBR", "opposite_ob_exit": "🧱 Новий протилежний OB", "forecast_1h_exit": "🔮 Прогноз 1H проти", "forecast_4h_exit": "🔮 Прогноз 4H проти", "forecast_1h_confluence": "🔮 Прогноз 1H + розворот", "decision_exit": "🧠 Decision проти", "signal_exit_and": "🔗 Усі вердикти проти", "mm_flat_exit": "🧮 VSV LiQ: рівновага", "mm_against_exit": "🧮 VSV LiQ проти", "mm_below_min": "📉 VSV нижче порога", "fuel_flipped": "🔄 VSV розвернувся", "fuel_faded": "💨 VSV згас", "potential_reached": "🔥 Рух виснажився", "wait_verdict": "⏸ Вердикт WAIT", "btc_flip": "₿ Розворот банера BTC", "auto_gate_wait": "⏸ Пауза Auto-gate", "htf_flip": "📡 Розворот старшого TF", "reverse_smc": "🔄 Розворот структури", "ctr_reversal_after_peak": "🔄 Розворот після піку", "reverse_signal": "🔁 Протилежний сигнал (реверс)", "reverse_via_queue2": "🔁 Реверс через чергу", "mirror_close": "🪞 Дзеркало: бот закрив угоду", "external_close": "🌐 Закрито на біржі"};
+const CLOSE_REASON_DETAIL = {"manual": "Угоду закрила людина (кнопка «Закрити»)", "stop_loss": "Ціна дійшла до стратегічного стоп-лосу Trade Manager", "take_profit": "Ціна дійшла до стратегічного тейк-профіту Trade Manager", "manual_sl": "Ціна дійшла до рівня Manual SL", "manual_tp": "Ціна дійшла до рівня Manual TP-2 — закрито залишок угоди", "breakeven_close": "Ціна повернулась до входу — закрито без збитку", "trailing_stop": "Ціна відкотилась від піку угоди на відстань трейлу", "time_stop": "Угода не дала результату за відведений час", "bot_sl": "Спрацював програмний стоп-лос бота (відсоток від входу)", "bot_tp_trail": "Програмний трейлінг тейк-профіт бота: відкат від піку", "pilot_target": "Ціна дійшла до цілі автопілота на графіку", "exh_exit": "Після сплеску «Виснаження» в бік угоди ціна відкотилась від вершини — прибуток зафіксовано", "ai_trail_exit": "Ціна відкотилась від піку угоди на відстань трейлу ШІ (не гірше беззбитку)", "ai_lock_exit": "Після піку угоди ціна відкотилась до зафіксованої частки прибутку", "ai_exit": "ШІ побачив зворотні процеси: кілька незалежних свідчень проти угоди", "ai_pro_exit": "Стоп / ціль плану, розворот 15m / 1h, віддача прибутку або часовий стоп", "qm_time": "Угода Quasimodo не дала ≥ 0.5R за відведену кількість свічок", "spring_fired_exit": "Пружина монети вистрілила після входу", "sbr_exit": "Після входу з’явився протилежний сигнал VSV-SBR", "sbr_trail_exit": "Після протилежного сигналу SBR ціна не продовжила угоду — спрацював трейл від ціни сигналу", "opposite_ob_exit": "З’явився новий протилежний Order Block (новіший за той, що був на вході)", "forecast_1h_exit": "Прогноз 1H розвернувся проти угоди", "forecast_4h_exit": "Прогноз 4H розвернувся проти угоди", "forecast_1h_confluence": "Прогноз 1H проти угоди і структура молодшого TF розвернулась", "decision_exit": "Decision Center рекомендує протилежний напрямок", "signal_exit_and": "Усі увімкнені вердикти виходу одночасно проти угоди", "mm_flat_exit": "VSV LiQ втратив напрямок (⚖ рівновага)", "mm_against_exit": "VSV LiQ розвернувся проти угоди", "mm_below_min": "Сила VSV впала нижче порога утримання", "fuel_flipped": "VSV розвернувся в протилежний бік", "fuel_faded": "VSV втратив напрямок", "potential_reached": "Потенціал руху вичерпано", "wait_verdict": "Сеанс перейшов у WAIT", "btc_flip": "Банер ₿ BTCUSDT розвернувся проти угоди", "auto_gate_wait": "Auto-gate перейшов у WAIT (немає узгодження таймфреймів)", "htf_flip": "Тренд старшого таймфрейму розвернувся проти угоди", "reverse_smc": "Структура SMC розвернулась (CHoCH проти угоди)", "ctr_reversal_after_peak": "Розворот циклу CTR після піку угоди з підтвердженням", "reverse_signal": "Прийшов протилежний сигнал входу — угоду закрито для реверсу", "reverse_via_queue2": "Протилежний сигнал пройшов чергу — угоду закрито для реверсу", "mirror_close": "Бот закрив свою угоду — копію закрито так само", "external_close": "Позицію закрито поза ботом (на біржі)"};
+function _crBos(r) { const m = /^bos_(\d+)_partial$/.exec(String(r || '')); return m ? m[1] : null; }
 function reasonLabel(r) {
-    return {
-        'stop_loss': '🛡 SL',
-        'take_profit': '🎯 TP',
-        'reverse_smc': '🔄 Reverse',
-        'forecast_1h_confluence': '🔮 1H Confluence',
-        'htf_flip': '📡 HTF flip',
-        'time_stop': '⏱ Time',
-        'trailing_stop': '📈 Trailing',
-        'manual': '📌 Manual',
-        'external_close': '🌐 External',
-        'auto_gate_wait': '⏸ WAIT-gate',
-        'reverse_signal': '🔄 Reverse sig',
-        'mirror_close': '🪞 Дзеркало',
-        'opposite_ob_exit': '🧱 Opp OB',
-        'forecast_1h_exit': '🔮 F1H проти',
-        'forecast_4h_exit': '🔮 F4H проти',
-        'decision_exit': '🧠 Decision проти',
-        'mm_flat_exit': '🧮 VSV LiQ ⚖',
-        // ⚠️ Розворот VSV — ОКРЕМИЙ бейдж: підписувати його «⚖» означало б
-        // показувати не ту причину, що спрацювала (скарга 18.09).
-        'mm_against_exit': '🧮 VSV LiQ ПРОТИ',
-        'sbr_exit': '🔔 SBR проти',
-        'spring_fired_exit': '💥 Пружина вистрілила',
-        'ai_exit': '🤖 Вихід ШІ',
-        'ai_pro_exit': '🧠 Проф. вихід ШІ',
-        'exh_exit': '🎯 Відкат від вершини',
-        'ai_trail_exit': '📈 Трейл прибутку ШІ',
-        'ai_lock_exit': '🔒 Фіксація прибутку ШІ',
-        'qm_time': '🔱 QM: вихід за часом',
-        'sbr_trail_exit': '🔔⏳ SBR трейл',
-        'signal_exit_and': '🔗 AND (усі проти)',
-        'pilot_target': '🎯 Автопілот (ціль)',
-        'bos_2_partial': '✂️ BOS-2',
-        'bos_3_partial': '✂️ BOS-3',
-        'bos_4_partial': '✂️ BOS-4',
-        'manual_sl': '🛡 Manual SL',
-        'manual_tp': '🎯 Manual TP',
-        'breakeven_close': '⚖️ Беззбиток',
-    }[r] || r;
+    const n = _crBos(r);
+    if (n) return `✂️ Частковий вихід BOS-${n}`;
+    return CLOSE_REASON_LABEL[r] || r;
 }
 
 // Full reason cell: short label headline + the enriched detail line
@@ -13872,12 +13840,11 @@ function reasonLabel(r) {
 // 15.12: «Manual SL» лише коли стоп справді ставила людина — інакше видно, ЩО
 // спрацювало: стоп бота, трейлінг-стоп чи беззбиток після TP-1 (поле sl_kind
 // закритого запису, ЄДИНЕ правило — trade_manager.sl_kind_of).
-const SL_KIND_LABEL = { user: '✏️ Manual SL (ручний)', auto: '🛡 Stop Loss (бот)',
-                        trail: '📈 Трейлінг-стоп', be: '⚖️ Беззбиток після TP-1' };
+const SL_KIND_LABEL = {"user": "✏️ Manual SL (ручний)", "auto": "🛡 Стоп-лос бота", "trail": "📈 Трейлінг-стоп бота", "be": "⚖️ Беззбиток після TP-1"};
+const TP_SRC_LABEL = {"auto": "🎯 TP-2 бота", "user": "✏️ Manual TP-2 (ручний)"};
 function closeReasonLabel(c) {
     if (c && c.reason === 'manual_sl' && SL_KIND_LABEL[c.sl_kind]) return SL_KIND_LABEL[c.sl_kind];
-    if (c && c.reason === 'manual_tp' && c.tp_src === 'auto') return '🎯 TP-2 (бот)';
-    if (c && c.reason === 'manual_tp' && c.tp_src === 'user') return '✏️ Manual TP-2 (ручний)';
+    if (c && c.reason === 'manual_tp' && TP_SRC_LABEL[c.tp_src]) return TP_SRC_LABEL[c.tp_src];
     return reasonLabel(c && c.reason);
 }
 function reasonCellHTML(c) {
@@ -14434,12 +14401,26 @@ const _TMS = {
     paper: { pfx: 'tmp', key: 'tmpStatsPeriod', period: { mode: 'all', day: '', from: '', to: '' },
              fetch: { key: '', at: 0, busy: false }, live: null, last: null },
 };
-Object.values(_TMS).forEach(B => {
-    try {
-        const _sv = JSON.parse(localStorage.getItem(B.key) || 'null');
-        if (_sv && _sv.mode) Object.assign(B.period, _sv);
-    } catch (e) {}
-});
+// 28.12: на кожному завантаженні сторінки — «7Д» (вибір не відновлюємо);
+// «День» = сьогодні, «Період» = 1-ше число місяця … сьогодні (годинник ПК).
+function _tmPeriodBoot(now) {
+    const d = now || new Date(), today = _tmYmd(d);
+    return { mode: '7d', day: today, from: _tmYmd(new Date(d.getFullYear(), d.getMonth(), 1)), to: today };
+}
+Object.values(_TMS).forEach(B => { Object.assign(B.period, _tmPeriodBoot()); });
+// ЧИСТА: закриті угоди лише за обраний період (те саме правило, що картки P&L).
+function _tmClosedInPeriod(rows, P) {
+    const r = _tmPeriodRange(P || { mode: 'all' });
+    if (!r || (r.from == null && r.to == null)) return (rows || []).slice();
+    return (rows || []).filter(c => {
+        const t = Number(c && c.closed_at);
+        return t > 0 && (r.from == null || t >= r.from) && (r.to == null || t < r.to);
+    });
+}
+function _tmClosedRefresh() {
+    window._tmClosedSig = ''; window._tmShadowClosedSig = '';
+    if (typeof loadTMState === 'function') loadTMState(true);
+}
 const _tmPeriod = _TMS.real.period;      // історична назва (реальні угоди)
 function _tmB(book) { return _TMS[book === 'paper' ? 'paper' : 'real']; }
 
@@ -14505,12 +14486,13 @@ function _tmPeriodSave(book) {
 function tmSetPeriod(mode, book) {
     const B = _tmB(book), P = B.period;
     P.mode = mode;
-    const today = _tmYmd(new Date());
-    if (mode === 'day' && !P.day) P.day = today;
+    const bt = _tmPeriodBoot();
+    if (mode === 'day' && !P.day) P.day = bt.day;
     if (mode === 'range') {
-        if (!P.from) P.from = today;
-        if (!P.to) P.to = today;
+        if (!P.from) P.from = bt.from;
+        if (!P.to) P.to = bt.to;
     }
+    _tmClosedRefresh();
     _tmPeriodSave(book);
     _tmPeriodSync(book);
     if (mode === 'all') renderTmStats(B.live || {}, 'за весь час', '', book);
@@ -14659,6 +14641,7 @@ function tmPeriodInput(book) {
     if (P.mode === 'day') P.day = v(`${x}-stats-day`);
     if (P.mode === 'range') { P.from = v(`${x}-stats-from`); P.to = v(`${x}-stats-to`); }
     _tmPeriodSave(book);
+    _tmClosedRefresh();
     tmLoadPeriodStats(true, book);
 }
 
@@ -21973,22 +21956,22 @@ async function loadTMState(isPoll) {
         // in chronological order. Compute index = (rawList.length - 1 - i)
         // where i is the position in the reversed slice.
         const rawClosed = d.closed_trades || [];
-        const closed = rawClosed.slice().reverse();
+        const closed = _tmClosedInPeriod(rawClosed, _TMS.real.period).reverse();
         const closedTbody = document.getElementById('tm-closed-tbody');
         // Рендеримо ВСІ записи (у боксі з прокруткою). Захист: перебудовуємо
         // tbody ЛИШЕ коли дані змінились — інакше скрол не «стрибає» на початок
         // щополінгу і немає зайвого навантаження на великому списку.
         // ⚠️ Джерело і PnL — у сигнатурі: факт біржі приходить ПІСЛЯ закриття
         // (секунди або хвилини), і без цього рядок лишався б із розрахунком бота.
-        const closedParts = d.closed_parts || [];
-        const _cSig = (closed.length
+        const closedParts = _tmClosedInPeriod(d.closed_parts || [], _TMS.real.period);
+        const _cSig = JSON.stringify(_tmPeriodRange(_TMS.real.period)) + '|' + (closed.length
             ? (closed.length + '|' + closed[0].closed_at + '|' + closed[closed.length - 1].closed_at
                + '|' + closed.map(c => (c.pnl_source || '') + c.pnl_usd).join(','))
             : '0') + '|p' + closedParts.map(c => c.symbol + c.closed_at).join(',');
         if (window._tmArchiveMode && window._tmArchiveMode.closed) {
             // Таблиця показує повний архів із БД — жива стрічка її не чіпає.
         } else if (closed.length === 0 && !closedParts.length) {
-            closedTbody.innerHTML = '<tr><td colspan="9" class="tm-empty-msg">No closed trades yet</td></tr>';
+            closedTbody.innerHTML = `<tr><td colspan="9" class="tm-empty-msg">Закритих угод немає · ${(_tmPeriodRange(_TMS.real.period) || {}).label || ''}</td></tr>`;
             window._tmClosedSig = _cSig;
         } else if (window._tmClosedSig !== _cSig) {
             window._tmClosedSig = _cSig;
@@ -22017,7 +22000,8 @@ async function loadTMState(isPoll) {
         
         // === Shadow (paper) positions and closes ===
         const shadowPositions = d.shadow_positions || [];
-        const shadowClosed = (d.shadow_closed || []).slice().reverse();
+        const shadowClosed = _tmClosedInPeriod(d.shadow_closed || [], _TMS.paper.period).reverse();
+        const shadowParts = _tmClosedInPeriod(d.shadow_closed_parts || [], _TMS.paper.period);
         const shadowStats = d.shadow_stats || {};
         
         document.getElementById('tm-shadow-open-count').textContent = `(${shadowPositions.length})`;
@@ -22076,20 +22060,20 @@ async function loadTMState(isPoll) {
         const rawShadowClosed = d.shadow_closed || [];
         const shadowClosedTbody = document.getElementById('tm-shadow-closed-tbody');
         // Усі записи + захист від зайвої перебудови (як у реальних закритих).
-        const _scSig = (shadowClosed.length
+        const _scSig = JSON.stringify(_tmPeriodRange(_TMS.paper.period)) + '|' + (shadowClosed.length
             ? (shadowClosed.length + '|' + shadowClosed[0].closed_at + '|' + shadowClosed[shadowClosed.length - 1].closed_at
                + '|' + (typeof _tmAmtShown !== 'undefined' && _tmAmtShown ? 1 : 0)
                + '|' + shadowClosed.map(c => (c.paper_result || {}).net_usd).join(','))
-            : '0') + '|p' + (d.shadow_closed_parts || []).map(c => c.symbol + c.closed_at).join(',')
+            : '0') + '|p' + shadowParts.map(c => c.symbol + c.closed_at).join(',')
               + '|' + (typeof _tmAmtShown !== 'undefined' && _tmAmtShown ? 1 : 0);
         if (window._tmArchiveMode && window._tmArchiveMode.shadow) {
             // Таблиця показує повний архів із БД — жива стрічка її не чіпає.
-        } else if (shadowClosed.length === 0 && !(d.shadow_closed_parts || []).length) {
-            shadowClosedTbody.innerHTML = '<tr><td colspan="9" class="tm-empty-msg">No paper closes yet</td></tr>';
+        } else if (shadowClosed.length === 0 && !shadowParts.length) {
+            shadowClosedTbody.innerHTML = `<tr><td colspan="9" class="tm-empty-msg">Закритих тестових угод немає · ${(_tmPeriodRange(_TMS.paper.period) || {}).label || ''}</td></tr>`;
             window._tmShadowClosedSig = _scSig;
         } else if (window._tmShadowClosedSig !== _scSig) {
             window._tmShadowClosedSig = _scSig;
-            shadowClosedTbody.innerHTML = tmPartRowsHTML(d.shadow_closed_parts, true) + shadowClosed.map((c, i) => {
+            shadowClosedTbody.innerHTML = tmPartRowsHTML(shadowParts, true) + shadowClosed.map((c, i) => {
                 const origIdx = rawShadowClosed.length - 1 - i;
                 const pnlClass = c.pnl_pct >= 0 ? 'tm-pnl-pos' : 'tm-pnl-neg';
                 const pnlSign = c.pnl_pct >= 0 ? '+' : '';

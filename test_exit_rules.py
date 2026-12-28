@@ -554,10 +554,12 @@ def test_the_two_reasons_are_never_mixed_up():
     # І підписи мусять бути РІЗНІ в усіх трьох місцях показу.
     for src, name in ((_SRC_TM, 'trade_manager'), (_HTML_SM, 'сторінка')):
         _check('mm_against_exit' in src, f'{name} не знає нової причини')
-    _check("'mm_against_exit': '🧮 VSV LiQ РОЗВЕРНУВСЯ ПРОТИ позиції'" in _SRC_TM,
+    # 28.12: підписи — ЄДИНИЙ довідник detection/close_reasons.py (сторінка — дзеркало)
+    _cr = open(os.path.join(_ROOT, 'detection', 'close_reasons.py'), encoding='utf-8').read()
+    _check("'mm_against_exit': ('🧮', 'VSV LiQ проти', 'VSV LiQ розвернувся проти угоди')" in _cr,
            'немає розгорнутого підпису розвороту')
-    _check("'mm_against_exit': '🧮 VSV LiQ ПРОТИ'" in _SRC_TM
-           and "'mm_against_exit': '🧮 VSV LiQ ПРОТИ'" in _HTML_SM,
+    _check("'mm_flat_exit': ('🧮', 'VSV LiQ: рівновага'" in _cr
+           and '"mm_against_exit": "🧮 VSV LiQ проти"' in _HTML_SM,
            'бейдж розвороту мусить відрізнятись від бейджа рівноваги')
     print('✓ 🧮 ⚖ рівновага і РОЗВОРОТ — різні причини з різними підписами')
 
@@ -809,11 +811,12 @@ def test_throttle_is_per_book_not_per_symbol():
 def test_reason_has_human_labels_everywhere():
     """Код причини мусить мати підпис у ВСІХ трьох місцях показу, інакше в
     історії угод стоятиме сире `mm_flat_exit`."""
-    _check("'mm_flat_exit': '🧮 VSV LiQ втратив напрямок" in _SRC_TM,
+    _cr = open(os.path.join(_ROOT, 'detection', 'close_reasons.py'), encoding='utf-8').read()
+    _check("'VSV LiQ втратив напрямок" in _cr,
            'немає розгорнутого підпису причини закриття')
-    _check("'mm_flat_exit': '🧮 VSV LiQ ⚖'" in _SRC_TM,
+    _check("'mm_flat_exit': ('🧮', 'VSV LiQ: рівновага'" in _cr,
            'немає короткого бейджа причини')
-    _check("'mm_flat_exit': '🧮 VSV LiQ ⚖'" in _HTML_SM,
+    _check('"mm_flat_exit": "🧮 VSV LiQ: рівновага"' in _HTML_SM,
            'JS-мапа причин на сторінці не знає про нове правило')
     print('✓ причина має людський підпис у TM і на сторінці')
 
