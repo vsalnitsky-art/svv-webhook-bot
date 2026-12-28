@@ -99,7 +99,26 @@ CHARGE_HOLDABLE = ('close', 'time')
 # у мінусі лише чекають — стоп за структурою стоїть окремо.
 # 28.12: 'combo' прибрано — у мінусі 🔥→🧽 сам по собі угоду не закриває (на 1178
 # випадках навіть підтверджений 🧽 давав далі розворот лише в 54% — монетка).
-LOSS_HARD = ('invalid', 'false_start', 'structure', 'lost', 'all')
+# 28.12: 'structure' і 'all' прибрано — на 5m-шляхах угод ШІ (208) утримання до SL
+# давало в середньому краще (structure −0.89% → −0.55%, all −0.90% → −0.23%).
+LOSS_HARD = ('invalid', 'false_start', 'lost')
+
+
+def early_close_gate(verdict, pnl, peak, arm, on: bool = True) -> tuple:
+    """→ (закривати?, пояснення). ЧИСТА (28.12). Мʼякий вердикт «close» у ПЛЮСІ
+    закриває лише після озброєння 🔒 фіксації (пік ≥ arm); раніше — тримаємо, угоду
+    ведуть SL і фіксація. Дані: «close» при піку < 1% — +0.19% факт проти +0.67% при
+    утриманні (краще у 92%), при піку ≥ 1% вихід виправданий."""
+    if not on or verdict != 'close' or pnl is None or peak is None or not arm:
+        return True, ''
+    try:
+        if float(pnl) >= 0 and float(peak) < float(arm):
+            return False, (f'«close» зарано: пік {float(peak):+.2f}% < {float(arm):.2f}% '
+                           f'(🔒 фіксація ще не озброєна) — тримаємо, ведуть SL і фіксація')
+    except (TypeError, ValueError):
+        pass
+    return True, ''
+
 
 
 LOSS_SL_ONLY_UA = 'закриває лише SL (ШІ угоду в мінусі не контролює)'

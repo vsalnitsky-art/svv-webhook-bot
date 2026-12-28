@@ -105,7 +105,8 @@ AI_DEFAULTS = {
     # плану (до 2%), тож пік +1.4% ≈ 0.7R і трейл не озброювався. Тут — у % ціни:
     # пік ≥ lock_arm_pct → стоп = пік × lock_keep, не гірший за беззбиток + комісії.
     'profit_lock': True,
-    'lock_arm_pct': 0.8,
+    'lock_arm_pct': 1.0,       # 28.12: 0.8 → 1.0 (обидві половини даних)
+    'lock_arm_v2': True,       # позначка разової міграції 0.8 → 1.0
     'lock_keep': 0.5,
     'sl_min_pct': 0.8,         # стоп не ближче N % від входу (шум 15m не вибиває)
     # 14.12: стеля 4% → 2% (лог: XAU / XAG — стоп за OB 1H 4%+ при цілі ~2.4% → R 0.6,
@@ -459,6 +460,14 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     if 'loss_sl_off_v1' not in r:
         s['loss_sl_only'] = False
     s['loss_sl_off_v1'] = True
+    # 28.12: озброєння фіксації 0.8 → 1.0 % (збережене рівно 0.8 разово; інше поважаємо).
+    if 'lock_arm_v2' not in r:
+        try:
+            if abs(float(s.get('lock_arm_pct', 1.0)) - 0.8) < 1e-9:
+                s['lock_arm_pct'] = 1.0
+        except (TypeError, ValueError):
+            pass
+    s['lock_arm_v2'] = True
     if s['sl_max_pct'] and s['sl_max_pct'] < s['sl_min_pct']:
         s['sl_max_pct'] = s['sl_min_pct']
     return s

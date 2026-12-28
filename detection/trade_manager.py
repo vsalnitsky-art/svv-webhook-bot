@@ -5520,13 +5520,13 @@ class TradeManager:
         try:
             st, hit = ai_signals.profit_lock_step(
                 side, pos.get('entry_price'), prev, current_price, lo, hi,
-                ai_s.get('lock_arm_pct', 0.8), ai_s.get('lock_keep', 0.5))
+                ai_s.get('lock_arm_pct', 1.0), ai_s.get('lock_keep', 0.5))
         except Exception as e:
             h['err'] = f'{type(e).__name__}: {e}'[:160]
             return False
         h['ticks'] = int(h.get('ticks') or 0) + 1
         h['last_t'] = time.time()
-        st['arm_pct'] = float(ai_s.get('lock_arm_pct', 0.8))
+        st['arm_pct'] = float(ai_s.get('lock_arm_pct', 1.0))
         st['keep'] = float(ai_s.get('lock_keep', 0.5))
         st['t'] = time.time()
         newly = bool(st.pop('armed_new', None))
@@ -5539,7 +5539,7 @@ class TradeManager:
             try:
                 from detection.activity_log import log_activity
                 log_activity(symbol, 'sltp', f"🤖 ШІ · 🔒 Фіксацію прибутку озброєно: пік угоди "
-                             f"{float(st.get('peak_pct') or 0):+.2f}% ≥ {float(ai_s.get('lock_arm_pct', 0.8)):g}% → "
+                             f"{float(st.get('peak_pct') or 0):+.2f}% ≥ {float(ai_s.get('lock_arm_pct', 1.0)):g}% → "
                              f"стоп {float(st.get('stop_pct') or 0):+.2f}% (частка піку "
                              f"{float(ai_s.get('lock_keep', 0.5)):g}, не гірше беззбитку з комісіями)",
                              side=pos.get('side'), source='AI')
@@ -5838,7 +5838,7 @@ class TradeManager:
                 pos['ai_exit']['learn_hold'] = why1
                 pos['ai_exit']['notes'] = ([why1] + list(pos['ai_exit'].get('notes') or []))[:8]
         # 🛑 07.12: угода в МІНУСІ закривається лише жорсткими причинами
-        # (стоп, хибний старт, злам структури, віддача прибутку, 🔥→🧽, усі групи);
+        # (ai_brain.LOSS_HARD: стоп плану, хибний старт, віддача прибутку — 28.12);
         # мʼякі вердикти чекають — тінь веде, що дало б закриття саме тут.
         if m['close']:
             try:
@@ -5871,6 +5871,19 @@ class TradeManager:
                     TradeManager._ai_note_loss_held(self, symbol, pos, m, pnl, current_price, why2)
                 except Exception:
                     pass
+        if m['close']:                        # 🔒 28.12: «close» у плюсі — лише після озброєння фіксації
+            try:
+                _eg = getattr(ai_brain, 'early_close_gate', None)
+                ok4, why4 = (_eg(m['verdict'], pnl, pos.get('peak_pnl_pct'),
+                                 ai_s.get('lock_arm_pct', 1.0), bool(ai_s.get('profit_lock', True)))
+                             if callable(_eg) else (True, ''))
+            except Exception:
+                ok4, why4 = True, ''
+            if not ok4:
+                m = dict(m, close=False)
+                pos['ai_exit']['ready'] = False
+                pos['ai_exit']['early_hold'] = why4
+                pos['ai_exit']['notes'] = ([why4] + list(pos['ai_exit'].get('notes') or []))[:8]
         if not m['close']:
             try:                              # ⏰ перше відкладене свідчення (для «запізно»)
                 TradeManager._ai_note_held(self, pos, m, pos['ai_exit'])
