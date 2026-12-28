@@ -27,7 +27,7 @@ def test_pure_reason():
 
 def test_default_off_and_whitelisted():
     s = _src('detection/trade_manager.py')
-    assert "'banner_flat_block': True" in s
+    assert "'banner_flat_block': False" in s   # 28.12: дефолт ВИМК
     assert "'paper_always', 'banner_flat_block'" in s
 
 
@@ -52,8 +52,9 @@ def test_human_vs_auto():
     try:
         assert tm._banner_flat_block('manual → TERM', True) == ''
         assert tm._banner_flat_block('ai', True)
-        assert tm._banner_flat_block('qm → QMT', True)
-        assert tm._banner_flat_block('vob_alert → Q4', False)
+        assert tm._banner_flat_block('qm → QMT', True) == ''          # 28.12: лише Пружини
+        assert tm._banner_flat_block('vob_alert → Q4', False) == ''
+        assert tm._banner_flat_block('manual → XSPR', False)
         tm._settings = {'banner_flat_block': False}
         assert tm._banner_flat_block('ai', True) == ''
         tm._settings = {'banner_flat_block': True}
@@ -67,7 +68,7 @@ def test_ui_toggle():
     h = _src('templates/smart_money.html')
     assert 'id="tm-banner-flat-block"' in h
     assert 'banner_flat_block: (document.getElementById' in h
-    assert '_bf.checked = s.banner_flat_block !== false' in h
+    assert '_bf.checked = s.banner_flat_block === true' in h
 
 
 if __name__ == '__main__':

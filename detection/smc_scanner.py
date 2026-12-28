@@ -4147,6 +4147,24 @@ class SMCScanner:
             out[S] = {'ok': ok, 'side': side, 'why': why, 'adir': ad}
         return out
 
+    def _spring_coin(self, S: str) -> bool:
+        """28.12: монета з двох Пружин — «🌀 заряджена» у WATCHLIST або рядок 🔭 скану."""
+        try:
+            rec = (self.spring_for([S]) or {}).get(S) or {}
+            if rec.get('state') == 'charged':
+                return True
+        except Exception:
+            pass
+        try:
+            import sys as _sys
+            _m = _sys.modules.get('detection.spring_scan')
+            eng = _m.get_spring_scan() if _m is not None else None
+            if eng is not None and hasattr(eng, 'row_for') and eng.row_for(S):
+                return True
+        except Exception:
+            pass
+        return False
+
     def _spring_book_gates(self, symbol: str, side: str):
         """🌀/🔭 Список (applies, ok, chip, reason) увімкнених воріт «Через
         Пружину-WL» і «Через Пружину-скан»."""
@@ -4161,8 +4179,13 @@ class SMCScanner:
             return []
         S = str(symbol or '').upper()
         out = []
+        # 28.12: ворота «⚖ за банером SMC» діють ЛИШЕ на угоди двох Пружин —
+        # монета заряджена в 🌀 Пружині WATCHLIST або стоїть у таблиці 🔭 скану.
+        _sp_coin = None
+        if s.get('spbx_gate_enabled') or s.get('spbw_gate_enabled'):
+            _sp_coin = self._spring_coin(S)
         # ⚖ ЗА БАНЕРОМ «SMC Forecast» — ТІ САМІ банери, що на сторінці.
-        if s.get('spbx_gate_enabled'):
+        if s.get('spbx_gate_enabled') and _sp_coin:
             import sys as _sys
             _m = _sys.modules.get('detection.spring_scan')
             eng = _m.get_spring_scan() if _m is not None else None
@@ -4172,7 +4195,7 @@ class SMCScanner:
                 except Exception:
                     ex = 'binance'
                 out.append(sg.banner_decide(f'⚖{ex.title()}', sg.banner_side(eng.banner_agg()), side))
-        if s.get('spbw_gate_enabled') and s.get('spring_enabled', True):
+        if s.get('spbw_gate_enabled') and _sp_coin and s.get('spring_enabled', True):
             out.append(sg.banner_decide('⚖Bybit', sg.banner_side(self.spring_banner()), side))
         # «за банером Пружини-…» БЕЗ «Через Пружину-…» (вимога 17.11, чекбокс
         # розблоковано): лише напрямок банера «Куди накручено» тієї Пружини,

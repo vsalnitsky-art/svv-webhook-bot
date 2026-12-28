@@ -117,7 +117,10 @@ def test_banner_gate():
     blk = A.ai_entry_block({}, 'SHORT', {'rdy_filter': 'off'}, {'ok': True}, None, 0, [], None, NOW,
                            banner={'mode': 'smc_rdy', 'smc': 'LONG'})
     _check(blk.startswith('🧭'), blk)
-    _check(A.ai_settings_norm({})['banner_filter'] == 'smc_rdy', 'дефолт — увімкнено')
+    _check(A.ai_settings_norm({})['banner_filter'] == 'off', 'дефолт — вимкнено (28.12)')
+    _check(A.ai_settings_norm({'banner_filter': 'smc_rdy'})['banner_filter'] == 'off', 'разова міграція')
+    _check(A.ai_settings_norm({'banner_filter': 'smc_rdy', 'banner_off_v1': True})['banner_filter'] == 'smc_rdy',
+           'після міграції вибір людини')
 
 
 def test_banner_analytics_in_shadow():

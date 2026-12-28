@@ -1350,7 +1350,8 @@ DEFAULT_SETTINGS = {
     # ⚖ ГОЛОВНИЙ БАНЕР БЕЗ НАПРЯМКУ (вимога 16.12): УВІМК → поки спільний
     # банер VSV Forecast у «⚖ РІВНОВАГА» / «⚖ НАКОПИЧЕННЯ», жодна
     # автоматична угода не відкривається (✋ ручне — рішення людини).
-    'banner_flat_block': True,
+    'banner_flat_block': False,   # 28.12: дефолт ВИМК; діє лише на угоди двох Пружин
+    'banner_flat_off_v1': False,
     # 🧭 20.12: ворота «щонайменше N банерів за угодою» (8 банерів VSV + VSV Forecast
     # ×3 + Decision Center + прогноз 1H / 4H на момент відкриття). 0 = вимкнено —
     # поки лише статистика («🧭 Банери на відкритті угод», розклад за кількістю).
@@ -1845,6 +1846,7 @@ class TradeManager:
         cfg['pilot_autofill_migrated_v1'] = True
         cfg['paper_pct_migrated_v1'] = True
         cfg['fee_pct_migrated_v1'] = True
+        cfg['banner_flat_off_v1'] = True
         return cfg
 
     def _load_settings(self) -> Dict:
@@ -1880,6 +1882,15 @@ class TradeManager:
                 # 💸 07.12: комісія 0.6% / сторону (у 11× більша за Bybit)
                 # перетворювала прибуткову угоду на «збиток» у таблиці — разово
                 # ставимо тариф Bybit; далі валідація не пускає > FEE_PCT_MAX.
+                # 28.12: «⚖ банер без напрямку → без угод» — разово вимикаємо
+                # (аналіз 13–27.12: банер на вході переваги не дав); далі вибір людини.
+                if not merged.get('banner_flat_off_v1'):
+                    merged['banner_flat_block'] = False
+                    merged['banner_flat_off_v1'] = True
+                    try:
+                        self.db.set_setting(DB_KEY_TM_SETTINGS, merged)
+                    except Exception:
+                        pass
                 if not merged.get('fee_pct_migrated_v1'):
                     try:
                         _f = float(merged.get('paper_fee_pct', FEE_PCT_BYBIT))
@@ -2321,17 +2332,32 @@ class TradeManager:
         return ('⚖ головний банер VSV Forecast без напрямку '
                 '(рівновага / накопичення) — угоди не відкриваємо')
 
+    @staticmethod
+    def spring_trade(opened_by) -> bool:
+        """ЧИСТА (28.12): угода двох Пружин — відкрив ШІ (сигнали лише з 🌀/🔭)
+        або двигун таблиць SPR / XSPR."""
+        ob = str(opened_by or '').strip()
+        if not ob:
+            return False
+        if ob.split(' · ', 1)[0].split('→', 1)[0].strip().lower() == 'ai':
+            return True
+        eng = ob.split('→', 1)[1].strip().split(' ', 1)[0] if '→' in ob else ''
+        return eng in ('SPR', 'XSPR')
+
     def _banner_flat_block(self, opened_by, by_hand: bool) -> str:
         """Вузол тумблера `banner_flat_block` для _open_position/_open_shadow.
         ✋ людина = by_hand і код сигналу 'manual' (термінал, групове, ✋ з
         черги); ШІ / QM, що теж відкривають з by_hand, — автоматика."""
-        if not self._settings.get('banner_flat_block', True):
+        if not self._settings.get('banner_flat_block', False):
             return ''
         try:
             human = bool(by_hand) and _ob_code(opened_by or '') == 'manual'
         except Exception:
             human = bool(by_hand)
         if human:
+            return ''
+        # 28.12: лише угоди двох Пружин (ШІ, ✋ з таблиць 🌀/🔭) — решту не чіпаємо.
+        if not self.spring_trade(opened_by):
             return ''
         try:
             from detection import spring_banner as _sbn

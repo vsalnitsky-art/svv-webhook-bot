@@ -72,7 +72,8 @@ AI_DEFAULTS = {
     'real_from_scan': True,    # 🔭 Пружина — скан біржі
     # 🧭 ворота за банерами (вимога 07.12, деф. УВІМК): SMC Forecast LONG / SHORT →
     # вхід лише в його бік; SMC ⚖ / немає → бік банера VSV-Готовність; 'off' — вимк.
-    'banner_filter': 'smc_rdy',
+    'banner_filter': 'off',      # 28.12: дефолт вимкнено (банер на вході переваги не дав)
+    'banner_off_v1': True,       # позначка разової міграції smc_rdy → off
     'max_open': 50,             # одночасно відкритих угод ШІ
     'max_per_30m': 25,          # нових угод ШІ за 30 хв (кластер = одна подія ринку)
     'flip_cooldown_min': 180,  # протилежний бік по тій самій монеті — не раніше
@@ -484,6 +485,10 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         except (TypeError, ValueError):
             pass
     s['lock_arm_v2'] = True
+    # 28.12: ворота ШІ «за банером» — разово вимикаємо збережене smc_rdy (старий дефолт).
+    if 'banner_off_v1' not in r and s.get('banner_filter') == 'smc_rdy':
+        s['banner_filter'] = 'off'
+    s['banner_off_v1'] = True
     if s['sl_max_pct'] and s['sl_max_pct'] < s['sl_min_pct']:
         s['sl_max_pct'] = s['sl_min_pct']
     return s

@@ -1713,7 +1713,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                   style="display:none"></span>
             <!-- ⚖ 16.12: головний банер без напрямку → угоди не відкриваємо -->
             <label class="sm-aim" id="tm-banner-flat-box" style="cursor:pointer"
-                   title="⚖ УВІМК: поки головний банер VSV Forecast у «⚖ РІВНОВАГА» або «⚖ НАКОПИЧЕННЯ» — жодна автоматична угода не відкривається (сигнали сканера, черги, ШІ, QM; реальні й тестові). ✋ Ручне відкриття людиною — дозволене. ВИМК (за замовчуванням) — банер на відкриття не впливає.">
+                   title="⚖ УВІМК: поки головний банер VSV Forecast у «⚖ РІВНОВАГА» або «⚖ НАКОПИЧЕННЯ» — угоди ДВОХ ПРУЖИН (ШІ, ✋ з таблиць 🌀 / 🔭) не відкриваються. Інші сигнали банер не чіпає. ✋ Ручне відкриття людиною — дозволене. ВИМК (за замовчуванням, 28.12) — аналіз 13–27.12 переваги від банера на вході не показав.">
                 <span class="sm-aim-t">⚖ Банер без напрямку → без угод</span>
                 <span class="tm-toggle-switch"><input type="checkbox" id="tm-banner-flat-block" onchange="saveTMSettings()"><span class="slider"></span></span>
             </label>
@@ -2854,11 +2854,11 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                         <input type="checkbox" id="sm-sprx-gate-banner" onchange="updateMmGate()">
                         за банером Пружини-скан
                     </label>
-                    <label class="sm-checkbox" title="⚖ Ворота за банером «SMC Forecast» — сторона 🔭 скану біржі (вимога 11.11): банер LONG → пропускаємо лише LONG-сигнали, SHORT → лише SHORT; ⚖ рівновага / замало заряджених / ще немає скану → сигнал відхиляється (причина — у 🧾 Лозі). Незалежні від таблиць і від «Через Пружину-скан». Діє на ВСІ сигнали сканера і на 🔁 повторній перевірці Черги-4. ✋ Ручне відкриття їх не проходить. ВИМК (дефолт).">
+                    <label class="sm-checkbox" title="⚖ Ворота за банером «SMC Forecast» — сторона 🔭 скану біржі (вимога 11.11): банер LONG → пропускаємо лише LONG-сигнали, SHORT → лише SHORT; ⚖ рівновага / замало заряджених / ще немає скану → сигнал відхиляється (причина — у 🧾 Лозі). Незалежні від таблиць і від «Через Пружину-скан». Діє на ВСІ сигнали сканера і на 🔁 повторній перевірці Черги-4. ✋ Ручне відкриття їх не проходить. ВИМК (дефолт). · 28.12: діє ЛИШЕ на угоди двох Пружин — монета «🌀 заряджена» у WATCHLIST або в таблиці 🔭 скану; інші сигнали не чіпає. За замовчуванням вимкнено.">
                         <input type="checkbox" id="sm-spbx-gate" onchange="updateMmGate()">
                         ⚖ за банером SMC Binance
                     </label>
-                    <label class="sm-checkbox" title="⚖ Ворота за банером «SMC Forecast» — сторона 🌀 WATCHLIST (бари Bybit): банер LONG → лише LONG-сигнали, SHORT → лише SHORT; ⚖ / замало заряджених → відхиляється. Незалежні від таблиць. Вимкнена 🌀 Пружина → умова не діє. ВИМК (дефолт).">
+                    <label class="sm-checkbox" title="⚖ Ворота за банером «SMC Forecast» — сторона 🌀 WATCHLIST (бари Bybit): банер LONG → лише LONG-сигнали, SHORT → лише SHORT; ⚖ / замало заряджених → відхиляється. Незалежні від таблиць. Вимкнена 🌀 Пружина → умова не діє. ВИМК (дефолт). · 28.12: діє ЛИШЕ на угоди двох Пружин — монета «🌀 заряджена» у WATCHLIST або в таблиці 🔭 скану; інші сигнали не чіпає. За замовчуванням вимкнено.">
                         <input type="checkbox" id="sm-spbw-gate" onchange="updateMmGate()">
                         ⚖ за банером SMC Bybit
                     </label>
@@ -5263,7 +5263,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="🪤 Угода ШІ, відкрита на «Старті розряду»: якщо закрита після входу 1h-свічка повернулась у коробку за межу пробою — розряду не було, вихід одразу (захисний, діє в обох режимах і попри заряд)."><input type="checkbox" id="aip-fs-exit" onchange="aipSave()"> 🪤 вихід на хибному старті</label>
             <label class="sm-checkbox" title="🎯 Вихід на кульмінації (Виснаження) для угод ШІ: «Виснаження» угоди ≥ порогу або сплеск у бік угоди, поки угода в плюсі → бот веде стоп від вершини на N·ATR(1h) і закриває на відкаті. Той самий алгоритм і пороги, що «🎯 Вихід на кульмінації» в Exit Rules Trade Manager (поріг Виснаження, ×ATR, мін. прибуток), але вмикається тут — незалежно від тумблера в Exit Rules."><input type="checkbox" id="aip-exh-exit" onchange="aipSave()"> 🎯 вихід на кульмінації</label>
             <label title="🧩 Відкривати угоду ШІ лише в бік блоку «VSV-Готовність»: за банером (підтверджений напрямок банера), за вкладкою монети в таблиці блоку, або обидва. Блок вимкнено / банер ⚖ / монети немає в таблиці → вхід не беремо.">🧩 VSV-Готовність <select id="aip-rdy" onchange="aipSave()"><option value="off">не враховувати</option><option value="banner">за банером</option><option value="coin">за вкладкою монети</option><option value="both">банер + вкладка</option></select></label>
-            <label title="🧭 Ворота за банерами (07.12): «VSV Forecast» (SMC Forecast, обидві Пружини) у LONG → угоди SHORT не відкриваємо, у SHORT → не відкриваємо LONG. Коли SMC Forecast у рівновазі ⚖ або не визначений — орієнтир банер «🧩 VSV-Готовність» (LONG / SHORT → лише в його бік). Обидва без напрямку → ворота не блокують. Пам'ять мозку ці ворота не знімає. Усі точки (і відсічені) пишуться в тінь — статистика «за / проти банера» в блоці самонавчання.">🧭 банери <select id="aip-banner" onchange="aipSave()"><option value="smc_rdy">SMC Forecast → Готовність</option><option value="off">не враховувати</option></select></label>
+            <label title="🧭 Ворота за банерами (07.12): «VSV Forecast» (SMC Forecast, обидві Пружини) у LONG → угоди SHORT не відкриваємо, у SHORT → не відкриваємо LONG. Коли SMC Forecast у рівновазі ⚖ або не визначений — орієнтир банер «🧩 VSV-Готовність» (LONG / SHORT → лише в його бік). Обидва без напрямку → ворота не блокують. Пам'ять мозку ці ворота не знімає. Усі точки (і відсічені) пишуться в тінь — статистика «за / проти банера» в блоці самонавчання.">🧭 банери <select id="aip-banner" onchange="aipSave()"><option value="off">не враховувати</option><option value="smc_rdy">SMC Forecast → Готовність</option></select></label>
         </div>
         <div id="aip-rdy-stats" style="margin-top:8px;font-size:11px;color:#8b93a7"></div>
         <div id="aip-dis-stats" style="margin-top:6px;font-size:11px;color:#8b93a7"></div>
@@ -7716,7 +7716,7 @@ function aipApply(d) {
         ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
-        vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'smc_rdy');
+        vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'off');
         vl('aip-sl-src', a.sl_source); vl('aip-sl-min', a.sl_min_pct); vl('aip-sl-max', a.sl_max_pct); vl('aip-min-conf', a.min_conf); vl('aip-chase', a.chase_btc_pct); vl('aip-loss-cd', a.loss_cooldown_min); vl('aip-burst', a.burst_max); vl('aip-burst-min', a.burst_min); vl('aip-btc-cl', a.btc_climax_h);
         vl('aip-et-sim', a.etalon_min_sim); vl('aip-et-p', a.etalon_min_p);
         document.querySelectorAll('[data-aip-side]').forEach(c => c.classList.toggle('on', a[c.dataset.aipSide] !== false));
@@ -8031,7 +8031,7 @@ async function aipSave() {
         real_from_scan: !!(g('aip-real-scan') || {}).checked,
         discharge_tf: (g('aip-dis-tf') || {}).value || '1h', discharge_bars_15m: n('aip-dis-bars15', 2),
         rdy_filter: (g('aip-rdy') || {}).value || 'off',
-        banner_filter: (g('aip-banner') || {}).value || 'smc_rdy',
+        banner_filter: (g('aip-banner') || {}).value || 'off',
         sl_min_pct: n('aip-sl-min', 0.8), sl_max_pct: n('aip-sl-max', 2), min_conf: n('aip-min-conf', 40), chase_btc_pct: n('aip-chase', 2), loss_cooldown_min: n('aip-loss-cd', 60), burst_max: n('aip-burst', 3), burst_min: n('aip-burst-min', 10), btc_climax_h: n('aip-btc-cl', 3), learning_enabled: !!(g('aip-learn') || {}).checked,
         etalon_enabled: !!(g('aip-etalon') || {}).checked, etalon_min_r: n('aip-et-r', 1.5),
         etalon_min_sim: n('aip-et-sim', 0.35), etalon_min_p: n('aip-et-p', 0.6), cleanup_enabled: !!(g('aip-clean') || {}).checked,
@@ -13042,7 +13042,7 @@ async function loadTMSettings() {
         // Test mode (paper trading)
         document.getElementById('tm-test-mode').checked = !!s.test_mode;
         { const _pa = document.getElementById('tm-paper-always'); if (_pa) _pa.checked = s.paper_always !== false; }
-        { const _bf = document.getElementById('tm-banner-flat-block'); if (_bf) _bf.checked = s.banner_flat_block !== false; }
+        { const _bf = document.getElementById('tm-banner-flat-block'); if (_bf) _bf.checked = s.banner_flat_block === true; }
         { const _mb = document.getElementById('tm-min-banners'); if (_mb && document.activeElement !== _mb) _mb.value = s.min_banners_with != null ? s.min_banners_with : 0; }
         updateTestModeHeader(!!s.test_mode);
 
@@ -13580,7 +13580,7 @@ async function saveTMSettings() {
             be_commission_buffer_pct: parseFloat(document.getElementById('tm-be-commission-buffer').value) || 0,
             test_mode: document.getElementById('tm-test-mode').checked,
             paper_always: (document.getElementById('tm-paper-always') || {checked: true}).checked,
-            banner_flat_block: (document.getElementById('tm-banner-flat-block') || {checked: true}).checked,
+            banner_flat_block: (document.getElementById('tm-banner-flat-block') || {checked: false}).checked,
             min_banners_with: Math.max(0, Math.min(14, parseInt((document.getElementById('tm-min-banners') || {}).value || '0', 10) || 0)),
             telegram_alerts: document.getElementById('tm-telegram-alerts').checked,
             test_telegram_alerts: document.getElementById('tm-test-telegram-alerts').checked,
