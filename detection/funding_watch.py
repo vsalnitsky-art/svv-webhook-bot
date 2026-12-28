@@ -110,6 +110,12 @@ NORMAL_SHARE = 0.25        # фандінг знято до ¼ порогу вх
 SL_ATR_BUF = 0.1           # стоп = екстремум ± 0.1·ATR(15m)
 MAX_RISK_PCT = 6.0         # 28.12: стоп далі за N% від входу → тестову угоду не відкриваємо (лише тінь)
 BE_AT_R = 0.7              # 28.12: тінь «беззбиток»: після +0.7R стоп на вхід
+# 28.12: 🧪 тінь «TP-1 → трейл → підлога TP-2» (лише порівняння, угод не змінює)
+T2_TP1_R = 0.7             # TP-1: закриваємо частину, стоп → беззбиток
+T2_PART = 0.5              # яку частку закриває TP-1
+T2_TP2_R = 2.0             # TP-2: НЕ закриває — після нього стоп не нижче TP-2
+T2_TRAIL_R = 0.5           # трейл після TP-1: стоп = пік − 0.5R
+T2_MAX_SEC = 48 * 3600     # з підлогою TP-2 ведемо до 48 год (без неї — 24 год)
 TARGET_R = 2.0
 PIVOT_N = 2
 PRE_TRACK_SEC = 6 * 3600
@@ -608,6 +614,71 @@ def be_result(res: str, r, mfe_r, be_at: float = BE_AT_R):
     return rr
 
 
+def t2_new(t0: float) -> Dict:
+    """ЧИСТА: стан тіні «TP-1 → трейл → підлога TP-2» (одиниці — R від стопу плану)."""
+    return {'t0': t0, 'tp1': False, 'part': 0.0, 'rem': 1.0, 'stop': -1.0,
+            'peak': 0.0, 'floor': False, 'done': False, 'r': None, 'res': None}
+
+
+def t2_step(st: Dict, side: str, plan: Dict, px, lo, hi, now: float) -> Dict:
+    """ЧИСТА (28.12): один такт тіні. Стоп перевіряється несприятливим екстремумом
+    проти стопу ПОПЕРЕДНЬОГО стану (як у трейлах бота), далі пік / TP-1 / трейл /
+    підлога. TP-1 (+0.7R) закриває 50 % і ставить беззбиток; далі стоп = пік − 0.5R;
+    пік ≥ TP-2 (2R) → стоп не нижче 2R, угода йде далі. Час: 24 год, з підлогою — 48."""
+    st = dict(st or t2_new(now))
+    if st.get('done') or not plan or not px:
+        return st
+    lo = lo if lo is not None else px
+    hi = hi if hi is not None else px
+    adv = result_r(side, plan, lo if side == 'LONG' else hi)
+    fav = result_r(side, plan, hi if side == 'LONG' else lo)
+    cur = result_r(side, plan, px)
+    if adv is None or fav is None or cur is None:
+        return st
+
+    def _close(exit_r, res):
+        st.update(done=True, res=res, exit_r=round(exit_r, 2), exit_t=now,
+                  r=round(st['part'] + st['rem'] * exit_r, 2))
+        return st
+    if adv <= st['stop']:
+        res = 'sl' if not st['tp1'] else ('floor' if st['floor'] else
+                                          ('be' if st['stop'] <= 0.001 else 'trail'))
+        return _close(st['stop'], res)
+    st['peak'] = round(max(st['peak'], fav), 3)
+    if not st['tp1'] and st['peak'] >= T2_TP1_R:
+        st.update(tp1=True, part=round(T2_PART * T2_TP1_R, 3), rem=1 - T2_PART, stop=0.0, tp1_t=now)
+    if st['tp1']:
+        st['stop'] = round(max(st['stop'], st['peak'] - T2_TRAIL_R), 3)
+        if st['peak'] >= T2_TP2_R:
+            st['floor'] = True
+            st['stop'] = round(max(st['stop'], T2_TP2_R), 3)
+    t0 = st.get('t0')
+    if now - (now if t0 is None else t0) >= (T2_MAX_SEC if st['floor'] else SHADOW_SEC):
+        return _close(cur, 'time')
+    return st
+
+
+def t2_live(c: Dict) -> bool:
+    """ЧИСТА: монету не прибираємо, поки її тінь «TP-1 → трейл» ще відкрита."""
+    st = (c.get('trade') or {}).get('t2') or {}
+    return bool(st) and not st.get('done')
+
+
+def t2_stats(rows: List[Dict]) -> Dict:
+    """ЧИСТА: порівняння на ТИХ САМИХ входах, де завершились обидві тіні."""
+    both = [r for r in rows if r.get('res') and (r.get('t2') or {}).get('done')]
+    if not both:
+        return {'n': 0}
+    n = len(both)
+    new = [(_f(r['t2'].get('r'), 0.0) or 0.0) for r in both]
+    old = [(_f(r.get('r'), 0.0) or 0.0) for r in both]
+    return {'n': n, 'avg_r': round(sum(new) / n, 2), 'old_r': round(sum(old) / n, 2),
+            'tp1': sum(1 for r in both if r['t2'].get('tp1')),
+            'floor': sum(1 for r in both if r['t2'].get('floor')),
+            'better': sum(1 for a, b in zip(new, old) if a > b + 0.01),
+            'worse': sum(1 for a, b in zip(new, old) if a < b - 0.01)}
+
+
 def result_r(side: str, plan: Dict, px: float) -> Optional[float]:
     if not plan or not px:
         return None
@@ -636,6 +707,9 @@ def shadow_stats(rows: List[Dict]) -> Dict:
     # 28.12: R у відсотках ціни (R × ризик) — при ризику 20 % «+0.3R» це +6 %
     pc = [(_f(r.get('r'), 0.0) or 0.0) * (_f(r.get('risk_pct'), 0.0) or 0.0) for r in done]
     out['avg_pct'] = round(sum(pc) / len(pc), 2)
+    t2 = t2_stats(done)
+    if t2.get('n'):
+        out['t2'] = t2
     gated = [r for r in done if r.get('gate')]
     if gated:
         out['gated'] = len(gated)
@@ -1098,7 +1172,8 @@ class FundingWatch:
         with self._lock:
             for S in [S for S, c in self._coins.items()
                       if c['stage'] == 'invalid'
-                      or (c['stage'] in DONE and now - (c.get('done_at') or now) > LINGER_SEC)]:
+                      or (c['stage'] in DONE and now - (c.get('done_at') or now) > LINGER_SEC
+                          and not t2_live(c))]:
                 del self._coins[S]
                 self._dirty = True
         self._persist()
@@ -1228,6 +1303,14 @@ class FundingWatch:
         with self._lock:
             bad = {}
             for S, c in list(self._coins.items()):
+                if c['stage'] in DONE and c['samples'] and t2_live(c):
+                    # 🧪 28.12: тінь «TP-1 → трейл» живе довше за стару (до 48 год)
+                    try:
+                        self._t2_tick(S, c, metrics(c['samples'], now).get('price'), now)
+                    finally:
+                        c.pop('px_lo', None)
+                        c.pop('px_hi', None)
+                    continue
                 if c['stage'] in DONE or not c['samples']:
                     continue
                 if not c.get('promoted') and (not self.early_on() or not self._is_cand(c, now)):
@@ -1244,6 +1327,7 @@ class FundingWatch:
             if True:
                 m = metrics(c['samples'], now)
                 rate = m.get('rate')
+                self._t2_tick(S, c, m.get('price'), now)
                 if c.get('crowd') is None:
                     c['crowd'] = crowd_side(rate if rate is not None else c.get('entry_thr'))
                 if c['stage'] in SQZ:
@@ -1362,6 +1446,33 @@ class FundingWatch:
         self._set_stage(c, 'brk', now, why + f' · ціна пішла за натовпом {mv:+.2f}% — '
                         f'шукаємо продовження {c["side"]} після відкату')
         return True
+
+    def _t2_tick(self, S, c, px, now):
+        """🧪 28.12: тінь «TP-1 → трейл → підлога TP-2» — веде її далі й тоді,
+        коли стара тінь уже завершилась (на 2R), до власного кінця."""
+        try:
+            tr = c.get('trade') or {}
+            if not tr or not tr.get('entry') or not tr.get('sl') or not px:
+                return
+            st = tr.get('t2')
+            if st is None:
+                if tr.get('res'):
+                    return                      # угода, завершена до 28.12
+                st = t2_new(tr.get('t') or now)
+                if now - (tr.get('t') or now) > 300:
+                    st['late'] = True
+            if st.get('done'):
+                return
+            side = tr.get('side') or c.get('side')
+            st = t2_step(st, side, tr, px, c.get('px_lo'), c.get('px_hi'), now)
+            tr['t2'] = st
+            if st.get('done'):
+                for row in self._shadow:
+                    if row.get('symbol') == S and row.get('t') == tr.get('t'):
+                        row['t2'] = dict(st)
+                self._dirty = True
+        except Exception as e:
+            self._err(e)
 
     def _post_decide(self, c, m, now, rate):
         p = c.get('post') or {}
@@ -1700,6 +1811,8 @@ class FundingWatch:
         for r in rows:
             for k, v in (r.pop('snap', None) or {}).items():
                 r['s_' + k] = v
+            for k, v in (r.pop('t2', None) or {}).items():
+                r['t2_' + k] = v
         return sorted(rows, key=lambda x: x.get('t') or 0)
 
     # ── потік ─────────────────────────────────────────────────────────────

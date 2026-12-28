@@ -20329,6 +20329,12 @@ function fwRender(force) {
                 : '<div class="fw-sn-title">📸 Сигнали на вхід: ще не було жодного</div>';
         }
     }
+    // 🧪 28.12: тінь «TP-1 0.7R → беззбиток → трейл → підлога TP-2» на тих самих входах
+    function _fwT2Line(t) {
+        if (!t || !t.n) return ' · 🧪 TP-1→трейл: ще немає завершених';
+        const c = v => `<b style="color:${v >= 0 ? '#4ade80' : '#f87171'}">${v >= 0 ? '+' : ''}${v}R</b>`;
+        return ` · 🧪 TP-1 0.7R→трейл (${t.n}): ${c(t.avg_r)} проти ${c(t.old_r)} · краще ${t.better} · гірше ${t.worse} · TP-1 ${t.tp1} · підлога TP-2 ${t.floor}`;
+    }
     const sh = _fwMeta.shadow || {}, shEl = document.getElementById('fw-shadow');
     const sk = _fwMeta.shadow_kind || {}, pk = sk.post || {}, mk = sk.main || {}, qk = sk.sqz || {};
     const kl = x => x.n ? `${x.n} · ${x.wr}% до цілі · сер. <b style="color:${x.avg_r >= 0 ? '#4ade80' : '#f87171'}">${x.avg_r >= 0 ? '+' : ''}${x.avg_r}R</b>` : 'ще немає';
@@ -20336,7 +20342,7 @@ function fwRender(force) {
     const brk = (st.brk_trend || 0) + (st.brk_squeezed || 0) + (st.brk_flat || 0) + (st.brk_side_off || 0);
     const postLine = `<div style="margin-top:3px">📉 Після зламу: зламів ${brk} (продовження ${st.brk_trend || 0} · сквіз без нас ${st.brk_squeezed || 0} · без руху ${st.brk_flat || 0}${st.brk_side_off ? ' · бік вимкнено ' + st.brk_side_off : ''}${st.repeat ? ' · 🔁 повторних хвиль ' + st.repeat : ''}) · тінь входів продовження: ${kl(pk)} · проти натовпу: ${kl(mk)}</div>`
         + `<div style="margin-top:3px">🚀 Після сквізу: почато ${st.sqz_started || 0} · тінь входів на виснаженні: ${kl(qk)}</div>`;
-    if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R${sh.avg_r_be != null ? ` · з беззбитком після +0.7R <b style="color:${sh.avg_r_be >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r_be >= 0 ? '+' : ''}${sh.avg_r_be}R</b>` : ''}${sh.avg_pct != null ? ` · у ціні ${sh.avg_pct >= 0 ? '+' : ''}${sh.avg_pct}%` : ''}${sh.gated ? ` · ⛔ стоп задалекий ${sh.gated} (сер. ${sh.gated_r}R)` : ''} · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
+    if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R${sh.avg_r_be != null ? ` · з беззбитком після +0.7R <b style="color:${sh.avg_r_be >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r_be >= 0 ? '+' : ''}${sh.avg_r_be}R</b>` : ''}${sh.avg_pct != null ? ` · у ціні ${sh.avg_pct >= 0 ? '+' : ''}${sh.avg_pct}%` : ''}${sh.gated ? ` · ⛔ стоп задалекий ${sh.gated} (сер. ${sh.gated_r}R)` : ''}${_fwT2Line(sh.t2)} · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
 }
 async function fwLoad(force) {
     if (!force && (_qCollapsed('fund') || (typeof document !== 'undefined' && document.hidden))) return;
