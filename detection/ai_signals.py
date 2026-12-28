@@ -2636,6 +2636,26 @@ def classify_anomaly(a: Dict, levels=None, tol_pct: float = LEVEL_TOL_PCT) -> Op
     return None
 
 
+def combo_bar_end(x: Dict) -> Optional[float]:
+    """28.12 ЧИСТА: момент закриття свічки аномалії (bar_t + TF; без bar_t — її ts)."""
+    bt = x.get('bar_t')
+    if bt is not None:
+        return float(bt) + TF_SEC.get(x.get('tf'), 3600)
+    return None                      # немає часу свічки — правило не застосовуємо
+
+
+def combo_after(x_end: Optional[float], y: Dict) -> bool:
+    """28.12 ЧИСТА: 🧽 мусить ПОЧАТИСЬ після закриття 🔥. Свічка старшого TF, що
+    накриває саму кульмінацію (1h-🧽 поверх 15m-🔥), — та сама подія, а не
+    наступна реакція: такі пари розвертались лише в 17% випадків."""
+    if x_end is None:
+        return True
+    bt = y.get('bar_t')
+    if bt is None:
+        return True
+    return float(bt) >= x_end - 1
+
+
 def read_anomalies(anoms: List[Dict], now: float, levels=None, choch: Optional[Dict] = None,
                    cal: Optional[Dict] = None, look: float = ANOM_LOOK_SEC,
                    tol_pct: float = LEVEL_TOL_PCT) -> Dict:
@@ -2675,19 +2695,23 @@ def read_anomalies(anoms: List[Dict], now: float, levels=None, choch: Optional[D
         if now - t > 4 * 3600:
             w *= 0.7                          # вихід дивиться від входу — старі слабшають
         items.append(dict(c, t=t, kind=k, tf=tf, w=round(min(1.0, w), 3), conf=conf,
+                          bar_t=_f(a.get('bar_t')),
                           price=_f(a.get('price')), o1=o1, o4=_f(a.get('o4'))))
     # сценарій 🔥 (після руху) → 🧽 у бік розвороту на 1–3 свічках
     for i, x in enumerate(items):
         if x['kind'] != 'climax' or x['role'] != 'reversal':
             continue
         span = COMBO_BARS * TF_SEC.get(x['tf'], 3600)
+        x_end = combo_bar_end(x)
         for y in items[i + 1:]:
             if (y['kind'] == 'absorb' and y['dir'] == x['dir']
-                    and 0 < y['t'] - x['t'] <= span):
+                    and 0 < y['t'] - x['t'] <= span and combo_after(x_end, y)):
+                # 28.12: підтвердження — ЛИШЕ свічкою після САМОГО 🧽 (або CHoCH);
+                # від 🔥 його більше не успадковуємо (ціна йшла далі в бік угоди в 71%).
                 items.append({'dir': x['dir'], 'role': 'combo', 'kind': 'combo', 'tf': x['tf'],
                               't': y['t'], 'level': y.get('level') or x.get('level'),
-                              'conf': y['conf'] if y['conf'] is not None else x['conf'],
-                              'w': round(min(1.0, READ_BASE['combo'] * (1.0 if (y['conf'] or x['conf']) else 0.8)), 3),
+                              'conf': y['conf'],
+                              'w': round(min(1.0, READ_BASE['combo'] * (1.0 if y['conf'] else 0.8)), 3),
                               'why': '🔥→🧽 кульмінація + поглинання — найсильніший розворот'})
                 break
     out = {}

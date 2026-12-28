@@ -210,7 +210,8 @@ def test_reason_labels_and_light_payload():
     tm_src = open(os.path.join(ROOT, 'detection', 'trade_manager.py'), encoding='utf-8').read()
     html = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
     site = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
-    _check(tm_src.count("'ai_pro_exit':") >= 2, 'TM close detail + badge')
+    cr = open(os.path.join(ROOT, 'detection', 'close_reasons.py'), encoding='utf-8').read()
+    _check(tm_src.count("'ai_pro_exit':") >= 1 and "'ai_pro_exit': (" in cr, 'TM close detail + довідник (28.12)')
     _check('"ai_pro_exit": "🧠 Професійний вихід ШІ"' in html and '"ai_pro_exit": "Професійний вихід ШІ"' in site,
            'Page and infosite labels')
     TM = L._tm_class()
