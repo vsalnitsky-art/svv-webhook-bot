@@ -54,6 +54,14 @@ def test_full_history_and_open_unfiltered_2812b():
     assert 'def closed_all(self, shadow' in tms
 
 
+
+def test_cats_not_saved_all_on_at_start_2812c():
+    """28.12: види угод на старті — усі увімкнені, вибір не зберігається."""
+    js = open(os.path.join(ROOT, 'infosite', 'js', 'app.js'), encoding='utf-8').read()
+    assert 'localStorage.setItem(PP_XCAT_KEY' not in js
+    assert 'var PP_XCAT = {};' in js
+    assert 'localStorage.removeItem("vsv_pp_xcat")' in js
+
 if __name__ == '__main__':
     for k, f in list(globals().items()):
         if k.startswith('test_'):

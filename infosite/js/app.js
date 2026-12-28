@@ -4514,10 +4514,12 @@
   /* 🏷 28.12: фільтр P&L за видами угод — картинка виду + тумблер «враховувати».
      Види — лише ті, що є в обраному періоді (сервер: cats); вимкнені —
      ?xcat=…, сервер рахує картки, закриті й відкриті без них. Вибір — на книгу. */
-  var PP_XCAT_KEY = "vsv_pp_xcat";
-  function ppXcatAll() { try { var o = JSON.parse(localStorage.getItem(PP_XCAT_KEY) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
-  function ppXcat(book) { var v = ppXcatAll()[book || "paper"]; return Array.isArray(v) ? v.filter(function (x) { return typeof x === "string" && x; }).slice(0, 40) : []; }
-  function ppXcatSet(book, list) { var o = ppXcatAll(); o[book || "paper"] = list; try { localStorage.setItem(PP_XCAT_KEY, JSON.stringify(o)); } catch (e) {} }
+  /* 28.12 (друга правка): вибір живе лише в памʼяті сторінки — на кожному
+     відкритті сайту всі види увімкнені; старий збережений вибір стираємо. */
+  var PP_XCAT = {};
+  try { localStorage.removeItem("vsv_pp_xcat"); } catch (e) {}
+  function ppXcat(book) { var v = PP_XCAT[book || "paper"]; return Array.isArray(v) ? v.slice(0, 40) : []; }
+  function ppXcatSet(book, list) { PP_XCAT[book || "paper"] = (list || []).filter(function (x) { return typeof x === "string" && x; }); }
   function ppCatIcon(c) { var h = c.sample ? signalIconHtml(c.sample) : ""; return h || '<span class="signal-ic">' + uiIcon("i-qm-signal", "signal-ic-svg") + "</span>"; }
   function ppCatsPaint(d) {
     var el = $("#pp-cats"); if (!el) return;
