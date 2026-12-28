@@ -4415,13 +4415,13 @@ def _rdy_payload_build(now=None):
     return data
 
 
-# ─── 🎢 23.12: Пампометр на головній інфосайту ───
+# ─── 🎢 23.12: Фаза імпульсу на головній інфосайту ───
 PUMP_TTL = 5.0
 _pump_cache = {'at': 0.0, 'data': None}
 
 
 def _pump_payload_build(now=None):
-    """Знімок рушія Пампометра (лише читання памʼяті, кеш 5с)."""
+    """Знімок рушія Фази імпульсу (лише читання памʼяті, кеш 5с)."""
     now = time.time() if now is None else now
     c = _pump_cache
     if c['data'] is not None and now - c['at'] < PUMP_TTL:
@@ -4464,7 +4464,7 @@ _FUND_SQZ_KEYS = ('ext', 'no_ext', 'mss', 'mss_t', 'mss_level')
 
 def _fund_sqz_view(q):
     """ЧИСТА (23.12): стан «після сквізу» → вершина, свічок без нової, рівень зламу,
-    Пампометр (етап / бал виснаження), рух сквізу."""
+    Фаза імпульсу (етап / бал виснаження), рух сквізу."""
     if not isinstance(q, dict):
         return None
     v = q.get('view') or {}
@@ -5288,7 +5288,7 @@ def register_shared_routes(app, _me, _perms, _no):
 
     @app.route('/api/info/pump')
     def api_info_pump():
-        """🎢 Пампометр — етапи пампу монет (лише читання; права — як у сигналів)."""
+        """🎢 Фаза імпульсу — етапи пампу монет (лише читання; права — як у сигналів)."""
         if not _perms().get('sec_signals'):
             return _no('sec_signals')
         r = jsonify(pump_payload())

@@ -673,7 +673,7 @@ def create_app():
         if not _auto_started.get('pump_radar'):
             _auto_started['pump_radar'] = True
             try:
-                # 🎢 Пампометр (23.12): етапи перед пампом → старт → памп → виснаження → розворот
+                # 🎢 Фаза імпульсу (23.12): етапи перед пампом → старт → памп → виснаження → розворот
                 from detection.pump_phase import init_pump_radar
                 init_pump_radar(db=get_db())
             except Exception as e:
@@ -3159,7 +3159,7 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 
-    # ═══ 🎢 Пампометр (23.12): етапи пампу монет.
+    # ═══ 🎢 Фаза імпульсу (23.12): етапи пампу монет.
     def _pump():
         from detection.pump_phase import get_pump_radar, init_pump_radar
         return get_pump_radar() or init_pump_radar(db=get_db())
@@ -3181,7 +3181,7 @@ def register_api_routes(app):
 
     @app.route('/api/pump/export')
     def api_pump_export():
-        """⬇ Журнал сигналів Пампометра з результатом тіні: CSV або JSON."""
+        """⬇ Журнал сигналів Фази імпульсу з результатом тіні: CSV або JSON."""
         try:
             import csv, io, time as _t
             log = list(_pump()._log)

@@ -5048,15 +5048,15 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
     <!-- ===== 💰 FUNDING — МОНІТОРИНГ ДИСБАЛАНСУ (22.12, ЗАМІЩУЄ «Funding — Пружина»).
          Монети 💰 Funding Rate Scanner ведемо від аномалії до входу проти
          переповненої сторони: 👁 → 📥 → ⚡ → 🎯 → 🏁. Лише моніторинг і тінь. -->
-    <!-- 🎢 ПАМПОМЕТР (23.12): етапи пампу монет — перед пампом → старт → памп → виснаження → розворот -->
+    <!-- 🎢 ФАЗА ІМПУЛЬСУ (23.12): етапи пампу монет — перед пампом → старт → памп → виснаження → розворот -->
     <div class="tm-panel" id="pump-panel" style="margin-top:14px;padding:12px 16px;border:1px solid rgba(251,146,60,0.28);border-radius:8px;background:rgba(251,146,60,0.04)">
         <div style="display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;gap:10px;flex-wrap:wrap">
-            <div style="font-size:0.74rem;font-weight:700;color:#fb923c;cursor:pointer;user-select:none" onclick="togglePanel('pump')"><span id="pump-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🎢 Пампометр <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— етапи пампу монет 💰 Funding-моніторингу: 🟡 перед пампом · 🚀 старт · 📈 памп · 🔥 виснаження · 📉 розворот</span></div>
+            <div style="font-size:0.74rem;font-weight:700;color:#fb923c;cursor:pointer;user-select:none" onclick="togglePanel('pump')"><span id="pump-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🎢 Фаза імпульсу <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— етапи пампу монет 💰 Funding-моніторингу: 🟡 перед пампом · 🚀 старт · 📈 памп · 🔥 виснаження · 📉 розворот</span></div>
             <div style="display:flex;align-items:center;gap:10px;font-size:0.7rem;color:#8b93a7">
                 <label title="Мін. готовність «перед пампом» для сигналу">🟡 ≥ <input type="number" id="pump-min-pre" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
                 <label title="Мін. виснаження для сигналу">🔥 ≥ <input type="number" id="pump-min-exh" min="40" max="95" style="width:46px" onchange="pumpSave()"></label>
                 <label title="Повідомляти і про 🚀 старт пампу"><input type="checkbox" id="pump-ign" onchange="pumpSave()"> 🚀</label>
-                <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="Увімк/вимк Пампометр. Нічого не відкриває — лише етапи, тінь і особисті повідомлення (тумблер у кабінеті користувача).">
+                <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="Увімк/вимк Фаза імпульсу. Нічого не відкриває — лише етапи, тінь і особисті повідомлення (тумблер у кабінеті користувача).">
                     <input type="checkbox" id="pump-enabled" onchange="pumpSave()">
                     <span class="slider"></span>
                 </label>
@@ -5106,7 +5106,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <th title="Структура на закритих 15m: скільки свічок ціна не оновлює екстремум · зняття ліквідності (sweep) · MSS — злам останнього свінгу проти натовпу.">Структура</th>
                     <th style="text-align:right" title="Обсяг останньої закритої 15m проти середнього 20 · тиск свічок за 4 свічки (оцінка CVD: обсяг × положення закриття в діапазоні; + = у бік угоди).">Обсяг</th>
                     <th title="Бал 0–100 за блоками (фандінг 15 · OI 15 · L/S 10 · ціна/SMC 20 · обсяг 15 · ліквідації 10 · базис 10), нормований на доступні. Бал НЕ відкриває угоду — рішення ухвалює етап.">Бал</th>
-                    <th title="🎢 Пампометр: етап пампу монети (🟡 перед пампом → 🚀 старт → 📈 памп → 🔥 виснаження → 📉 розворот) і бал. Ті самі дані, що в панелі «🎢 Пампометр».">🎢 Памп</th>
+                    <th title="🎢 Фаза імпульсу: етап пампу монети (🟡 перед пампом → 🚀 старт → 📈 памп → 🔥 виснаження → 📉 розворот) і бал. Ті самі дані, що в панелі «🎢 Фаза імпульсу».">🎢 Памп</th>
                     <th title="ВХІД (тінь): ціна входу · стоп за екстремумом · ціль 2R · поточний результат у R. Угод не відкриває.">Вхід (тінь)</th>
                     <th title="Скільки монета в моніторі">⏱</th>
                     <th title="Де монета зараз: у відкритій угоді / у черзі">📍</th>
@@ -8207,7 +8207,7 @@ function vanomExport(kind) {
 // ⬇ ВИВАНТАЖЕННЯ ДАНИХ (09.12) — ЄДИНИЙ перелік усіх експортів бота.
 // p: які параметри діють ('days' — період, 'book' — книга угод).
 
-// ═══ 🎢 ПАМПОМЕТР (23.12) ═══
+// ═══ 🎢 ФАЗА ІМПУЛЬСУ (23.12) ═══
 const _PUMP_ST = [['pre', '🟡', 'перед пампом'], ['ignite', '🚀', 'старт'], ['pump', '📈', 'памп'], ['exhaust', '🔥', 'виснаження'], ['drop', '📉', 'розворот']];
 let _pumpSettingsAt = 0;
 function _pumpStages(r) {
@@ -8238,7 +8238,7 @@ function pumpRender(d) {
         const gv = r.give ? ` <small style="color:#f87171">віддано ${(r.give * 100).toFixed(0)}%</small>` : '';
         return `<tr><td>${tvSym(r.symbol)}</td><td>${_pumpStages(r)}</td><td>${_pumpBar(r.pre, '#fbbf24')}</td><td>${_pumpBar(r.exh, '#f87171')}</td>` +
             `<td style="font-family:monospace">${mv}${gv}</td><td style="font-family:monospace">${r.price != null ? fmtPriceJS(r.price) : '—'}</td><td>${_pumpParts(r)}</td></tr>`;
-    }).join('') : `<tr><td colspan="7" style="color:#8b93a7">${d.enabled === false ? 'Пампометр вимкнено' : 'Зараз монет у етапах пампу немає'}</td></tr>`;
+    }).join('') : `<tr><td colspan="7" style="color:#8b93a7">${d.enabled === false ? 'Фаза імпульсу вимкнена' : 'Зараз монет у етапах пампу немає'}</td></tr>`;
     const st = d.stats || {}, s = d.settings || {};
     const el = document.getElementById('pump-status');
     if (el) el.innerHTML = st.at ? `прохід #${st.pass} · ${_pcHM(st.at)} · монет ${st.coins} · надіслано в TG ${st.sent || 0}` + (Object.keys(st.errors || {}).length ? ` · <span style="color:#fbbf24">⚠ збій ${Object.keys(st.errors).length}</span>` : '') : 'перший прохід — на закритті найближчої 15m-свічки';
@@ -8295,7 +8295,7 @@ const _EXPORTS = [
   d: 'Епізоди заряду (напрямок Пружини → куди реально пішла ціна) і вистріли (рух 4/24 год після). Чи справджується LONG/SHORT, який показує Пружина.'},
  {g: '💰 Funding', t: '💰 Тінь входів «Funding — Моніторинг дисбалансу»', p: [], f: {csv: () => '/api/funding-watch/export?fmt=csv', json: () => '/api/funding-watch/export?fmt=json'},
   d: 'Кожен ВХІД монітора фандінгу (після ⚡ перед-сигналу і MSS на 15m): ціна входу, стоп за екстремумом, ціль 2R, бал, фандінг на вході і результат (ціль / стоп / дисбаланс знято / 24 год) у R. Щоб перевірити, чи працює стратегія «Extreme Funding Reversal».'},
- {g: '🎢 Пампометр', t: '🎢 Сигнали Пампометра з тінню', p: [], f: {csv: () => '/api/pump/export?fmt=csv', json: () => '/api/pump/export?fmt=json'},
+ {g: '🎢 Фаза імпульсу', t: '🎢 Сигнали Фази імпульсу з тінню', p: [], f: {csv: () => '/api/pump/export?fmt=csv', json: () => '/api/pump/export?fmt=json'},
   d: 'Кожен сигнал етапу (🟡 перед пампом, 🚀 старт, 🔥 виснаження): час, монета, бал, ціна, рух від бази і результат тіні (перед/старт: +5% раніше −3% за 24 год; виснаження: −3% раніше +3% за 12 год).'},
  {g: '🌀 Пружина / 🔱 QM', t: '🔱 Сигнали Quasimodo', p: [], f: {csv: () => '/api/quasimodo/export?fmt=csv', json: () => '/api/quasimodo/export?fmt=json'},
   d: 'Тіньовий журнал кожного сигналу QM: монета, джерело, Score і розклад, рівні, ворота, результат (+2R / −1R / без руху, TP1). Для оцінки самої стратегії QM.'},
@@ -20013,7 +20013,7 @@ function _fwSqzStruct(q, side) {
     if (v.ext == null) return '<span style="color:#6b7280">⏳ 15m</span>';
     const pm = q.pump || null;
     const a = [`<span title="${side === 'SHORT' ? 'вершина' : 'дно'} сквізу (стоп — за нею)">${side === 'SHORT' ? '⤒' : '⤓'} ${fmtPriceJS(v.ext)} · ${v.no_ext || 0} св.</span>`];
-    if (pm) a.push(`<span style="color:${q.exh_src === 'pump' ? '#f472b6' : '#8b93a7'}" title="Пампометр: етап ${pm.stage || '—'}, бал виснаження ${pm.exh != null ? pm.exh : '—'}">🎢 ${pm.exh != null ? pm.exh : '—'}</span>`);
+    if (pm) a.push(`<span style="color:${q.exh_src === 'pump' ? '#f472b6' : '#8b93a7'}" title="Фаза імпульсу: етап ${pm.stage || '—'}, бал виснаження ${pm.exh != null ? pm.exh : '—'}">🎢 ${pm.exh != null ? pm.exh : '—'}</span>`);
     a.push(v.mss ? `<span style="color:#4ade80" title="злам 15m за рівнем">✓ злам ${fmtPriceJS(v.mss_level)}</span>`
         : `<span style="color:#6b7280" title="вхід — закриття 15m ${side === 'SHORT' ? 'нижче' : 'вище'} рівня">злам ${v.mss_level != null ? fmtPriceJS(v.mss_level) : '—'}</span>`);
     return a.join(' · ');
@@ -20048,7 +20048,7 @@ function _fwSnapHTML(tr, sym) {
     const f = (k, v) => `<span class="fw-sn-i"><span>${k}</span><b>${v}</b></span>`;
     const pt = x => x ? `${_pcDM(x)} ${_pcHM(x)}` : '—';
     return `<div class="fw-sn">`
-        + `<div class="fw-sn-h">📸 ${sym ? tvSym(sym) + ' · ' : ''}${(tr.kind || sn.kind) === 'post' ? '<span style="color:#fbbf24" title="вхід продовження після зламу дисбалансу">📉 продовження</span> · ' : ''}${(tr.kind || sn.kind) === 'sqz' ? `<span style="color:#f472b6" title="вхід на виснаженні після сквізу">🚀 після сквізу${sn.exh_src === 'pump' ? ' · 🎢 Пампометр' : ''}</span> · ` : ''}<b style="color:${col}">${side === 'LONG' ? '▲' : '▼'} ${side}</b>`
+        + `<div class="fw-sn-h">📸 ${sym ? tvSym(sym) + ' · ' : ''}${(tr.kind || sn.kind) === 'post' ? '<span style="color:#fbbf24" title="вхід продовження після зламу дисбалансу">📉 продовження</span> · ' : ''}${(tr.kind || sn.kind) === 'sqz' ? `<span style="color:#f472b6" title="вхід на виснаженні після сквізу">🚀 після сквізу${sn.exh_src === 'pump' ? ' · 🎢 Фаза імпульсу' : ''}</span> · ` : ''}<b style="color:${col}">${side === 'LONG' ? '▲' : '▼'} ${side}</b>`
         + ` · <b>${pt(sn.t)}</b> · ціна <b style="font-family:monospace">${fmtPriceJS(sn.price)}</b> · ${res}`
         + `${rr != null ? ` · <b style="color:${rr >= 0 ? '#4ade80' : '#f87171'}">${rr >= 0 ? '+' : ''}${rr.toFixed(2)}R</b>` : ''}</div>`
         + `<div class="fw-sn-g">`
@@ -20078,7 +20078,7 @@ function _fwDetail(r, cols) {
                  brk: 'дисбаланс знято без сквізу, ціна пішла за натовпом — далі ↩ відкат проти тренду ≥ 1·ATR(15m)',
                  pull: 'далі — ⚡ вхід продовження: закриття 15m за рівнем зламу відкату, стоп за вершиною відкату',
                  pentry: 'тінь веде вхід продовження до цілі 2R / стопу (≤ 24 год)',
-                 sqz: 'сквіз пройшов без нас — далі 🔥 виснаження: вершина ≥3 свічки 15m не оновлюється, Пампометр не каже «рух живий»',
+                 sqz: 'сквіз пройшов без нас — далі 🔥 виснаження: вершина ≥3 свічки 15m не оновлюється, Фаза імпульсу не каже «рух живий»',
                  sexh: 'далі — ⚡ вхід на виснаженні: закриття 15m за рівнем зламу, стоп за вершиною сквізу',
                  sentry: 'тінь веде вхід на виснаженні до цілі 2R / стопу (≤ 24 год)'}[r.stage];
     if (r.sqz) see.unshift(`🚀 <b>Після сквізу</b>: фандінг знявся, а ціна від входу в моніторинг пішла ${_fwPct(-(r.sqz.move || 0))} ПРОТИ натовпу — сквіз пройшов без нас. Натовп ${r.crowd} ліквідовано; шукаємо <b>${r.side}</b> на виснаженні руху (стоп за ${r.side === 'SHORT' ? 'вершиною' : 'дном'} сквізу, ціль 2R).`);
@@ -20158,11 +20158,11 @@ function _fwRiskVal() {
     return isFinite(v) && v >= 0 ? {max_risk_pct: v} : {};
 }
 function _fwPrePump(p) {
-    // 🎢 28.12: етап Пампометра ще ДО моніторингу (монета лише в сканері)
+    // 🎢 28.12: етап Фази імпульсу ще ДО моніторингу (монета лише в сканері)
     if (!p || !p.stage) return '';
     const m = {pre: ['🟡', 'перед пампом', p.pre], ignite: ['🚀', 'памп стартував', null], pump: ['📈', 'памп іде', null],
                exhaust: ['🔥', 'памп виснажується', p.exh], drop: ['📉', 'памп скинуто', null]}[p.stage];
-    return m ? `<span title="🎢 Пампометр: ${m[1]}${m[2] != null ? ' · бал ' + Math.round(m[2]) : ''}">${m[0]}</span>` : '';
+    return m ? `<span title="🎢 Фаза імпульсу: ${m[1]}${m[2] != null ? ' · бал ' + Math.round(m[2]) : ''}">${m[0]}</span>` : '';
 }
 async function fwSaveFlags() {
     const g = id => { const el = document.getElementById(id); return el ? el.checked : true; };
@@ -20257,11 +20257,11 @@ function _fwNextCell(ms) {
     // текст малює глобальний 1с-тікер (.ff-fundnext) — HTML рядка стабільний, полл його не перебудовує
     return `<span class="ff-fundnext fw-next" data-next="${ms}"></span>`;
 }
-// 🎢 23.12: етап Пампометра в рядку Funding-монітора
+// 🎢 23.12: етап Фази імпульсу в рядку Funding-монітора
 const _FW_PUMP = {pre: ['🟡', 'перед пампом', '#fbbf24'], ignite: ['🚀', 'старт пампу', '#4ade80'], pump: ['📈', 'памп іде', '#4ade80'],
                   exhaust: ['🔥', 'виснаження', '#f87171'], drop: ['📉', 'розворот', '#94a3b8']};
 function _fwPumpCell(p) {
-    if (!p || !_FW_PUMP[p.stage]) return '<span style="color:#6b7280" title="Пампометр не бачить етапу пампу">—</span>';
+    if (!p || !_FW_PUMP[p.stage]) return '<span style="color:#6b7280" title="Фаза імпульсу не бачить етапу пампу">—</span>';
     const [ic, nm, col] = _FW_PUMP[p.stage];
     const v = p.stage === 'pre' || p.stage === 'ignite' ? p.pre : p.exh;
     const tip = nm + (p.move != null ? ` · рух від бази ${p.move > 0 ? '+' : ''}${Number(p.move).toFixed(1)}%` : '') + ((p.parts || []).length ? ' · ' + p.parts.join(' · ') : '');

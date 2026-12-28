@@ -843,7 +843,7 @@ def info_qm_tg_subscribers():
 
 
 def info_pump_subscribers():
-    """🎢 Пампометр (23.12): [chat_id] — АКТИВНІ користувачі з Telegram, правом
+    """🎢 Фаза імпульсу (23.12): [chat_id] — АКТИВНІ користувачі з Telegram, правом
     🛡 `sec_signals` (адмін — завжди) і тумблером кабінету `prefs['notify_pump']`."""
     s = get_session()
     try:
@@ -2363,7 +2363,7 @@ def register_auth_routes(app):
             'bot': 'так' if _bot_ok else 'ні (лише інфосайт)', 'access': access, 'access_ts': access_ts,
             'ntf_btc': bool(_prefs.get('notify_btc')), 'ntf_fnd': bool(_prefs.get('notify_funding')),
             'ntf_paper': bool(_prefs.get('notify_paper_close', True)),
-            # 🎢 23.12: Пампометр → Telegram особисто (деф. вимк.)
+            # 🎢 23.12: Фаза імпульсу → Telegram особисто (деф. вимк.)
             'ntf_pump': bool(_prefs.get('notify_pump')),
             # 💰 23.12: дубль таблиці Funding-моніторингу на головній інфосайту (деф. вимк.)
             'fund_show': bool(((_prefs.get('info') or {}).get('fund_show')) or False),

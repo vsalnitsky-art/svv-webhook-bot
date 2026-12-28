@@ -167,7 +167,7 @@ def test_bot_page_candidate_toggle():
     assert 'id="fw-early-filter"' in sm and "early_filter: g('fw-early-filter')" in sm
     assert 'fw-pre-chip${x.cand' in sm
     fl = _rd('web', 'flask_app.py')
-    assert "'paper', 'early', 'early_filter')" in fl
+    assert "'paper', 'early', 'early_filter', 'max_risk_pct')" in fl
     print('✓ бот: перемикач «лише кандидати»')
 
 

@@ -735,8 +735,8 @@ def render_cabinet(c, info_url):
                '<div id="grps" class="note">⏳ …</div><div id="grpb" class="btns"></div>'
                '<div id="grpm" class="cab-msg"></div></section>')
     if c.get('fund_ok'):
-        # 🎢 23.12: Пампометр — етапи «перед пампом» / «виснаження» особисто в Telegram
-        ntf += ('<section class="card" id="pump"><div class="card-h">🎢 Пампометр<span class="r">Telegram</span></div>'
+        # 🎢 23.12: Фаза імпульсу — етапи «перед пампом» / «виснаження» особисто в Telegram
+        ntf += ('<section class="card" id="pump"><div class="card-h">🎢 Фаза імпульсу<span class="r">Telegram</span></div>'
                 '<div class="cab-row"><div class="t"><b>🟡 Перед пампом · 🚀 старт · 🔥 виснаження</b>'
                 '<small>Особисте повідомлення, коли монета входить у ці етапи.</small></div>'
                 f'<label class="sw"><input type="checkbox" id="npump" {"checked" if c.get("ntf_pump") else ""} onchange="savepump()"><span class="tr"></span></label></div>'

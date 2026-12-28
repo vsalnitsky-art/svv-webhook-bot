@@ -69,3 +69,14 @@ if __name__ == '__main__':
     for k, v in list(globals().items()):
         if k.startswith('test_'):
             v(); print('ok', k)
+
+
+def test_bot_name_matches_infosite():
+    """28.12: на сторінках бота і в кабінеті — та сама назва, що на інфосайті."""
+    for f in ('templates/smart_money.html', 'web/admin_pages.py'):
+        t = open(os.path.join(os.path.dirname(__file__), f), encoding='utf-8').read()
+        assert 'Пампометр' not in t and 'Фаза імпульсу' in t, f
+
+
+if __name__ == '__main__':
+    test_bot_name_matches_infosite(); print('ok name')

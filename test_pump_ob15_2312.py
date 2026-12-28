@@ -130,7 +130,7 @@ class PumpTests(unittest.TestCase):
         self.assertIn('"<td>" + fndPump(r.pump) + "</td>"', js)
         html = open('infosite/index.html', encoding='utf-8').read()
         self.assertNotIn('pmp-card', html)
-        self.assertIn('>Пампометр</th>', html)
+        self.assertIn('>Фаза імпульсу</th>', html)
         fa = open('web/flask_app.py', encoding='utf-8').read()
         self.assertIn("init_pump_radar", fa)
         self.assertIn("r['pump'] = pv.get(r['symbol'])", fa)
