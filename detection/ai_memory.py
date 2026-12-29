@@ -94,6 +94,7 @@ _CLASSES = (
     ('btc_climax', ('🌋 BTC',)),
     ('charge', ('монета не в роботі ШІ',)),
     ('context', ('🧭 контекст',)),
+    ('decision', ('🧠 Decision проти',)),
 )
 # ворота, які пам'ять може зняти (власні фільтри якості ШІ). Захисні — ні.
 OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off',
@@ -104,14 +105,14 @@ OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off
 # 27.12: 'banner' — з NEVER у OVERRIDABLE. Тінь 22.11–27.12: точки, які ворота
 # банерів ВІДСІКАЛИ (VSV Forecast проти угоди), дали +0.41R (75), а пропущені
 # (за банером) −0.27R (84). Тепер пам'ять знімає ці ворота, коли факти це доводять.
-NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst')
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst', 'decision')
 CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
             'discharge': '💥 розряд не підтверджено', 'conf': '🎯 впевненість', 'flip': 'перевертання',
             'charge': 'заряд', 'chase': '🏃 погоня за рухом BTC', 'cooldown': '⏸ пауза після збитку', 'burst': '🧲 пачка однобічних входів', 'btc_climax': '🌋 BTC уже дав кульмінацію',
-            'context': '🧭 контекст до сигналу',
+            'context': '🧭 контекст до сигналу', 'decision': '🧠 Decision проти угоди',
             'other': 'інше'}
 
 

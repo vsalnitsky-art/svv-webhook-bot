@@ -741,9 +741,10 @@
   function utPaperExtrasPaint() {
     var rl = PP.book === "real", src = ppSrc();
     var own = !TR.is_admin && !IW.isAdmin && (rl ? !!(UT.d && UT.d.has_key) : src === "own");
-    var hasOwn = !TR.is_admin && !IW.isAdmin && (rl ? !!(UT.d && UT.d.has_key) : ppSources().indexOf("own") >= 0);
     var ob = $("#ut-open-paper");
-    if (ob) { ob.style.display = hasOwn ? "" : "none"; ob.style.visibility = own ? "visible" : "hidden"; }
+    /* 29.12: на «Бот» блок відкриття НЕ тримає місце — інакше в шапці P&L з'являвся
+       порожній рядок (блок переносився на другий рядок шапки невидимим). */
+    if (ob) { ob.style.display = own ? "" : "none"; ob.style.visibility = ""; }
     var lg = $("#pp-log-slot");
     if (lg) {
       var html = (own && UT.d && $("#pp-card.pp-docked")) ? utLogBlock(UT.d) : "";

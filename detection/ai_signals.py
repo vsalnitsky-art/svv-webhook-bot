@@ -62,6 +62,11 @@ AI_DEFAULTS = {
     # зачеплено, ціна не втекла на ctx_wait_run_r R у бік угоди, сценарій не зламано.
     'ctx_wait': True,
     'ctx_wait_min': 240,
+    # 🧠 29.12 (кейс ZEC): банер рішення (Decision Center) СИЛЬНО проти угоди
+    # (протилежний бік ≥ dec_against_min %) → вхід ШІ не відкриваємо. Захисні ворота:
+    # пам'ять їх не знімає.
+    'dec_gate': True,
+    'dec_against_min': 70,
     'ctx_wait_run_r': 1.0,
     'allow_long': True,
     'allow_short': True,
@@ -376,7 +381,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait'):
+              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -438,7 +443,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('burst_max', 0, 50, int), ('burst_min', 1, 240, int),
                             ('btc_climax_h', 0.0, 24.0, float),
                             ('ctx_rev_min', 0, 3, int), ('ctx_brk_max', 0, 3, int),
-                            ('ctx_wait_min', 10, 1440, int), ('ctx_wait_run_r', 0.2, 5.0, float)):
+                            ('ctx_wait_min', 10, 1440, int), ('ctx_wait_run_r', 0.2, 5.0, float),
+                            ('dec_against_min', 50, 100, int)):
         if k in r:
             try:
                 s[k] = cast(max(lo, min(hi, float(r[k]))))
@@ -734,6 +740,41 @@ def pre_context(side: str, bars1h, btc1h=None) -> Optional[Dict]:
 
 
 CTX_WAIT_PREFIX = '🧭 контекст'
+DEC_GATE_PREFIX = '🧠 Decision проти'
+
+
+def dec_view(dec) -> Optional[Dict]:
+    """🧠 29.12 Банер рішення по монеті → {side, p} (p — % переможного боку). ЧИСТА.
+    NEUTRAL / немає ймовірностей → None."""
+    if not isinstance(dec, dict):
+        return None
+    reco = str(dec.get('recommended') or '').upper()
+    if reco not in ('LONG', 'SHORT'):
+        return None
+    try:
+        p = float(dec.get('prob_long') if reco == 'LONG' else dec.get('prob_short'))
+    except (TypeError, ValueError):
+        return None
+    if p <= 1.0:
+        p *= 100.0
+    return {'side': reco, 'p': round(p, 1)}
+
+
+def dec_block(side: str, dec, s: Dict) -> str:
+    """🧠 Ворота «Decision проти» (29.12, кейс ZEC: банер LONG 72% «сильний», а ШІ
+    відкрив SHORT). ЧИСТА. '' = вхід дозволено. Банер рішення протилежний угоді з
+    силою ≥ `dec_against_min` → ні. Немає вердикту / нейтраль → не блокує."""
+    if not (s or {}).get('dec_gate', True):
+        return ''
+    v = dec_view(dec)
+    sd = str(side).upper()
+    if not v or v['side'] == sd:
+        return ''
+    mn = float((s or {}).get('dec_against_min', 70))
+    if v['p'] >= mn:
+        return (f"{DEC_GATE_PREFIX}: банер рішення {v['side']} {v['p']:.0f}% "
+                f"(≥ {mn:.0f}%), а вхід {sd}")
+    return ''
 
 
 def ctx_wait_new(S: str, sc_res: Dict, px, stop, now: float, why: str) -> Optional[Dict]:
@@ -808,7 +849,7 @@ def ctx_block(scen_key: str, ctx: Optional[Dict], s: Dict) -> str:
 def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
                            discharge=None, scen_key='', learned=None, knn_ok=False,
                            banner=None, btc_move=None, loss_t=None, open_sides=None,
-                           btc_cl=None, ctx=None) -> tuple:
+                           btc_cl=None, ctx=None, dec=None) -> tuple:
     """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
     Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
     КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
@@ -821,7 +862,7 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
         why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
                              discharge=discharge, scen_key=scen_key, skip=skip, banner=banner,
                              btc_move=btc_move, loss_t=loss_t, open_sides=open_sides,
-                             btc_cl=btc_cl, ctx=ctx)
+                             btc_cl=btc_cl, ctx=ctx, dec=dec)
         if not why:
             return '', notes
         cls = m.block_class(why)
@@ -842,7 +883,7 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
                    discharge: Optional[Dict] = None, scen_key: str = '',
                    skip=(), banner: Optional[Dict] = None, btc_move=None, loss_t=None,
-                   open_sides=None, btc_cl=None, ctx=None) -> str:
+                   open_sides=None, btc_cl=None, ctx=None, dec=None) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -861,6 +902,9 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
         cxb = ctx_block(scen_key, ctx, s)
         if cxb:
             return cxb
+    dcb = dec_block(sd, dec, s)
+    if dcb:
+        return dcb
     bb = banner_block(sd, banner)
     if bb:
         return bb
@@ -1881,7 +1925,14 @@ def vdir_stats(recs: List[Dict]) -> Dict:
             'cwf': agg([r for r in rs if r.get('tf') == 'cwf']),
             'cwd': agg([r for r in rs if r.get('tf') == 'cwd']),
             'cwf_e1': agg([r for r in rs if r.get('tf') == 'cwf' and r.get('scen') == 'E1']),
-            'cwf_e2': agg([r for r in rs if r.get('tf') == 'cwf' and r.get('scen') == 'E2'])}
+            'cwf_e2': agg([r for r in rs if r.get('tf') == 'cwf' and r.get('scen') == 'E2']),
+            # 🔁 29.12 (кейс ZEC): E1 ЗА старшим трендом (ворота 🧭 його відхилили) — вхід
+            # одразу; окремо — коли ще й банер рішення сильно (≥ 70%) за угодою.
+            # ⚠️ Вигідно на тіні → правило контексту для E1 треба виправити.
+            'cwo_e1': agg([r for r in rs if r.get('tf') == 'cwo' and r.get('scen') == 'E1']),
+            'cwo_e1_dec': agg([r for r in rs if r.get('tf') == 'cwo' and r.get('scen') == 'E1'
+                               and r.get('dec_side') == r.get('side')
+                               and float(r.get('dec_p') or 0) >= 70])}
 
 
 def dis_shadow_stats(recs: List[Dict]) -> Dict:
@@ -4261,6 +4312,12 @@ class AiEngine:
         opp = 'SHORT' if side == 'LONG' else 'LONG'
         base = {'S': S, 't': int(now), 'px': w['px0'], 'edge': None, 'last': 0.0, 'mfe': 0.0,
                 'mae': 0.0, 'scen': w.get('scen'), 'point': w['point'], 'why': w.get('why')}
+        try:
+            dv = dec_view(self.decision_for(S, now))
+        except Exception:
+            dv = None
+        if dv:
+            base['dec_side'], base['dec_p'] = dv['side'], dv['p']
         self._shadow_add(dict(base, key=f"{w['point']}|cwo", side=side, tf='cwo'))
         self._shadow_add(dict(base, key=f"{w['point']}|cwf", side=opp, tf='cwf'))
 
@@ -6107,16 +6164,50 @@ class AiEngine:
         osd = getattr(self, '_ai_open_sides', None) or []
         bc = self.btc_climax(now) if float(s.get('btc_climax_h') or 0) > 0 else None
         cx = self.pre_context(S, side, now) if (S and s.get('ctx_gate', True)) else None
+        # 🧠 Decision рахується лише для точки, яку пустив мозок (важкий розрахунок)
+        dc = (self.decision_for(S, now) if (S and s.get('dec_gate', True)
+                                            and (brain or {}).get('ok')) else None)
         if not self._mem_on(s):
             return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                   rdy=rdy, discharge=discharge, scen_key=scen_key,
                                   banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                  btc_cl=bc, ctx=cx), []
+                                  btc_cl=bc, ctx=cx, dec=dc), []
         return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                       rdy=rdy, discharge=discharge, scen_key=scen_key,
                                       learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
                                       banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                      btc_cl=bc, ctx=cx)
+                                      btc_cl=bc, ctx=cx, dec=dc)
+
+    DEC_TTL = 90.0
+
+    def decision_for(self, S, now: Optional[float] = None) -> Optional[Dict]:
+        """🧠 Вердикт банера рішення по монеті (29.12) — той самий
+        `TradeManager.compute_decision(force=True)`, що банер над графіком.
+        Кеш DEC_TTL на монету; помилка → None (ворота не блокують)."""
+        now = self._clock() if now is None else now
+        S = str(S or '').upper()
+        if not S:
+            return None
+        cache = self.__dict__.setdefault('_dec_cache', {})
+        hit = cache.get(S)
+        if hit and now - hit[0] < self.DEC_TTL:
+            return hit[1]
+        r = None
+        try:
+            tm = self._tm_get()
+            if tm is not None:
+                px = tm._get_current_price(S)
+                if px:
+                    try:
+                        r = tm.compute_decision(S, float(px), force=True)
+                    except TypeError:
+                        r = tm.compute_decision(S, float(px))
+        except Exception:
+            r = None
+        if len(cache) > 300:
+            cache.clear()
+        cache[S] = (now, r)
+        return r
 
     def pre_context(self, S, side, now: Optional[float] = None) -> Optional[Dict]:
         """🧭 Контекст до сигналу (27.12): закриті 1h-свічки монети і BTC з кешу рушія

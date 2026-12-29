@@ -20,7 +20,7 @@ def test_nodes_move_not_copied():
     assert 'cur !== "set"' in s
 
 def test_assets_bumped():
-    assert 'app.js?v=417' in _r('infosite/index.html')
+    assert 'app.js?v=418' in _r('infosite/index.html')
     assert 'style.css?v=408' in _r('templates/base.html')
 
 if __name__ == '__main__':
