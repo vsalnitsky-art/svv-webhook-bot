@@ -38,7 +38,7 @@ class _Mkt:
         self.logs = []
 
     def eng(self, db=None):
-        return fw.FundingWatch(
+        e = fw.FundingWatch(
             db, get_symbols=lambda: list(self.syms),
             tickers=lambda: {'ABCUSDT': {'rate': self.rate, 'price': self.px, 'oi': self.oi,
                                          'mark': self.px * 0.998, 'index': self.px,
@@ -46,6 +46,8 @@ class _Mkt:
             fetch_bars=lambda S: list(self.bars), fetch_ls=lambda S: {'buy': 0.35},
             fetch_fhist=lambda S: [-0.01] * 100 + [-0.5, -1.0], threshold=lambda: -1.0,
             log=lambda *a, **k: self.logs.append(a[2]))
+        e._settings['ext_short'] = False   # 29.12: окремий сценарій «📉 SHORT за фандінгом» — свій тест
+        return e
 
 
 def _run(e, mk, n, fn=None):

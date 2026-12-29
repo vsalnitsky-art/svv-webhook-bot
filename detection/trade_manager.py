@@ -2946,7 +2946,7 @@ class TradeManager:
         if _ai and self._ai_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
-        if (_ai or _sbk) and self._ai_lock_tick(symbol, pos, current_price, False, _lo, _hi):
+        if (_ai or (_sbk and self._sbk_lock(pos))) and self._ai_lock_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🔱 QM (13.12): до TP-1 — лише SL / TP-1; після TP-1 — трейл ШІ.
         if _qm and self._qm_trail_tick(symbol, pos, current_price, False, _lo, _hi):
@@ -3678,7 +3678,7 @@ class TradeManager:
         if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
-        if (_ai or _sbk) and self._ai_lock_tick(symbol, pos, current_price, True, _lo, _hi):
+        if (_ai or (_sbk and self._sbk_lock(pos))) and self._ai_lock_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _qm and self._qm_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
@@ -7337,6 +7337,15 @@ class TradeManager:
             return bool(pos) and not pos.get('manual_mode') and isinstance(pos.get('sbk'), dict)
         except Exception:
             return False
+
+    @staticmethod
+    def _sbk_lock(pos) -> bool:
+        """🌀 29.12: 🔒 фіксація для «пробою з накопичення» — лише якщо увімкнена при вході
+        (за історією бірж вона з'їдала перевагу: +1.29 % → +0.13 %). Старі угоди без поля — як було."""
+        try:
+            return bool((pos.get('sbk') or {}).get('lock', True))
+        except Exception:
+            return True
 
     def _sbk_time_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool) -> bool:
         """🌀 Вихід за часом угоди «пробій із накопичення» (як у перевірці: 24 год)."""

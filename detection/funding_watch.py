@@ -95,6 +95,12 @@ SQZ_SEC = 48 * 3600        # після сквізу ведемо ≤ 48 год 
 SQZ_PUMP_EXH = 65          # бал «🔥 виснаження» Фази імпульсу, що підтверджує вершину
 IGNORE_SEC = 24 * 3600   # 22.12: видалена вручну монета не повертається 24 год          # стан у БД — раз на 2 хв (рестарт не починає все спочатку)
 PRE_KEEP_SEC = 24 * 3600   # до моніторингу: історія 24 год (1-хв — остання година, далі раз на 5 хв)
+# 📉 29.12: SHORT на глибокому від'ємному фандінгу — за історією бірж (136 монет, рік):
+# фандінг ≤ −0.5 % → ціна за 24 год у середньому −3.3 %, обидві половини року.
+EXT_RATE = 0.5             # фандінг ≤ −0.5 %
+EXT_COOLDOWN_SEC = 48 * 3600
+EXT_LOOK_BARS = 32         # стоп за максимумом 8 год 15m
+EXT_STOP_MAX_PCT = 5.0     # …але не далі 5 % від входу
 DB_KEY = 'funding_watch_v1'
 DB_SETTINGS = 'funding_watch_settings'
 
@@ -719,7 +725,40 @@ def shadow_stats(rows: List[Dict]) -> Dict:
 
 def shadow_by_kind(rows: List[Dict]) -> Dict:
     """22.12: тінь окремо — 'main' (проти натовпу) і 'post' (після зламу, за натовпом)."""
-    return {k: shadow_stats([r for r in rows if (r.get('kind') or 'main') == k]) for k in ('main', 'post', 'sqz')}
+    return {k: shadow_stats([r for r in rows if (r.get('kind') or 'main') == k])
+            for k in ('main', 'post', 'sqz', 'ext')}
+
+
+def ext_signal(rate, last_t, now: float, thr: float = EXT_RATE,
+               cooldown: float = EXT_COOLDOWN_SEC) -> bool:
+    """📉 29.12: фандінг ≤ −thr % і попередній такий вхід по монеті ≥ 48 год тому."""
+    r = _f(rate)
+    if r is None or thr <= 0 or r > -thr:
+        return False
+    return not last_t or now - float(last_t) >= cooldown
+
+
+def ext_plan(price, bars: List[Dict]) -> Optional[Dict]:
+    """📉 SHORT: стоп = максимум останніх 8 год (32 закриті 15m) + 0.1·ATR,
+    але не далі EXT_STOP_MAX_PCT від входу; ціль 2R. Без свічок — стоп 5 %."""
+    px = _f(price)
+    if not px or px <= 0:
+        return None
+    cap = px * (1 + EXT_STOP_MAX_PCT / 100.0)
+    sl = cap
+    bs = (bars or [])[-EXT_LOOK_BARS:]
+    if len(bs) >= 15:
+        trs = [max(b['h'] - b['l'], abs(b['h'] - a['c']), abs(b['l'] - a['c']))
+               for a, b in zip(bs[-15:-1], bs[-14:])]
+        atr = sum(trs) / len(trs) if trs else 0.0
+        hi = max(b['h'] for b in bs) + SL_ATR_BUF * atr
+        if hi > px:
+            sl = min(hi, cap)
+    risk = sl - px
+    if risk <= 0:
+        return None
+    return {'entry': px, 'sl': sl, 'tp': px - TARGET_R * risk, 'risk_pct': risk / px * 100.0,
+            'kind': 'ext', 'sl_src': 'hi8h' if sl < cap - 1e-12 else 'cap5'}
 
 
 # ── 📉 ПІСЛЯ ЗЛАМУ: продовження руху за натовпом (22.12) ───────────────────
@@ -911,7 +950,8 @@ class FundingWatch:
         self._settings = {'enabled': True, 'show_min_pct': SHOW_MIN_PCT,
                           'main_sides': list(MAIN_SIDES), 'post_sides': list(POST_SIDES),
                           'sqz_sides': list(SQZ_SIDES), 'paper': True, 'early': True,
-                          'early_filter': True, 'max_risk_pct': MAX_RISK_PCT}
+                          'early_filter': True, 'max_risk_pct': MAX_RISK_PCT,
+                          'ext_short': True, 'ext_rate': EXT_RATE}
         self._stats = {'tick_at': 0.0, 'sample_at': 0.0, 'bars_at': 0.0, 'errors': 0,
                        'last_err': '', 'added': 0}
         self._last_sample = 0.0
@@ -934,7 +974,8 @@ class FundingWatch:
             if isinstance(s, dict):
                 self._settings.update({k: v for k, v in s.items()
                                        if k in ('enabled', 'show_min_pct', 'main_sides', 'post_sides', 'sqz_sides',
-                                                'paper', 'early', 'early_filter', 'max_risk_pct')})
+                                                'paper', 'early', 'early_filter', 'max_risk_pct',
+                                                'ext_short', 'ext_rate')})
         except Exception:
             pass
         try:
@@ -1084,6 +1125,12 @@ class FundingWatch:
     def max_risk(self) -> float:
         return max(0.0, _f(self._settings.get('max_risk_pct'), MAX_RISK_PCT))
 
+    def ext_on(self) -> bool:
+        return bool(self._settings.get('ext_short', True))
+
+    def ext_rate(self) -> float:
+        return max(0.05, _f(self._settings.get('ext_rate'), EXT_RATE))
+
     def show_min(self) -> float:
         return max(0.0, _f(self._settings.get('show_min_pct'), SHOW_MIN_PCT))
 
@@ -1097,13 +1144,17 @@ class FundingWatch:
         for k in ('main_sides', 'post_sides', 'sqz_sides'):
             if k in (patch or {}) and isinstance(patch[k], (list, tuple)):
                 self._settings[k] = [x for x in ('LONG', 'SHORT') if x in patch[k]]
-        for k in ('enabled', 'paper', 'early', 'early_filter'):
+        for k in ('enabled', 'paper', 'early', 'early_filter', 'ext_short'):
             if k in (patch or {}):
                 self._settings[k] = bool(patch[k])
         if 'max_risk_pct' in (patch or {}):
             v = _f(patch['max_risk_pct'])
             if v is not None:
                 self._settings['max_risk_pct'] = round(min(50.0, max(0.0, v)), 2)
+        if 'ext_rate' in (patch or {}):
+            v = _f(patch['ext_rate'])
+            if v is not None:
+                self._settings['ext_rate'] = round(min(10.0, max(0.05, abs(v))), 3)
         if 'show_min_pct' in (patch or {}):
             v = _f(patch['show_min_pct'])
             if v is not None:
@@ -1311,6 +1362,11 @@ class FundingWatch:
                         c.pop('px_lo', None)
                         c.pop('px_hi', None)
                     continue
+                if c['samples']:
+                    try:
+                        self._ext_tick(S, c, now)       # 📉 29.12: окремо від етапів
+                    except Exception as e:
+                        bad[S] = f'ext {type(e).__name__}: {e}'[:160]
                 if c['stage'] in DONE or not c['samples']:
                     continue
                 if not c.get('promoted') and (not self.early_on() or not self._is_cand(c, now)):
@@ -1633,6 +1689,52 @@ class FundingWatch:
             why += f' · вхід {plan["entry"]:.6g}, стоп {plan["sl"]:.6g}, ціль {plan["tp"]:.6g}'
         self._set_stage(c, nxt, now, why)
 
+    # ── 📉 29.12: SHORT на глибокому від'ємному фандінгу ───────────────────
+    def _ext_tick(self, S, c, now):
+        m = metrics(c['samples'], now)
+        px = _f(m.get('price'))
+        e = c.get('ext')
+        if e and not e.get('res') and px:
+            rr = result_r('SHORT', e, px)
+            e['mfe_r'] = max(e.get('mfe_r') or 0.0, rr or 0.0)
+            e['r'] = rr
+            res = None
+            if px >= e['sl']:
+                res, xp = 'sl', e['sl']
+            elif px <= e['tp']:
+                res, xp = 'tp', e['tp']
+            elif now - (e.get('t') or now) >= SHADOW_SEC:
+                res, xp = 'time', px
+            if res:
+                e.update(res=res, r=result_r('SHORT', e, xp), exit=xp, exit_t=now)
+                self._shadow.append(dict(e, symbol=S, side='SHORT', snap=None))
+                self._shadow = self._shadow[-SHADOW_MAX:]
+                self._ev(c, now, c['stage'], f'📉 SHORT за фандінгом: тінь {res} · {e["r"]:+.2f}R')
+                self._dirty = True
+            return
+        if not self.ext_on():
+            return
+        rate = m.get('rate')
+        if not ext_signal(rate, (e or {}).get('t'), now, self.ext_rate()):
+            return
+        plan = ext_plan(px, c.get('bars') or [])
+        if not plan:
+            return
+        c['ext'] = dict(plan, t=now, rate=rate, mfe_r=0.0)
+        self._stats['ext_signals'] = self._stats.get('ext_signals', 0) + 1
+        why = (f'📉 SHORT за фандінгом {rate:+.3f}% ≤ −{self.ext_rate():g}% · вхід {plan["entry"]:.6g} · '
+               f'стоп {plan["sl"]:.6g} (−{plan["risk_pct"]:.2f}%) · ціль {plan["tp"]:.6g}')
+        self._ev(c, now, c['stage'], why)
+        self._dirty = True
+        self._persist_at = 0
+        if self.paper_on():
+            self._to_trade.append((S, 'SHORT', dict(c['ext']), 'ext'))
+        try:
+            self._log(S, 'fund_stage', f'💰 Funding: {why}', side='SHORT', source='FUND',
+                      extra={'stage': 'ext'})
+        except Exception:
+            pass
+
     def _trade_flush(self, now):
         with self._lock:
             jobs, self._to_trade = self._to_trade, []
@@ -1646,7 +1748,12 @@ class FundingWatch:
             self._stats['paper_' + st] = self._stats.get('paper_' + st, 0) + 1
             with self._lock:
                 c = self._coins.get(S)
-                if c and c.get('trade') and c['trade'].get('t') == tr.get('t'):
+                if c and kind == 'ext' and (c.get('ext') or {}).get('t') == tr.get('t'):
+                    c['ext']['paper'] = st
+                    if res.get('reason'):
+                        c['ext']['paper_why'] = res['reason']
+                    self._dirty = True
+                elif c and c.get('trade') and c['trade'].get('t') == tr.get('t'):
                     c['trade']['paper'] = st
                     if res.get('reason'):
                         c['trade']['paper_why'] = res['reason']
@@ -1732,7 +1839,7 @@ class FundingWatch:
                              'entry_thr': c.get('entry_thr'), 'm': m, 'fh': v.get('fh') or {},
                              'st': v.get('st') or {}, 'vv': v.get('vv') or {},
                              'sc': v.get('sc') or {}, 'ls': c.get('ls'),
-                             'trade': c.get('trade'), 'events': c.get('events') or [],
+                             'trade': c.get('trade'), 'ext': c.get('ext'), 'events': c.get('events') or [],
                              'vol24h': c.get('vol24h'), 'next_ms': c.get('next_ms'),
                              'f0': c.get('f0'), 'f0_t': c.get('f0_t'), 'fmax': c.get('fmax'),
                              'fmax_t': c.get('fmax_t'), 'promoted_at': c.get('promoted_at'),
@@ -1755,7 +1862,7 @@ class FundingWatch:
                 'main_sides': list(self.sides('main_sides')), 'post_sides': list(self.sides('post_sides')),
                 'sqz_sides': list(self.sides('sqz_sides')),
                 'show_min_pct': self.show_min(), 'pre': pre, 'pre_n': len(pre),
-                'paper': self.paper_on(), 'early': self.early_on(), 'early_filter': self.filter_on(), 'max_risk_pct': self.max_risk(),
+                'paper': self.paper_on(), 'early': self.early_on(), 'early_filter': self.filter_on(), 'max_risk_pct': self.max_risk(), 'ext_short': self.ext_on(), 'ext_rate': self.ext_rate(),
                 'stats': dict(self._stats), 'shadow': shadow_stats(sh), 'shadow_kind': shadow_by_kind(sh),
                 'shadow_last': sh[-8:][::-1], 'signals': sigs, 'server_now': now, 'stages': STAGE_UA,
                 'weights': WEIGHTS, 'running': bool(self._thread and self._thread.is_alive())}

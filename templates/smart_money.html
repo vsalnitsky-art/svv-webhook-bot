@@ -3261,6 +3261,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <label style="cursor:pointer" title="🌀 WATCHLIST: «😴 → ⏳ заряджається», стиснення 6–23 св., перше закриття 1h за 24-год коробкою в бік нахилу Пружини."><input type="checkbox" id="sbk-wl" onchange="sbkSave()"> 🌀 WATCHLIST</label>
                     <label style="cursor:pointer" title="🔭 Скан біржі: монета стала «🌀 заряджена», стиснення до 23 св., перше закриття 1h за коробкою (будь-який бік)."><input type="checkbox" id="sbk-scan" onchange="sbkSave()"> 🔭 скан</label>
                     <span title="Стоп — останній OB 15m у бік угоди + буфер (як в угод ШІ). Немає OB 15m — угоду не відкриваємо." style="color:#8b93a7">🛑 SL: OB 15m + буфер</span>
+                    <label title="29.12 (історія бірж, 180 днів): пробій береться лише коли відкритий інтерес за 4 год зріс більше ніж на N % (приток нових позицій). З фільтром +2 %: +1.29 % на угоду, 6 з 6 відрізків часу в плюсі; без нього ≈ 0. 0 = без фільтра.">📈 OI 4 год &gt; +<input type="text" inputmode="decimal" id="sbk-oi" onchange="sbkSave()" style="width:30px;background:#141821;color:#dde3ee;border:1px solid #2b2f36;border-radius:4px;font-size:0.7rem;text-align:center"> %</label>
+                    <label style="cursor:pointer" title="🔒 Фіксація прибутку на угодах пробою. За історією бірж вона з'їдала перевагу (+1.29 % → +0.13 %), тому ВИМКНЕНО: вихід — стоп за OB 15m або час."><input type="checkbox" id="sbk-lock" onchange="sbkSave()"> 🔒 фіксація</label>
                     <label title="Вихід за часом, годин.">⏱ вихід <input type="text" inputmode="numeric" id="sbk-hold" onchange="sbkSave()" style="width:34px;background:#141821;color:#dde3ee;border:1px solid #2b2f36;border-radius:4px;font-size:0.7rem;text-align:center"> год</label>
                     <span id="sbk-st" style="color:#8b93a7;font-family:monospace"></span>
                 </div>
@@ -20369,6 +20371,7 @@ function _fwPreLine() {
         + `<div class="spr-row"><label onclick="event.stopPropagation()" title="Алгоритм працює від появи монети в 💰 Funding Rate Scanner: накопичення / виснаження / вхід ДО порогу таблиці — монета одразу переходить у моніторинг"><input type="checkbox" id="fw-early" ${_fwMeta.early !== false ? 'checked' : ''} onchange="fwSaveFlags()"> ⚡ реагувати до порогу</label>`
         + `<label onclick="event.stopPropagation()" title="Повний аналіз (15m-свічки, історія фандінгу, етапи) до порогу таблиці — ЛИШЕ для кандидатів: сильно заряджені (Пружина заряджена / вистрілила, фандінг ≥ 0.5%) або ті, що розряджаються (памп стартував, фандінг поглиблюється, OI росте, ціна рушила ≥ 2% за годину). Решта монет сканера — лише ціна й фандінг, без зайвих запитів."><input type="checkbox" id="fw-early-filter" ${_fwMeta.early_filter !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🎯 лише кандидати (заряджені / розряджаються)</label>`
         + `<label onclick="event.stopPropagation()" title="Кожна точка входу (🎯 MSS 15m · ⚡ після зламу · ⚡ після сквізу) відкриває ТЕСТОВУ угоду (paper, потрібен Test Mode); угоду супроводжує ШІ бота"><input type="checkbox" id="fw-paper" ${_fwMeta.paper !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 🧪 тестові угоди за сигналом (супровід ШІ)</label>`
+        + `<label onclick="event.stopPropagation()" title="📉 29.12: за історією бірж (рік, 136 монет) фандінг ≤ −0.5% → ціна за 24 год у середньому −3.3% (обидві половини року). Тестова угода SHORT: стоп за максимумом 8 год 15m + 0.1·ATR, не далі 5%, ціль 2R, супровід ШІ (🔒 фіксація). Один вхід на монету раз на 48 год. Працює по ВСІХ монетах сканера фандінгу, окремо від етапів."><input type="checkbox" id="fw-ext-short" ${_fwMeta.ext_short !== false ? 'checked' : ''} onchange="fwSaveFlags()"> 📉 SHORT за фандінгом ≤ −<input id="fw-ext-rate" type="text" inputmode="decimal" value="${_fwMeta.ext_rate}" onchange="fwSaveFlags()" onclick="event.stopPropagation()" style="width:34px"> %</label>`
         + `<label onclick="event.stopPropagation()" title="Стоп сигналу далі за N % від входу (після великого руху стоп за вершиною відкату буває 10–30 %) → тестову угоду НЕ відкриваємо, щоб одна угода не з'їла рахунок з плечем. Тінь записується все одно — видно, що дали відсічені входи. 0 = без обмеження.">🛑 стоп ≤ <input id="fw-max-risk" type="text" inputmode="decimal" value="${_fwMeta.max_risk}" onchange="fwSaveFlags()" onclick="event.stopPropagation()" style="width:38px"> %</label>`
         + `<span style="color:#9aa4b2">🧪 відкрито: <b>${st.paper_opened || 0}</b>${st.paper_rejected ? ` · відмов ${st.paper_rejected}` : ''}${st.risk_gated ? ` · ⛔ стоп задалекий ${st.risk_gated}` : ''} · ⚡ ранніх: ${st.early || 0}</span></div>`
         + `<div class="spr-row"><span class="spr-k">🎯 основний (проти натовпу)</span>${_fwSideSel('main_sides', _fwMeta.main_sides)}`
@@ -20421,7 +20424,8 @@ async function fwSaveFlags() {
     const g = id => { const el = document.getElementById(id); return el ? el.checked : true; };
     try {
         const r = await fetch('/api/funding-watch/settings', {method: 'POST', headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify(Object.assign({paper: g('fw-paper'), early: g('fw-early'), early_filter: g('fw-early-filter')},
+            body: JSON.stringify(Object.assign({paper: g('fw-paper'), early: g('fw-early'), early_filter: g('fw-early-filter'),
+                ext_short: g('fw-ext-short'), ext_rate: (parseFloat(String((document.getElementById('fw-ext-rate') || {}).value || '0.5').replace(',', '.').replace('−', '-')) || 0.5)},
                 _fwRiskVal()))});
         const d = await r.json();
         if (!d.ok || d.saved === false) alert('⚠️ Не записано в БД: ' + (d.reason || ''));
@@ -20604,7 +20608,8 @@ function fwRender(force) {
     const st = _fwMeta.stats || {};
     const brk = (st.brk_trend || 0) + (st.brk_squeezed || 0) + (st.brk_flat || 0) + (st.brk_side_off || 0);
     const postLine = `<div style="margin-top:3px">📉 Після зламу: зламів ${brk} (продовження ${st.brk_trend || 0} · сквіз без нас ${st.brk_squeezed || 0} · без руху ${st.brk_flat || 0}${st.brk_side_off ? ' · бік вимкнено ' + st.brk_side_off : ''}${st.repeat ? ' · 🔁 повторних хвиль ' + st.repeat : ''}) · тінь входів продовження: ${kl(pk)} · проти натовпу: ${kl(mk)}</div>`
-        + `<div style="margin-top:3px">🚀 Після сквізу: почато ${st.sqz_started || 0} · тінь входів на виснаженні: ${kl(qk)}</div>`;
+        + `<div style="margin-top:3px">🚀 Після сквізу: почато ${st.sqz_started || 0} · тінь входів на виснаженні: ${kl(qk)}</div>`
+        + `<div style="margin-top:3px">📉 SHORT за фандінгом: сигналів ${st.ext_signals || 0} · тінь: ${kl(sk.ext || {})}</div>`;
     if (shEl) shEl.innerHTML = (sh.n ? `🌑 Тінь входів: ${sh.n} · 🎯 ціль ${sh.win} · 🛑 стоп ${sh.loss} · інше ${sh.other} · ${sh.wr}% до цілі · сер. <b style="color:${sh.avg_r >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r >= 0 ? '+' : ''}${sh.avg_r}R</b> · сер. макс. хід ${sh.mfe_r}R${sh.avg_r_be != null ? ` · з беззбитком після +0.7R <b style="color:${sh.avg_r_be >= 0 ? '#4ade80' : '#f87171'}">${sh.avg_r_be >= 0 ? '+' : ''}${sh.avg_r_be}R</b>` : ''}${sh.avg_pct != null ? ` · у ціні ${sh.avg_pct >= 0 ? '+' : ''}${sh.avg_pct}%` : ''}${sh.gated ? ` · ⛔ стоп задалекий ${sh.gated} (сер. ${sh.gated_r}R)` : ''}${_fwT2Line(sh.t2)} · <a href="/api/funding-watch/export?fmt=csv" style="color:#7dd3fc">⬇ CSV</a>` : '🌑 Тінь входів: ще немає завершених входів.') + postLine;
 }
 async function fwLoad(force) {
@@ -20618,7 +20623,8 @@ async function fwLoad(force) {
                    show_min: d.show_min_pct != null ? d.show_min_pct : 1, pre: d.pre || [], pre_n: d.pre_n || 0,
                    main_sides: d.main_sides || ['LONG'], post_sides: d.post_sides || ['SHORT'], sqz_sides: d.sqz_sides || ['SHORT'],
                    paper: d.paper !== false, early: d.early !== false, early_filter: d.early_filter !== false,
-                   max_risk: d.max_risk_pct != null ? d.max_risk_pct : 6};
+                   max_risk: d.max_risk_pct != null ? d.max_risk_pct : 6,
+                   ext_short: d.ext_short !== false, ext_rate: d.ext_rate != null ? d.ext_rate : 0.5};
         try { window.ffFundingSyms = new Set(_fwRows.filter(x => x.stage !== 'exit' && x.stage !== 'invalid').map(x => x.symbol)); } catch (e) {}
         fwRender();
     } catch (e) {
@@ -20653,16 +20659,16 @@ setInterval(() => { try { if (_qCollapsed('fund')) fwLoadEnabled(); fwLoad(false
 
 // ═══ 🚀 Пробій із накопичення (29.12): лише тестові угоди.
 const _SBK_EV = {armed: '⏳ чекаємо пробій', opened: '🧪 тестова угода', against: '↩ пробій проти нахилу',
-                 expired: '⌛ пробою не було', skip: '· пропущено', rejected: '✕ не відкрито'};
+                 expired: '⌛ пробою не було', oi_low: '📈 OI не зріс', skip: '· пропущено', rejected: '✕ не відкрито'};
 function _sbkPaint(d) {
     if (!d || !d.ok) return;
     const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     const s = d.settings || {}, st = d.stats || {};
     const set = (id, v, chk) => { const e = document.getElementById(id); if (!e || document.activeElement === e) return; if (chk) e.checked = !!v; else e.value = v; };
     set('sbk-on', s.enabled, true); set('sbk-real', s.real, true); set('sbk-wl', s.wl, true); set('sbk-scan', s.scan, true);
-    set('sbk-hold', s.hold_h);
+    set('sbk-hold', s.hold_h); set('sbk-oi', s.oi_min_pct != null ? s.oi_min_pct : 2); set('sbk-lock', s.lock, true);
     const out = document.getElementById('sbk-st');
-    if (out) out.textContent = `чекають пробою ${(d.pending || []).length} · відкрито ${st.opened || 0} · проти нахилу ${st.against || 0} · без пробою ${st.expired || 0} · відмов ${st.rejected || 0}`;
+    if (out) out.textContent = `чекають пробою ${(d.pending || []).length} · відкрито ${st.opened || 0} · проти нахилу ${st.against || 0} · OI не зріс ${st.oi_low || 0} · без пробою ${st.expired || 0} · відмов ${st.rejected || 0}`;
     const lg = document.getElementById('sbk-log');
     if (lg) lg.innerHTML = (d.log || []).slice(0, 12).map(x => {
         const tm = (typeof _pcHM === 'function') ? _pcHM(x.t) : new Date(x.t * 1000).toLocaleTimeString().slice(0, 5);
@@ -20677,7 +20683,8 @@ async function sbkSave(el) {
     const g = id => document.getElementById(id);
     if (el && el.id === 'sbk-real' && el.checked && !confirm('🏦 Увімкнути РЕАЛЬНІ угоди сценарію «Пробій із накопичення»? Угоди підуть через Trade Manager (TRD, ліміт позицій).')) { el.checked = false; return; }
     const body = {enabled: g('sbk-on').checked, real: g('sbk-real').checked, wl: g('sbk-wl').checked, scan: g('sbk-scan').checked,
-                  hold_h: parseInt(g('sbk-hold').value, 10)};
+                  hold_h: parseInt(g('sbk-hold').value, 10), lock: g('sbk-lock').checked,
+                  oi_min_pct: parseFloat(String(g('sbk-oi').value || '2').replace(',', '.'))};
     try {
         const r = await (await fetch('/api/spring-break/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
         if (!r.ok) alert('🚀 Не збережено: ' + (r.reason || '?'));

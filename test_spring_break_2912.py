@@ -80,7 +80,8 @@ def test_engine_event_to_paper_trade():
     bars = {'AAAUSDT': _bars(t0, closes=[101.8])}
     eng = SB.SpringBreak(db=None, wl=lambda: recs, scan=lambda: {}, tm=lambda: tm,
                          bars=lambda S: bars[S], now=lambda: clock['now'],
-                         stop=lambda S, side, px: (99.37, 'OB 15m'), risk=lambda: {'risk_sizing': False})
+                         stop=lambda S, side, px: (99.37, 'OB 15m'), risk=lambda: {'risk_sizing': False},
+                         oi=lambda S: [(t0 - 3 * 3600, 100.0), (t0 + 3600, 104.0)])
     eng.tick()                                   # база
     recs['AAAUSDT'] = {'state': 'building', 'bar_t': t0, 'squeeze_bars': 10, 'lean': 'LONG'}
     eng.tick()                                   # подія → чекаємо пробій
@@ -138,7 +139,7 @@ def test_no_ob15_no_trade_and_no_percent_stop():
 def test_tm_escort_wired():
     src = open(os.path.join(ROOT, 'detection/trade_manager.py')).read()
     assert src.count('_sbk = (not _manual) and (not _ai) and (not _qm) and self._sbk_owned(pos)') == 2
-    assert src.count('if (_ai or _sbk) and self._ai_lock_tick') == 2
+    assert src.count('if (_ai or (_sbk and self._sbk_lock(pos))) and self._ai_lock_tick') == 2
     assert src.count('if _sbk and self._sbk_time_tick') == 2
     assert 'or self._sbk_owned(pos) or TradeManager._xex_owned(self, pos))' in src            # чужа автоматика не чіпає
 

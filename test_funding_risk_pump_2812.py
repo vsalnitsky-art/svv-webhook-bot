@@ -62,7 +62,7 @@ def test_ui_and_route():
     html = open(os.path.join(os.path.dirname(__file__), 'templates', 'smart_money.html'), encoding='utf-8').read()
     assert 'id="fw-max-risk"' in html and '_fwPrePump(x.pump)' in html and 'avg_r_be' in html
     fa = open(os.path.join(os.path.dirname(__file__), 'web', 'flask_app.py'), encoding='utf-8').read()
-    assert "'early_filter', 'max_risk_pct')" in fa
+    assert "'early_filter', 'max_risk_pct'" in fa
 
 
 if __name__ == '__main__':
