@@ -41,6 +41,7 @@ DEFAULTS = {'ai_signal_enabled': False, 'ai_min_charge': 65,
 AI_DB_SETTINGS = 'ai_settings_v1'
 AI_SCENARIOS = ('E1', 'E2', 'E3', 'E4')
 AI_BOOKS = ('auto', 'paper', 'real')
+BRAIN_LEAD_MODES = ('auto', 'on', 'shadow', 'off')
 AI_DEFAULTS = {
     'enabled': True,          # ШІ відкриває СВОЇ угоди (деф. ВИМК)
     'exit_enabled': True,      # ШІ супроводжує й закриває СВОЇ угоди
@@ -49,7 +50,18 @@ AI_DEFAULTS = {
     # 27.12: E1 «Розворот» + E2 «Пробій» — кожен зі своїм КОНТЕКСТОМ ДО СИГНАЛУ
     # (див. `ctx_gate`). Аналіз 1904 тіньових входів: E1 проти перегрітого руху
     # +0.21R / 40% у плюсі (обидві половини періоду), E2 сам — −0.03R / 23%.
-    'scenarios': ['E1', 'E2'],
+    # 30.12: + E3 «продовження з відкату» — ШІ бачить сценарій ознакою (x_e1…x_e4)
+    # і сам відсіює слабкий сценарій за досвідом, а не жорстким вимкненням.
+    'scenarios': ['E1', 'E2', 'E3'],
+    # 🧠 30.12: ШІ ВЕДЕ ВХІД. Ворота-«підказки» (контекст, Decision, банери,
+    # впевненість, кульмінація BTC, погоня, перевертання за VOB 5m…) не блокують,
+    # коли ШІ за досвідом каже «брати». 'auto' — спершу тінь «правила проти
+    # ШІ», веде, коли тінь довела перевагу в обох половинах періоду;
+    # 'on' — веде одразу; 'shadow' — лише записує; 'off' — вимкнено.
+    'brain_lead': 'auto',
+    # 📦 30.12 (кейс ZEC): бік НЕ перевертаємо за останнім VOB 5m, коли Decision
+    # ≥ dec_against_min за сценарієм (поки ШІ не веде; веде — вирішує він).
+    'flip_dec_guard': True,
     # 🧭 КОНТЕКСТ ДО СИГНАЛУ (27.12): рішення про вхід — за ситуацією ДО сигналу.
     # Три ознаки «проти старшого руху»: тренд 4H проти угоди · ціна по інший бік
     # EMA200 1h · BTC за 4 год ішов проти угоди. Розворот (E1/E3/E4) — лише коли
@@ -66,7 +78,7 @@ AI_DEFAULTS = {
     # (протилежний бік ≥ dec_against_min %) → вхід ШІ не відкриваємо. Захисні ворота:
     # пам'ять їх не знімає.
     'dec_gate': True,
-    'dec_against_min': 70,
+    'dec_against_min': 65,       # 30.12: було 70 (ZEC 69% і 72% — обидва SHORT у мінус)
     'ctx_wait_run_r': 1.0,
     'allow_long': True,
     'allow_short': True,
@@ -108,7 +120,7 @@ AI_DEFAULTS = {
     'loss_sl_only': False,
     'loss_sl_off_v1': True,
     # 📈 ТРЕЙЛ ПРИБУТКУ (07.12): learn — варіант (активація / відстань у R)
-    # обирає супер мозок за тінню, поки переваги немає — лише тінь; on — варіант
+    # обирає ШІ за тінню, поки переваги немає — лише тінь; on — варіант
     # мозку, інакше `trail_variant`; off — лише тінь. Стоп не гірший за беззбиток.
     'profit_trail': 'learn',
     'trail_variant': '1/0.5',
@@ -194,7 +206,7 @@ AI_DEFAULTS = {
     # глобального тумблера `use_exh_exit`.
     'exh_exit': True,
     'learning_enabled': True,  # 🎓 champion/challenger на архівах
-    # 🧠 Супер мозок (06.12): пам'ять випадків знімає ворота, що за фактом
+    # 🧠 ШІ (06.12): пам'ять випадків знімає ворота, що за фактом
     # відсікали кращі точки, і підказує вихід, коли схожі виходи були «зарано».
     'brain_mode': True,
     # 🧠 сценарії E1–E4, яких немає в «scenarios», мозок вмикає сам, коли
@@ -204,7 +216,7 @@ AI_DEFAULTS = {
     'etalon_min_r': 1.5,       # «відмінна» = результат ≥ N R від стопа плану
     'etalon_min_sim': 0.35,    # мозок еталонів: найближчий досвід не далі за цю схожість
     'etalon_min_p': 0.6,
-    'mem_gate': True,          # 🧠 29.12: супермозок — головне рішення входу (схожі випадки пам'яті)
+    'mem_gate': True,          # 🧠 29.12: ШІ — головне рішення входу (схожі випадки пам'яті)
     'mem_skip_r': -0.10,       # схожі дають ≤ N R …
     'mem_skip_p': 0.25,        # … або ✅ ≤ частки → «ні»       # мозок еталонів: частка «відмінних» серед схожих входів ≥
     'cleanup_enabled': True,   # 🧹 автоочистка таблиць навчання
@@ -384,7 +396,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate'):
+              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate', 'flip_dec_guard'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -399,6 +411,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
         s['discharge_tf'] = r['discharge_tf']
     if r.get('thesis_mode') in THESIS_MODES:
         s['thesis_mode'] = r['thesis_mode']
+    if r.get('brain_lead') in BRAIN_LEAD_MODES:
+        s['brain_lead'] = r['brain_lead']
     for k, lo, hi in (('thesis_wait_min', 10, 720), ('thesis_pull_pct', 5, 90),
                       ('thesis_runaway_r', 0.3, 5.0)):
         if r.get(k) is not None:
@@ -505,6 +519,16 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     if 'banner_off_v1' not in r and s.get('banner_filter') == 'smc_rdy':
         s['banner_filter'] = 'off'
     s['banner_off_v1'] = True
+    # 30.12: ШІ веде вхід — разово: Decision-поріг 70 → 65, E3 до сценаріїв.
+    if r and 'lead_mig_3012' not in r:
+        try:
+            if int(float(r.get('dec_against_min', 70))) == 70:
+                s['dec_against_min'] = 65
+        except (TypeError, ValueError):
+            pass
+        if isinstance(r.get('scenarios'), (list, tuple)) and 'E3' not in s['scenarios']:
+            s['scenarios'] = [x for x in AI_SCENARIOS if x in set(s['scenarios']) | {'E3'}]
+    s['lead_mig_3012'] = True
     if s['sl_max_pct'] and s['sl_max_pct'] < s['sl_min_pct']:
         s['sl_max_pct'] = s['sl_min_pct']
     return s
@@ -526,7 +550,7 @@ def ai_settings_migrate(scanner_s: Optional[Dict], tm_s: Optional[Dict]) -> Dict
 
 
 def _mem():
-    """🧠 Супер мозок (пам'ять випадків) — сусідній модуль без пакета."""
+    """🧠 ШІ (пам'ять випадків) — сусідній модуль без пакета."""
     return _sib('ai_memory')
 
 
@@ -880,6 +904,30 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
     return why, notes
 
 
+def ai_entry_block_lead(ep, side, s, brain, eb, open_n, opens, last, now, mem=None,
+                        **kw) -> tuple:
+    """🧠 30.12 Ворота, коли ВЕДЕ ШІ. ЧИСТА (крім імпорту модуля).
+    ШІ «брати» → ворота-підказки (`LEAD_ADVISORY`) знімаються по черзі,
+    захисні лишаються; «ні» → відмова ШІ; «збирає досвід» → як правила.
+    → (причина '' = відкриваємо, [зняті підказки])."""
+    m = _mem()
+    v = (mem or {}).get('verdict')
+    if v == 'skip':
+        return '🧠 ШІ: ' + ((mem or {}).get('reason') or 'ні'), []
+    skip, lifted = set(), []
+    for _ in range(16):
+        why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, skip=skip,
+                             mem=mem, **kw)
+        if not why or v != 'take':
+            return why, lifted
+        cls = m.block_class(why)
+        if cls not in getattr(m, 'LEAD_ADVISORY', ()) or cls in skip:
+            return why, lifted
+        skip.add(cls)
+        lifted.append((cls, why))
+    return why, lifted
+
+
 def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict],
                    eb: Optional[Dict], open_n: int, opens: List[float],
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
@@ -904,10 +952,10 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
         cxb = ctx_block(scen_key, ctx, s)
         if cxb:
             return cxb
-    dcb = dec_block(sd, dec, s)
+    dcb = dec_block(sd, dec, s) if 'decision' not in skip else ''
     if dcb:
         return dcb
-    bb = banner_block(sd, banner)
+    bb = banner_block(sd, banner) if 'banner' not in skip else ''
     if bb:
         return bb
     rb = rdy_block(sd, rdy, s.get('rdy_filter') or 'off')
@@ -944,10 +992,10 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
     why = ai_limits_block(sd, s, open_n, opens, last, now)
     if why and not ('flip' in skip and _mem().block_class(why) == 'flip'):
         return why
-    # 🧠 29.12: ГОЛОВНЕ рішення — СУПЕРМОЗОК (схожі випадки всієї пам'яті, де
+    # 🧠 29.12: ГОЛОВНЕ рішення — ШІ (схожі випадки всієї пам'яті, де
     # угоди з бази еталонів мають найбільшу вагу). База еталонів права «ні» не має.
     if s.get('mem_gate', True) and mem and mem.get('verdict') == 'skip':
-        return '🧠 супермозок: ' + (mem.get('reason') or 'ні')
+        return '🧠 ШІ: ' + (mem.get('reason') or 'ні')
     return ''
 
 
@@ -2545,7 +2593,7 @@ def ai_heartbeat_text(view: Dict, s: Dict, etalon: Dict, open_n: int = 0,
     if brain_no:
         parts.append(f'🧠 мозок графіка відсіяв {brain_no}')
     if et_no:
-        parts.append(f'🧠 супермозок відсіяв {et_no}')
+        parts.append(f'🧠 ШІ відсіяв {et_no}')
     et = etalon or {}
     parts.append(f"🏆 база еталонів (накопичує): {et.get('n', 0)} відмінних · {et.get('anti_n', 0)} невдалих")
     scen = ', '.join((s or {}).get('scenarios') or ['E2'])
@@ -3878,13 +3926,13 @@ class AiEngine:
         self._sl_ovob: List[Dict] = []      # 📦 моменти протилежного VOB 5m (07.12)
         self._sl_sls: List[Dict] = []       # 🛑 тінь стопів / утримання в мінусі (07.12)
         self._sl_trail: List[Dict] = []     # 📈 тінь трейлу прибутку (07.12)
-        self._trail_mem: Dict = {}          # 📈 вивчене з пам'яті супер мозку
+        self._trail_mem: Dict = {}          # 📈 вивчене з пам'яті ШІ
         self._sl_learned: Dict = {}
         self._sl_vgood: List[Dict] = []
         self._sl_vanti: List[Dict] = []
         self._sl_at = 0.0
         self._sl_dirty = False
-        # 🧠 супер мозок — пам'ять випадків (06.12)
+        # 🧠 ШІ — пам'ять випадків (06.12)
         self._mem_q: List[Dict] = []
         self._mem_learned: Dict = {}
         self._mem_pool: List[Dict] = []
@@ -4368,7 +4416,7 @@ class AiEngine:
             was = bool(r.get('done'))
             dis_shadow_update(r, px, self.closed_1h(S, now), now)
             self._dirty = True
-            if r.get('done') and not was:       # 📥 завершена точка → пам'ять супер мозку
+            if r.get('done') and not was:       # 📥 завершена точка → пам'ять ШІ
                 try:
                     self._mem_put(_mem().case_from_dis(r))
                 except Exception:
@@ -4405,7 +4453,7 @@ class AiEngine:
         return [dict(r) for r in list(src)]
 
     def trail_stats(self) -> Dict:
-        """📈 Статистика трейлу: пам'ять супер мозку (повна історія), якщо вона
+        """📈 Статистика трейлу: пам'ять ШІ (повна історія), якщо вона
         вже щось має, інакше — журнал тіні."""
         at = _sib('ai_trail')
         if at is None:
@@ -4808,9 +4856,11 @@ class AiEngine:
                 # ОСТАННІЙ VOB 5m на графіку (налаштування `dir_vob5`). Тінь обох
                 # напрямків ('vdir' / 'vscn') пишемо завжди — для аналізу правила.
                 _vdir_block = None
+                _vs, _trig_side, _flip_alt, _flip_note = None, None, None, None
                 _trig = [x for x in (el, es) if entry_decide(x) and self._scen_ok(x, allowed, s)[0]]
                 if _trig:
                     _tb = best if best in _trig else _trig[0]
+                    _trig_side = _tb.get('side')
                     try:
                         _vs = last_vob_side(self._vob_chart(S, self._vob_params()))
                     except Exception:
@@ -4832,7 +4882,17 @@ class AiEngine:
                             _vdir_block = (f"📦 останній VOB 5m {_vs} проти пробою {_tb.get('side')} "
                                            f"— «💥 пробій після стиснення» не підтверджено")
                         else:
-                            best, conflict = _nb, None
+                            # 🧠 30.12: перевертати бік — рішення за ПОВНОЮ картиною:
+                            # ШІ веде → бік із кращим досвідом; не веде → не
+                            # перевертаємо, коли Decision сильно за сценарієм (кейс ZEC).
+                            _keep = False
+                            if _vs != _tb.get('side'):
+                                _flip_alt = _nb
+                                _keep, _flip_note = self._flip_choice(S, _tb, _nb, rec, now, s, _vs)
+                            if _keep:
+                                best, conflict = _tb, None
+                            else:
+                                best, conflict = _nb, None
                             _sok, _snote = self._scen_ok(_tb, allowed, s)
                             ready = True
                 # 🤖🧠 ЄДИНИЙ МОЗОК: напрямок → старт → санітарні перевірки графіка → план
@@ -4840,6 +4900,9 @@ class AiEngine:
                 bc = brain.entry_check(best['side'], best, pro, rec,
                                        rr_gate=bool(self.ai_settings().get('rr_gate')))
                 feat = entry_features(best['side'], best, rec, bc)
+                # 🧠 30.12: повна картина — контекст, Decision, банери, VOB 5m, перевертання
+                feat.update(self._ctx_feat(S, best['side'], (best.get('scenario') or {}).get('key'),
+                                           now, _vs, _trig_side))
                 bc = self._sl_conf(bc, best, s)       # 🎓 множник сценарію з тіні
                 sim = etalon_similarity(feat, self._etalon, best['side']) if self._etalon else None
                 anti_sim = etalon_similarity(feat, self._anti, best['side']) if self._anti else None
@@ -4858,7 +4921,7 @@ class AiEngine:
                 view[S]['knn'] = kn or None
                 view[S]['scen_note'] = _snote or None
                 view[S]['conflict'] = conflict or None
-                # 🧠 29.12: головне рішення — супермозок; база еталонів лише голос
+                # 🧠 29.12: головне рішення — ШІ; база еталонів лише голос
                 view[S]['mem'] = _mem().brain_verdict(kn, s) if self._mem_on(s) else None
                 if (view[S]['mem'] or {}).get('verdict') == 'skip' and s.get('mem_gate', True):
                     view[S]['ready'] = False
@@ -4888,6 +4951,8 @@ class AiEngine:
                     view[S]['block'] = _vdir_block
                 if best.get('dir_src') == 'vob5':
                     view[S]['dir_src'] = {'side': best['side'], 'trigger': best.get('dir_trigger')}
+                if _flip_note:
+                    view[S]['flip_note'] = _flip_note
                 if ep is not None:
                     for x in (el, es):
                         sc = x.get('scenario') or {}
@@ -4898,17 +4963,34 @@ class AiEngine:
                                 _ev(ep, now, 'scenario', side=x['side'], key=sc.get('key'),
                                     name=sc.get('name'), score=x.get('score'))
                 try:      # 🎓 тінь: КОЖНА готова точка входу (обидва боки, усі сценарії)
-                    for x in (el, es):
-                        if entry_decide(x):
-                            same = x['side'] == best['side']
-                            self._sl_entry(S, x, rec, vw, now, bc if same else None,
-                                           feat if same else entry_features(x['side'], x, rec, None),
-                                           ds if same else None,
-                                           (view[S].get('block') or '') if same else '',
-                                           mctx=self._mem_ctx(S, x, rec, vw, bc if same else None,
-                                                              ds if same else None, al, pro,
-                                                              banner=bn, conflict=bool(conflict)),
-                                           banner=bn, conflict=bool(conflict))
+                    _pts = [x for x in (el, es) if entry_decide(x)]
+                    # 📦 30.12: бік, у який перевернув би VOB 5m, — окрема точка тіні:
+                    # ШІ вчиться, КОЛИ перевертання допомагає, а коли шкодить
+                    if _flip_alt is not None and all(x['side'] != _flip_alt['side'] for x in _pts):
+                        _pts.append(_flip_alt)
+                    elif best is not None and best.get('dir_src') == 'vob5' \
+                            and all(x['side'] != best['side'] for x in _pts):
+                        _pts.append(best)
+                    for x in _pts:
+                        same = x['side'] == best['side']
+                        if same:
+                            fx = feat
+                        else:
+                            fx = entry_features(x['side'], x, rec, None)
+                            fx.update(self._ctx_feat(S, x['side'], (x.get('scenario') or {}).get('key'),
+                                                     now, _vs, _trig_side))
+                        self._sl_entry(S, x, rec, vw, now, bc if same else None, fx,
+                                       ds if same else None,
+                                       (view[S].get('block') or '') if same else '',
+                                       mctx=self._mem_ctx(S, x, rec, vw, bc if same else None,
+                                                          ds if same else None, al, pro,
+                                                          banner=bn, conflict=bool(conflict)),
+                                       banner=bn, conflict=bool(conflict),
+                                       xtra={'vob_side': _vs,
+                                             'flip': (bool(_trig_side) and x['side'] != _trig_side)
+                                             if _trig_side else None,
+                                             'lv': self._lead_lv(S, x['side'], now, same and ready
+                                                                 and bc.get('ok'))})
                 except Exception as e:
                     self._stat['last_err'] = f'🎓 тінь {S}: {e}'[:200]
                 _cw = (self._ctxw_resume(S, el, es, rec, vw, now, s)
@@ -4963,7 +5045,8 @@ class AiEngine:
             self._sl_learn(now)
         except Exception as e:
             self._stat['last_err'] = f'🎓 самонавчання: {e}'[:200]
-        try:                      # 🧠 супер мозок: запис пам'яті → навчання → перенос історії
+        try:                      # 🧠 ШІ: запис пам'яті → навчання → перенос історії
+            self._mem_shadow_pull(now)
             self._mem_flush()
             self._mem_learn(now)
             self._mem_backfill_kick()
@@ -5919,9 +6002,101 @@ class AiEngine:
         self._stat['episodes_closed'] += 1
         self._dirty = True
 
-    # ── 🧠 СУПЕР МОЗОК: пам'ять випадків (06.12) ──
+    # ── 🧠 ШІ: пам'ять випадків (06.12) ──
     def _mem_on(self, s: Optional[Dict] = None) -> bool:
         return bool((s or self.ai_settings()).get('brain_mode', True))
+
+    BANNERS_TTL = 60.0
+
+    def _banners_snap(self, S, now: Optional[float] = None) -> Optional[Dict]:
+        """🧭 30.12: знімок УСІХ 14 банерів для монети (той самий `_banners_now`, що
+        знімок угоди на відкритті). Кеш хвилину. Лише читання."""
+        now = self._clock() if now is None else now
+        S = str(S or '').upper()
+        cache = self.__dict__.setdefault('_bn_cache', {})
+        hit = cache.get(S)
+        if hit and now - hit[0] < self.BANNERS_TTL:
+            return hit[1]
+        snap = None
+        try:
+            tm = self._tm_get()
+            if tm is not None and hasattr(tm, '_banners_now'):
+                snap = tm._banners_now(S, self.decision_for(S, now))
+        except Exception:
+            snap = None
+        if len(cache) > 300:
+            cache.clear()
+        cache[S] = (now, snap)
+        return snap
+
+    def _ctx_feat(self, S, side, scen, now, vob_side=None, trig_side=None) -> Dict:
+        """🧠 30.12: ознаки ПОВНОЇ картини точки входу для ШІ: Decision ·
+        контекст до сигналу (3 показники) · рух BTC · READINESS · 14 банерів ·
+        останній VOB 5m · бік перевернуто за VOB 5m · сценарій. Помилка → {}."""
+        try:
+            cx = self.pre_context(S, side, now)
+        except Exception:
+            cx = None
+        try:
+            dv = dec_view(self.decision_for(S, now))
+        except Exception:
+            dv = None
+        try:
+            bm = self.btc_move(now)
+        except Exception:
+            bm = None
+        try:
+            bn = self._banners_snap(S, now)
+        except Exception:
+            bn = None
+        flip = (str(side).upper() != str(trig_side).upper()) if trig_side else None
+        try:
+            return _mem().ctx_feat(side, scen, dv['side'] if dv else None, dv['p'] if dv else None,
+                                   (cx or {}).get('n'), (cx or {}).get('parts'), bm,
+                                   self.readiness_banner(), vob_side=vob_side, flip=flip,
+                                   banners=bn)
+        except Exception:
+            return {}
+
+    def _lead_lv(self, S, side, now, decided) -> Optional[str]:
+        """Рішення правил і ШІ для точки ('o|b' …) — лише коли ворота
+        справді рахувались цим тактом для цього боку. ЧИСТА над памʼяттю."""
+        if not decided:
+            return None
+        x = (self.__dict__.get('_lead_last') or {}).get(str(S or '').upper())
+        if not x or x.get('side') != str(side).upper() or now - float(x.get('t') or 0) > 5:
+            return None
+        return ('o' if not x.get('rule') else 'b') + '|' + ('o' if not x.get('lead') else 'b')
+
+    def _flip_choice(self, S, tb, nb, rec, now, s, vside) -> tuple:
+        """📦 30.12 Перевертати бік за останнім VOB 5m чи ні. → (лишити сценарний бік?, примітка).
+        ШІ веде → бік, де досвід кращий (лише коли він «брати»); інакше —
+        правило: Decision ≥ dec_against_min за сценарієм → не перевертаємо."""
+        m = _mem()
+        ts, fs = tb.get('side'), nb.get('side')
+        if m.lead_active(s.get('brain_lead') or 'auto', self._mem_learned) and self._mem_on(s):
+            def _v(x, flip):
+                f = entry_features(x['side'], x, rec, None)
+                f.update(self._ctx_feat(S, x['side'], (x.get('scenario') or {}).get('key'),
+                                        now, vside, ts))
+                return m.brain_verdict(self._knn(f, x['side']), s)
+            vt, vf = _v(tb, False), _v(nb, True)
+            ok_t, ok_f = vt.get('verdict') == 'take', vf.get('verdict') == 'take'
+            if ok_t or ok_f:
+                rt, rf = float(vt.get('exp_r') or -9), float(vf.get('exp_r') or -9)
+                keep = ok_t and (not ok_f or rt >= rf)
+                return keep, (f"🧠 ШІ: {ts if keep else fs} — досвід кращий "
+                              f"({ts} {rt:+.2f}R · {fs} {rf:+.2f}R)")
+        if s.get('flip_dec_guard', True):
+            try:
+                dv = dec_view(self.decision_for(S, now))
+            except Exception:
+                dv = None
+            mn = float(s.get('dec_against_min', 65))
+            if dv and dv['side'] == ts and dv['p'] >= mn:
+                return True, (f"📦 VOB 5m {vside}, але Decision {ts} {dv['p']:.0f}% (≥ {mn:.0f}%) — "
+                              f"бік не перевертаємо")
+        return False, None
 
     def _mem_put(self, case: Optional[Dict]) -> None:
         if case and case.get('key'):
@@ -5955,6 +6130,59 @@ class AiEngine:
         except Exception:
             out['pro'] = None
         return out
+
+    MEM_PULL_SEC = 300.0
+
+    def _mem_shadow_pull(self, now: float, force: bool = False) -> int:
+        """📥 30.12: УСІ тіні бота → пам'ять ШІ: 🧠 теза, 🧪 тінь виходів
+        (кожна закрита угода бота), 💰 Funding-монітор, 🎢 Фаза імпульсу,
+        🧭 точність напрямку Пружини. Раз на 5 хв, лише завершені записи, кожен —
+        один раз (ключ стабільний, запис — «оновити або вставити»)."""
+        if not force and now - float(getattr(self, '_mem_pull_at', 0) or 0) < self.MEM_PULL_SEC:
+            return 0
+        self._mem_pull_at = now
+        m = _mem()
+        if not hasattr(m, 'shadow_case'):
+            return 0
+        sent = self.__dict__.setdefault('_mem_pulled', set())
+        if len(sent) > 60000:
+            sent.clear()
+        srcs = [('thesis', list(getattr(self, '_thesis_j', []) or []))]
+        import sys as _sys
+        for mod, getter, kind, attr in (('detection.trade_manager', 'get_trade_manager', 'xsh', None),
+                                        ('detection.funding_watch', 'get_funding_watch', 'fund', '_shadow'),
+                                        ('detection.pump_phase', 'get_pump_radar', 'pump', '_log')):
+            try:
+                md = _sys.modules.get(mod)
+                obj = getattr(md, getter)() if md is not None else None
+                if obj is None:
+                    continue
+                if kind == 'xsh':
+                    rows = list(((obj._xsh_store() if hasattr(obj, '_xsh_store') else {}) or {})
+                                .get('journal') or [])
+                else:
+                    rows = list(getattr(obj, attr, None) or [])
+                srcs.append((kind, rows))
+            except Exception:
+                continue
+        try:
+            sd = _sys.modules.get('detection.spring_dirstat')
+            if sd is not None:
+                srcs.append(('sdir', list((getattr(sd, '_ST', {}) or {}).get('done') or [])))
+        except Exception:
+            pass
+        n = 0
+        for kind, rows in srcs:
+            for r in rows:
+                try:
+                    c = m.shadow_case(kind, r)
+                except Exception:
+                    c = None
+                if c and c['key'] not in sent:
+                    sent.add(c['key'])
+                    self._mem_put(c)
+                    n += 1
+        return n
 
     def _mem_flush(self) -> None:
         if not self._mem_q or not self.db or not hasattr(self.db, 'ai_memory_write'):
@@ -5994,7 +6222,7 @@ class AiEngine:
         return n
 
     def loss_close_ok(self, verdict: str) -> tuple:
-        """🛑 Мʼякий вихід у мінусі — чи дозволяє супер мозок (пам'ять)."""
+        """🛑 Мʼякий вихід у мінусі — чи дозволяє ШІ (пам'ять)."""
         if not self._mem_on():
             return False, ''
         try:
@@ -6036,7 +6264,7 @@ class AiEngine:
         return self._mem_learned
 
     def _mem_learn_run(self, now: float) -> None:
-        """Навчання супер мозку: стислі випадки → вивчене + індекс k-NN."""
+        """Навчання ШІ: стислі випадки → вивчене + індекс k-NN."""
         m = _mem()
         try:
             cases = self.db.ai_memory_slim(m.LEARN_LIMIT) or []
@@ -6129,7 +6357,7 @@ class AiEngine:
                     'research': len(res), 'anomalies': an, 'shadow': len(skip)}
             self.db.set_setting(MEM_BACKFILL_DB, info)
             self._mem_bf = dict(info, state='done')
-            self._ai_log('', 'ai_scan', f"🧠 Супер мозок: наповнено пам'ять наявними даними — {n} випадків "
+            self._ai_log('', 'ai_scan', f"🧠 ШІ: наповнено пам'ять наявними даними — {n} випадків "
                                          f"(посівний файл {len(seed)}, журнал тіні {len(skip)}, епізодів {len(eps)}, "
                                          f"досліджень угод {len(res)}, аномалій {an}; дублі відсіяно)")
             self._mem_at = 0.0
@@ -6171,18 +6399,33 @@ class AiEngine:
         # 🧠 Decision рахується лише для точки, яку пустив мозок (важкий розрахунок)
         dc = (self.decision_for(S, now) if (S and s.get('dec_gate', True)
                                             and (brain or {}).get('ok')) else None)
+        mv = _mem().brain_verdict(kn, s)
         if not self._mem_on(s):
-            return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
-                                  rdy=rdy, discharge=discharge, scen_key=scen_key,
-                                  banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                  btc_cl=bc, ctx=cx, dec=dc,
-                                  mem=_mem().brain_verdict(kn, s)), []
-        return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
-                                      rdy=rdy, discharge=discharge, scen_key=scen_key,
-                                      learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
-                                      banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                      btc_cl=bc, ctx=cx, dec=dc,
-                                      mem=_mem().brain_verdict(kn, s))
+            rule = (ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
+                                   rdy=rdy, discharge=discharge, scen_key=scen_key,
+                                   banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
+                                   btc_cl=bc, ctx=cx, dec=dc, mem=mv), [])
+        else:
+            rule = ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
+                                          rdy=rdy, discharge=discharge, scen_key=scen_key,
+                                          learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
+                                          banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
+                                          btc_cl=bc, ctx=cx, dec=dc, mem=mv)
+        # 🧠 30.12: рішення ШІ поруч із правилами — завжди (тінь), веде — за режимом
+        mode = s.get('brain_lead') or 'auto'
+        lead = rule
+        if mode != 'off' and self._mem_on(s) and mv.get('verdict') in ('take', 'skip'):
+            lw, lifted = ai_entry_block_lead(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
+                                             mem=mv, rdy=rdy, discharge=discharge, scen_key=scen_key,
+                                             banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
+                                             btc_cl=bc, ctx=cx, dec=dc)
+            lead = (lw, [('lead', f"🧠 ШІ зняв підказку: {w}") for _, w in lifted])
+        self.__dict__.setdefault('_lead_last', {})[str(S or '').upper()] = {
+            't': now, 'side': str(side).upper(), 'rule': rule[0] or '', 'lead': lead[0] or '',
+            'v': mv.get('verdict'), 'p': mv.get('p_win'), 'r': mv.get('exp_r')}
+        if mode != 'off' and _mem().lead_active(mode, self._mem_learned):
+            return lead[0], list(rule[1] or []) + list(lead[1] or [])
+        return rule
 
     DEC_TTL = 90.0
 
@@ -6342,7 +6585,7 @@ class AiEngine:
         return dict(bc, confidence=c, conf_raw=bc.get('confidence'), conf_learn=fac)
 
     def _sl_entry(self, S, x, rec, vw, now, bc, feat, ds, block, mctx=None, banner=None,
-                  conflict=False) -> bool:
+                  conflict=False, xtra=None) -> bool:
         sc = x.get('scenario') or {}
         key = f"{S}|{x['side']}|{sc.get('key')}|{int(float(sc.get('last_t') or now))}"
         if any(r.get('k') == key for r in self._sl_entries[-400:]):
@@ -6352,7 +6595,7 @@ class AiEngine:
                                  (bc or {}).get('conf_raw', (bc or {}).get('confidence')),
                                  dis=ds, block=block, banner=banner, conflict=conflict)
         if r is not None:
-            try:                   # 🧠 29.12: вердикт супермозку в момент точки (аналітика)
+            try:                   # 🧠 29.12: вердикт ШІ в момент точки (аналітика)
                 _mv = _mem().brain_verdict(self._knn(feat, x['side']), self.ai_settings())
                 r['mem_v'], r['mem_p'], r['mem_r'] = _mv['verdict'], _mv['p_win'], _mv['exp_r']
             except Exception:
@@ -6377,10 +6620,17 @@ class AiEngine:
             r['dec_side'] = dv['side'] if dv else ('NEUTRAL' if isinstance(draw, dict) else None)
             r['dec_p'] = dv['p'] if dv else None
             r['dec_al'] = self._sl().dec_align(x['side'], r['dec_side'], r['dec_p'])
+            for _k, _v in (xtra or {}).items():     # 🧠 30.12: VOB 5m · перевертання · рішення
+                if _v is not None:
+                    r[_k] = _v
+            try:
+                r['banners'] = self._banners_snap(S, now)
+            except Exception:
+                pass
         if not r:
             return False
         r['k'] = key
-        try:                       # 🧠 супер мозок: випадок із ПОВНИМ контекстом
+        try:                       # 🧠 ШІ: випадок із ПОВНИМ контекстом
             self._mem_put(_mem().case_from_entry(r, mctx))
         except Exception:
             pass
@@ -6425,7 +6675,7 @@ class AiEngine:
                 if fn(r, bars, now, px):
                     self._sl_dirty = True
                     if r.get('done') and not was and (fn is _ovf or fn is _ssf):
-                        try:                    # 📥 тінь VOB 5m / стопів → пам'ять супер мозку
+                        try:                    # 📥 тінь VOB 5m / стопів → пам'ять ШІ
                             self._mem_put(_mem().case_from_ovob(r) if fn is _ovf else _mem().case_from_sls(r))
                         except Exception:
                             pass
@@ -6520,7 +6770,7 @@ class AiEngine:
                     closed.get('pnl_pct'), (closed.get('ai_exit') or {}).get('verdict'))
         except Exception:
             pass
-        try:                       # 🧠 супер мозок: вихід + повний запис угоди
+        try:                       # 🧠 ШІ: вихід + повний запис угоди
             self._mem_put(_mem().case_from_exit(r, closed))
             self._mem_put(_mem().case_from_trade(closed))
             self._mem_flush()

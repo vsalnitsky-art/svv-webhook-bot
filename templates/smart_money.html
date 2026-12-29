@@ -5253,12 +5253,14 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Пробій E2 — скільки ознак «проти старшого руху» з 3 дозволено (пробій має йти за рухом)">пробій ≤ <input type="number" id="aip-ctx-brk" min="0" max="3" step="1" style="width:40px" onchange="aipSave()"></label>
             <label title="⏳ Контекст не підходить → точку входу не викидаємо, а чекаємо, поки він стане сприятливим (перевірка кожен такт). Точку знято, якщо час вийшов, ціна дійшла до стопу, втекла на N R у бік угоди без нас або сценарій зламано"><input type="checkbox" id="aip-ctx-wait" onchange="aipSave()"> ⏳ чекати контекст до <input type="number" id="aip-ctx-wait-min" min="10" max="1440" step="10" style="width:52px" onchange="aipSave()"> хв · не женемось далі <input type="number" id="aip-ctx-wait-run" min="0.2" max="5" step="0.1" style="width:44px" onchange="aipSave()"> R</label>
             <label title="🧠 Банер рішення (Decision Center) по монеті сильно ПРОТИ угоди — вхід ШІ не відкриваємо. Кейс ZEC 28.12: банер LONG 72% «сильний», а ШІ відкрив SHORT. Пам'ять ці ворота не знімає"><input type="checkbox" id="aip-dec-gate" onchange="aipSave()"> 🧠 не входити проти Decision ≥ <input type="number" id="aip-dec-min" min="50" max="100" step="1" style="width:44px" onchange="aipSave()"> %</label>
-            <label title="🧠 СУПЕРМОЗОК — головне рішення входу (29.12): точка порівнюється з УСІЄЮ пам'яттю — тіньовими точками, реальними угодами ШІ (вага ×3) і записами бази еталонів (вага ×4). Схожі випадки (30 найближчих) дають очікувано ≤ N R або ✅ ≤ частки → вхід не відкриваємо. Поки схожих випадків цього боку < 60 — вирішують правила. База еталонів лише накопичує досвід, права «ні» не має"><input type="checkbox" id="aip-mem-gate" onchange="aipSave()"> 🧠 супермозок вирішує: «ні», коли схожі ≤ <input type="number" id="aip-mem-r" min="-2" max="1" step="0.05" style="width:52px" onchange="aipSave()"> R або ✅ ≤ <input type="number" id="aip-mem-p" min="0" max="90" step="1" style="width:44px" onchange="aipSave()"> %</label>
+            <label title="🧠 ШІ — головне рішення входу (29.12): точка порівнюється з УСІЄЮ пам'яттю — тіньовими точками, реальними угодами ШІ (вага ×3) і записами бази еталонів (вага ×4). Схожі випадки (30 найближчих) дають очікувано ≤ N R або ✅ ≤ частки → вхід не відкриваємо. Поки схожих випадків цього боку < 60 — вирішують правила. База еталонів лише накопичує досвід, права «ні» не має"><input type="checkbox" id="aip-mem-gate" onchange="aipSave()"> 🧠 ШІ вирішує: «ні», коли схожі ≤ <input type="number" id="aip-mem-r" min="-2" max="1" step="0.05" style="width:52px" onchange="aipSave()"> R або ✅ ≤ <input type="number" id="aip-mem-p" min="0" max="90" step="1" style="width:44px" onchange="aipSave()"> %</label>
+            <label title="🧠 ШІ веде вхід (30.12): підказкові ворота (контекст, Decision, банери, впевненість, BTC, розряд, фліп…) знімаються, коли ШІ каже «бере», і ріжуть, коли «ні». Захисні (головний тумблер, ліміти, стоп OB 15m, пауза після збитку) — завжди. авто — веде лише коли тінь довела перевагу в обох половинах (≥40 розбіжностей)"><span>🧠 ШІ веде вхід:</span> <select id="aip-lead" onchange="aipSave()"><option value="auto">авто (коли тінь довела)</option><option value="on">завжди</option><option value="shadow">лише тінь</option><option value="off">вимкнено</option></select></label>
+            <label title="🔀 Не перевертати точку за останнім VOB 5m, коли банер рішення ≥ порогу «не входити проти Decision» за бік сценарію (кейс ZEC 29.12). Коли ШІ веде вхід — бік обирає він (кращий очікуваний R схожих випадків)"><input type="checkbox" id="aip-flip-guard" onchange="aipSave()"> 🔀 не перевертати проти Decision</label>
             <label title="🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ (27.12): готовий вхід — лише гіпотеза. Угода відкривається, коли ринок її підтвердив: відкат проти угоди (≥ N % ризику) БЕЗ дотику стопу і повернення закриттям 5m за свічку, що дала екстремум відкату. Стоп зачеплено до входу → угоди немає; ціна втекла без відкату → не женемось. «авто» — мозок сам вирішує за тінню (≥30 тез): чекати підтвердження чи входити одразу.">🧠 вхід після підтвердження <select id="aip-thesis" onchange="aipSave()"><option value="auto">авто (мозок вирішує)</option><option value="on">завжди</option><option value="off">вимкнено</option></select></label>
             <label title="Наскільки глибокий має бути відкат проти угоди, % ризику (відстані до стопу)">відкат ≥ <input type="number" id="aip-thesis-pull" min="5" max="90" step="5" style="width:48px" onchange="aipSave()"> % ризику</label>
             <label title="Ціна пішла в бік угоди на N R без відкату — не женемось за нею">втекла на <input type="number" id="aip-thesis-run" min="0.3" max="5" step="0.1" style="width:48px" onchange="aipSave()"> R</label>
             <label title="Скільки хвилин теза чекає підтвердження">чекати ≤ <input type="number" id="aip-thesis-wait" min="10" max="720" step="10" style="width:52px" onchange="aipSave()"> хв</label>
-            <label title="📈 Трейл прибутку угоди ШІ (07.12): коли угода показала хороший результат, стоп іде за піком на задану відстань (в R — ризиках плану угоди) і закриває на відкаті; стоп ніколи не гірший за беззбиток із комісіями, тож у мінусі трейл угоду не закриває. Тінь на КОЖНІЙ угоді ШІ веде одразу 16 варіантів (активація 0.5 / 1 / 1.5 / 2R × відстань 0.3 / 0.5 / 0.75 / 1R) — статистика нижче. 🧠 мозок — супер мозок вмикає варіант, що в тіні дав стабільний плюс (≥15 угод, сер. ≥ +0.05R; спершу для того самого сценарію й боку), поки переваги немає — лише тінь. Завжди — варіант мозку, а поки його немає — варіант з поля. Вимкнено — лише тінь.">📈 трейл прибутку <select id="aip-trail" onchange="aipSave()"><option value="learn">🧠 мозок вирішує</option><option value="on">завжди</option><option value="off">лише тінь</option></select></label>
+            <label title="📈 Трейл прибутку угоди ШІ (07.12): коли угода показала хороший результат, стоп іде за піком на задану відстань (в R — ризиках плану угоди) і закриває на відкаті; стоп ніколи не гірший за беззбиток із комісіями, тож у мінусі трейл угоду не закриває. Тінь на КОЖНІЙ угоді ШІ веде одразу 16 варіантів (активація 0.5 / 1 / 1.5 / 2R × відстань 0.3 / 0.5 / 0.75 / 1R) — статистика нижче. 🧠 мозок — ШІ вмикає варіант, що в тіні дав стабільний плюс (≥15 угод, сер. ≥ +0.05R; спершу для того самого сценарію й боку), поки переваги немає — лише тінь. Завжди — варіант мозку, а поки його немає — варіант з поля. Вимкнено — лише тінь.">📈 трейл прибутку <select id="aip-trail" onchange="aipSave()"><option value="learn">🧠 мозок вирішує</option><option value="on">завжди</option><option value="off">лише тінь</option></select></label>
             <label title="Варіант для режиму «завжди», поки мозок не знайшов кращого: активація / відстань у R (наприклад 1/0.5 — після піку +1R стоп іде на 0.5R за піком).">варіант <input type="text" id="aip-trail-var" style="width:52px" onchange="aipSave()"> R</label>
             <label title="🔒 Фіксація прибутку (15.12): «вихід ШІ» віддавав майже весь пік (332 угоди: пік +1.38%, закриття +0.11%). Коли пік угоди досяг N %, стоп стає на частці піку, не гірше беззбитку з комісіями. Веде бот, на біржу не ставиться."><input type="checkbox" id="aip-lock" onchange="aipSave()"> 🔒 фіксація прибутку: пік ≥ <input type="number" id="aip-lock-arm" min="0.2" max="10" step="0.1" style="width:50px" onchange="aipSave()"> % → тримати <input type="number" id="aip-lock-keep" min="0.1" max="0.9" step="0.05" style="width:50px" onchange="aipSave()"> піку</label>
             <label class="sm-checkbox" title="🛑 Головний вимикач «SL з» ШІ (дефолт ВИМК). Вимкнено → на угоду ШІ Manual SL НЕ ставиться, а стоп плану (структура / ATR 15m у межах мін / макс) лишається ЛИШЕ орієнтиром ризику: R до цілі (гейт ≥ 1.3) і база еталонів. Угоду закриває вихід ШІ (сценарії, 🔥→🧽, 🪤 хибний старт, розворот, ціль…). Увімкнено → Manual SL з обраного джерела і вихід на зламі стопа плану."><input type="checkbox" id="aip-sl-on" onchange="aipSave()"> 🛑</label>
@@ -5309,7 +5311,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Мозок еталонів: серед схожих входів частка відмінних угод має бути не менша (0.3…0.95)">відмінних серед схожих ≥ <input type="number" id="aip-et-p" min="0.3" max="0.95" step="0.05" style="width:52px" onchange="aipSave()"></label>
             <label class="sm-checkbox" title="🎓 Раз на 15 хв модель мозку вчиться на нових закритих епізодах і угодах (champion / challenger)"><input type="checkbox" id="aip-learn" onchange="aipSave()"> 🎓 навчання</label>
             <label class="sm-checkbox" title="🎓 Самонавчання по всіх напрямках: КОЖНА готова точка входу (і ті, що не стали угодою, і ⚠ сигнали) ведеться 8 год — що раніше: +1.5R чи −1R; КОЖЕН вихід ШІ — 24 год: чи пішла ціна ще на 1R у бік угоди (вийшли зарано). З цього бот сам: (1) підвищує / знижує впевненість сценаріїв E1–E4 за реальним результатом (0.6…1.4, від 15 випадків); (2) дає мозку еталонів віртуальний досвід (вага ½ від угоди); (3) причина виходу, що частіше була «зарано», перестає закривати сама; (4) «авто» TF підтвердження розряду обирає найкращий. Захисні виходи не змінюються ніколи."><input type="checkbox" id="aip-self" onchange="aipSave()"> 🎓 самонавчання по всіх напрямках</label>
-            <label class="sm-checkbox" title="🧠 Супер мозок: пам'ять КОЖНОГО випадку (точка входу з повним контекстом і результатом, вихід і що ціна зробила після, закрита угода). Ворота, які за фактом відсікали КРАЩІ точки, ніж ті, що проходили (від 30 випадків), перестають блокувати; k-NN схожих випадків — друга думка проти «ні» мозку еталонів; причина виходу, що в схожих випадках частіше була «зарано», сама не закриває. Захисні межі (ліміти, вимкнений бік, мозок графіка, R) — ніколи."><input type="checkbox" id="aip-brain" onchange="aipSave()"> 🧠 супер мозок</label>
+            <label class="sm-checkbox" title="🧠 ШІ: пам'ять КОЖНОГО випадку (точка входу з повним контекстом і результатом, вихід і що ціна зробила після, закрита угода). Ворота, які за фактом відсікали КРАЩІ точки, ніж ті, що проходили (від 30 випадків), перестають блокувати; k-NN схожих випадків — друга думка проти «ні» мозку еталонів; причина виходу, що в схожих випадках частіше була «зарано», сама не закриває. Захисні межі (ліміти, вимкнений бік, мозок графіка, R) — ніколи."><input type="checkbox" id="aip-brain" onchange="aipSave()"> 🧠 ШІ</label>
             <label class="sm-checkbox" title="🧠 Сценарії E1–E4, яких немає серед обраних, мозок вмикає сам — лише для того боку, де пам'ять показує перевагу (від 30 випадків, ✅ ≥ 40%, очікувано ≥ +0.1R). Обрані вами сценарії лишаються завжди."><input type="checkbox" id="aip-brain-all" onchange="aipSave()"> 🧠 усі сценарії за досвідом</label>
             <label class="sm-checkbox" title="🧹 Раз на годину бот АНАЛІЗУЄ всі результати навчання і ПОЗНАЧАЄ на видалення найгірші (видно в картці «Очистка» і списком нижче), раз на 6 год — видаляє лише позначене. Результати (🏆 еталони, ❌ антибаза, дослідження угод ШІ, епізоди із сигналом) НЕ видаляються за датою: геть ідуть дублі кращих записів і найслабші, коли базу переповнено. Службові дані без результату (епізоди без сигналу, допоміжні аномалії, дослідження чужих угод) — за давністю."><input type="checkbox" id="aip-clean" onchange="aipSave()"> 🧹 автоочистка</label>
             <span style="margin-left:auto;display:flex;gap:6px">
@@ -5347,7 +5349,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
          вивантаження. Торгівлі не стосується. -->
     <!-- 🔱 QUASIMODO (07.12): QM-патерн (Sweep → MSS → ретест QML → підтвердження)
          на монетах WATCHLIST і обох Пружин. Етапи від зародження до сигналу,
-         тіньова статистика за джерелами і монетами, пам'ять супер мозку. -->
+         тіньова статистика за джерелами і монетами, пам'ять ШІ. -->
     <div style="display:flex;justify-content:space-between;align-items:center;margin:18px 0 6px">
         <div style="font-size:0.8rem;font-weight:700;color:#5eead4;cursor:pointer;user-select:none" onclick="togglePanel('qm')" title="Клік — згорнути/розгорнути"><span id="qm-caret" style="display:inline-block;width:11px;color:#8b93a7">▼</span> 🔱 QUASIMODO · SMART MONEY <span style="font-weight:400;color:#8b93a7;font-size:0.7rem">— sweep ліквідності → MSS → ретест QML → сигнал</span></div>
         <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="🔱 Сканер патерну Quasimodo (аналіз і тінь)"><input type="checkbox" id="qm-enabled" onchange="qmSave()"><span class="tm-toggle-slider"></span></label>
@@ -7601,6 +7603,10 @@ function _aiHistP(c, block) {
     return block ? `<div class="ai-sub">${h}</div>` : ` · ${h}`;
 }
 function _aiDecision(c) {
+    const _fn = c.flip_note ? `<div class="ai-sub ai-ell" style="color:#93c5fd" title="${String(c.flip_note).replace(/"/g, '&quot;')}">${String(c.flip_note).replace(/</g, '&lt;')}</div>` : '';
+    return _aiDecisionCore(c) + _fn;
+}
+function _aiDecisionCore(c) {
     const b = c.best === 'LONG' ? c.long : c.short;
     const sc = b && b.scenario;
     const arrow = c.best === 'LONG' ? '▲' : '▼', col = c.best === 'LONG' ? '#4ade80' : '#f87171';
@@ -7745,7 +7751,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); ck('aip-mem-gate', a.mem_gate !== false); vl('aip-mem-r', a.mem_skip_r != null ? a.mem_skip_r : -0.1); vl('aip-mem-p', Math.round((a.mem_skip_p != null ? a.mem_skip_p : 0.25) * 100)); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 70); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); ck('aip-mem-gate', a.mem_gate !== false); vl('aip-lead', a.brain_lead || 'auto'); ck('aip-flip-guard', a.flip_dec_guard !== false); vl('aip-mem-r', a.mem_skip_r != null ? a.mem_skip_r : -0.1); vl('aip-mem-p', Math.round((a.mem_skip_p != null ? a.mem_skip_p : 0.25) * 100)); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 65); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'off');
@@ -7774,7 +7780,7 @@ function aipApply(d) {
     const thx = g('aip-thesis-stats');
     if (thx) thx.innerHTML = _aipThesisHTML(d.thesis);
     const slx = g('aip-sl-stats');
-    if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn);
+    if (slx) slx.innerHTML = _aipSelfLearnHTML(d.selflearn) + _aipLeadHTML((d.memory || {}).lead);
     const mmx = g('aip-mem');
     if (mmx) mmx.innerHTML = _aipMemoryHTML(d.memory);
     const et = d.etalon || {}, cl = d.cleanup || {}, own = d.own_trades || [];
@@ -7837,7 +7843,7 @@ const _AI_EXV_NM = {close: 'аномалії + підтвердження', reve
                     structure: '🧱 злам структури', lost: '💸 прибуток віддано', scenario: '🧩 сценарій', false_start: '🪤 хибний старт',
                     exh_exit: '🎯 відкат від вершини', invalid: '🛑 стоп плану', combo: '🔥→🧽', all: '✅ усі групи',
                     opp_vob: '📦 протилежний VOB 5m'};
-// 🧠 Супер мозок — пам'ять випадків (06.12)
+// 🧠 ШІ — пам'ять випадків (06.12)
 const _AIM_VERD = {override: ['знято пам\'яттю', '#4ade80'], keep: ['рятують — лишаються', '#93c5fd'],
     learning: ['збираємо дані', '#8b93a7'], protective: ['захисні — не знімаються', '#fbbf24']};
 function _aipMemoryHTML(M) {
@@ -7862,7 +7868,7 @@ function _aipMemoryHTML(M) {
     }).join(' · ');
     const ex = (M.exits || []).filter(x => x.n).map(x =>
         `<span style="color:${x.hold ? '#fbbf24' : '#8b93a7'}" title="${x.n} виходів, зарано ${x.early}">${_AI_EXV_NM[x.key] || x.key}: зарано ${Math.round((x.share || 0) * 100)}%${x.hold ? ' ⏳ тримаємо' : ''}</span>`).join(' · ');
-    return `<div class="aip-mem-h"><b>🧠 Супер мозок</b>${M.enabled ? '' : ' <span style="color:#f87171">(вимкнено — пам\'ять пишеться, рішень не змінює)</span>'}`
+    return `<div class="aip-mem-h"><b>🧠 ШІ</b>${M.enabled ? '' : ' <span style="color:#f87171">(вимкнено — пам\'ять пишеться, рішень не змінює)</span>'}`
         + `<span class="aip-mem-mb">${M.mb} МБ / ${M.target_mb} МБ · ${M.rows} випадків</span></div>`
         + `<div class="aip-mem-bar" title="Обсяг росте лише реальними випадками з повним контекстом (стеля ємності ${M.max_mb} МБ). Нічого штучного не дописується."><i style="width:${pct}%"></i></div>`
         + `<div>${kTxt || 'пам\'ять ще порожня'}${bfTxt}${ovTxt}</div>`
@@ -7872,7 +7878,7 @@ function _aipMemoryHTML(M) {
         + (ex ? `<div>виходи (пам'ять, 24 год після): ${ex}</div>` : '')
         + _aipMemExtraHTML(M);
 }
-// 📥 07.12: тіньові журнали в пам'яті супер мозку — способи підтвердження розряду
+// 📥 07.12: тіньові журнали в пам'яті ШІ — способи підтвердження розряду
 // (кожна точка кожним способом), виходи в мінусі (чи були вчасно), стопи.
 const _AI_DIS_MEM_NM = {'1h': '1H закриття', '15m': '15m', '5m': '5m CHoCH+BOS', vob: '5m VOB', vobl: '5m VOB↻', v15: '📦 VOB 15m'};
 function _aipMemExtraHTML(M) {
@@ -7934,20 +7940,31 @@ function _aipSelfLearnHTML(L) {
 }
 // 🧭 Контекст до сигналу (27.12): тип сценарію × к-сть ознак «проти старшого руху»
 // 🧠 Банер рішення в момент точки входу × сценарій (29.12): чи дає Decision перевагу E1–E4
-// 🧠 29.12: вердикт супермозку в момент кожної точки — чи він правий
+// 🧠 29.12: вердикт ШІ в момент кожної точки — чи він правий
+// 🧠 30.12: правила проти ШІ — де їхні рішення РІЗНІ, хто дав більше R
+function _aipLeadHTML(d) {
+    d = d || {};
+    if (!d.n) return '<div style="color:#6b7280">🧠 ШІ проти правил: даних ще немає — пишеться з 30.12 у кожну готову точку (тінь 8 год)</div>';
+    const r = x => x == null ? '—' : `<b style="color:${x > 0 ? '#4ade80' : (x < 0 ? '#f87171' : '#cbd5e1')}">${x > 0 ? '+' : ''}${x}R</b>`;
+    const g = x => x ? `${x.n} · сер. ${r(x.avg_r)}` : '—';
+    const h = (d.halves || []).map((x, i) => `${i + 1}-ша половина: ${r(x.gain_r)} (${x.dis_n})`).join(' · ');
+    return `<div title="Кожна готова точка входу записує два рішення: правил і ШІ. Порівнюються лише точки, де вони різні: виграш = R точок, які відкрив би лише ШІ, мінус R точок, які відкрили лише правила. «авто» передає вхід ШІ, коли виграш > 0 в обох половинах і розбіжностей ≥ 40.">`
+        + `🧠 ШІ проти правил: розбіжностей ${d.dis_n || 0} · виграш ${r(d.gain_r)} · ${h}<br>`
+        + `лише ШІ ${g(d.lead)} · лише правила ${g(d.rule)} · обидва ${g(d.both)} · ${d.proven ? '<b style="color:#4ade80">✓ перевагу доведено</b>' : '<span style="color:#fbbf24">⏳ ще доводить</span>'}</div>`;
+}
 function _aipMemVHTML(d) {
     d = d || {};
     const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
-    if (!Object.keys(d).length) return '<div style="color:#6b7280">🧠 супермозок у точці входу: даних ще немає — пишеться з 29.12 у кожну готову точку (тінь 8 год)</div>';
+    if (!Object.keys(d).length) return '<div style="color:#6b7280">🧠 ШІ у точці входу: даних ще немає — пишеться з 29.12 у кожну готову точку (тінь 8 год)</div>';
     const row = k => [['take', '✓ бере'], ['skip', '✗ ні'], ['learning', '⏳ збирає']].map(([a, nm]) => `${nm} ${gl(d[k + '|' + a])}`).join(' · ');
-    return `<div title="Вердикт супермозку (схожі випадки всієї пам'яті) у момент КОЖНОЇ готової точки входу, і тієї, що він відсік. Тінь 8 год, ✅ = +1.5R раніше −1R. Якщо «✗ ні» дає більше R, ніж «✓ бере», — пороги супермозку треба переглянути.">`
-        + ['ALL', 'E1', 'E2'].map(k => `🧠 супермозок · ${k === 'ALL' ? 'усі' : k}: ${row(k)}`).join('<br>') + `</div>`;
+    return `<div title="Вердикт ШІ (схожі випадки всієї пам'яті) у момент КОЖНОЇ готової точки входу, і тієї, що він відсік. Тінь 8 год, ✅ = +1.5R раніше −1R. Якщо «✗ ні» дає більше R, ніж «✓ бере», — пороги ШІ треба переглянути.">`
+        + ['ALL', 'E1', 'E2'].map(k => `🧠 ШІ · ${k === 'ALL' ? 'усі' : k}: ${row(k)}`).join('<br>') + `</div>`;
 }
 function _aiMemCell(m) {
     if (!m || !m.verdict) return '';
     if (m.verdict === 'learning') return '';
     const ok = m.verdict === 'take';
-    const tip = ('🧠 Супермозок: ' + (m.reason || '')).replace(/"/g, '&quot;');
+    const tip = ('🧠 ШІ: ' + (m.reason || '')).replace(/"/g, '&quot;');
     return `<div title="${tip}" style="font-size:10px;color:${ok ? '#4ade80' : '#f87171'};font-weight:700">${AI_BRAND_IMG} 🧠 ${ok ? 'бере' : 'ні'} ${m.p_win != null ? Math.round(m.p_win * 100) + '%' : ''}${m.exp_r != null ? ` <span style="font-weight:400;color:#94a3b8">· ${m.exp_r > 0 ? '+' : ''}${m.exp_r}R</span>` : ''}</div>`;
 }
 function _aipDecHTML(d) {
@@ -8093,7 +8110,7 @@ async function aipSave() {
         vob5_confirm: !!(g('aip-vob5') || {}).checked,
         dir_vob5: !!(g('aip-dir-vob5') || {}).checked,
         vob5_wait_min: parseInt((g('aip-vob5-wait') || {}).value, 10) || 30,
-        thesis_mode: (g('aip-thesis') || {}).value || 'off', ctx_gate: !!(g('aip-ctx') || {}).checked, ctx_rev_min: n('aip-ctx-rev', 2), ctx_brk_max: n('aip-ctx-brk', 1), ctx_wait: !!(g('aip-ctx-wait') || {}).checked, dec_gate: !!(g('aip-dec-gate') || {}).checked, mem_gate: !!(g('aip-mem-gate') || {}).checked, mem_skip_r: n('aip-mem-r', -0.1), mem_skip_p: n('aip-mem-p', 25) / 100, dec_against_min: n('aip-dec-min', 70), ctx_wait_min: n('aip-ctx-wait-min', 240), ctx_wait_run_r: n('aip-ctx-wait-run', 1.0), thesis_pull_pct: n('aip-thesis-pull', 25),
+        thesis_mode: (g('aip-thesis') || {}).value || 'off', ctx_gate: !!(g('aip-ctx') || {}).checked, ctx_rev_min: n('aip-ctx-rev', 2), ctx_brk_max: n('aip-ctx-brk', 1), ctx_wait: !!(g('aip-ctx-wait') || {}).checked, dec_gate: !!(g('aip-dec-gate') || {}).checked, mem_gate: !!(g('aip-mem-gate') || {}).checked, brain_lead: (g('aip-lead') || {}).value || 'auto', flip_dec_guard: !!(g('aip-flip-guard') || {}).checked, mem_skip_r: n('aip-mem-r', -0.1), mem_skip_p: n('aip-mem-p', 25) / 100, dec_against_min: n('aip-dec-min', 65), ctx_wait_min: n('aip-ctx-wait-min', 240), ctx_wait_run_r: n('aip-ctx-wait-run', 1.0), thesis_pull_pct: n('aip-thesis-pull', 25),
         thesis_runaway_r: n('aip-thesis-run', 1), thesis_wait_min: n('aip-thesis-wait', 120),
         profit_trail: (g('aip-trail') || {}).value || 'learn', trail_variant: ((g('aip-trail-var') || {}).value || '1/0.5').trim(), profit_lock: !!(g('aip-lock') || {}).checked, lock_arm_pct: n('aip-lock-arm', 1.0), lock_keep: n('aip-lock-keep', 0.5), struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,

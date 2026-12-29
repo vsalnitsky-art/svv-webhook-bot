@@ -1,4 +1,4 @@
-"""🧠 Супер мозок ШІ — пам'ять випадків (06.12).
+"""🧠 ШІ ШІ — пам'ять випадків (06.12).
 
 Запуск: python3 test_ai_memory.py
 """
@@ -196,7 +196,7 @@ def test_panel_renders_memory():
                          capture_output=True, text=True, timeout=30)
     _check(out.returncode == 0, out.stderr)
     t = out.stdout
-    _check('🧠 Супер мозок' in t and '5 МБ / 4096 МБ' in t and 'знято пам' in t and 'etalon ×2' in t, t[:400])
+    _check('🧠 ШІ' in t and '5 МБ / 4096 МБ' in t and 'знято пам' in t and 'etalon ×2' in t, t[:400])
     for k in ('brain_mode', 'brain_all_scenarios'):
         _check(k in html and k in A.AI_DEFAULTS, k)
 

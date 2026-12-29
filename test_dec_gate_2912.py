@@ -19,7 +19,7 @@ ZEC = {'recommended': 'LONG', 'prob_long': 0.72, 'prob_short': 0.28, 'verdict': 
 
 def test_strong_opposite_decision_blocks():
     s = A.ai_settings_norm({})
-    assert s['dec_gate'] is True and s['dec_against_min'] == 70
+    assert s['dec_gate'] is True and s['dec_against_min'] == 65
     why = A.dec_block('SHORT', ZEC, s)
     assert why.startswith(A.DEC_GATE_PREFIX) and 'LONG 72%' in why
     assert A.dec_block('LONG', ZEC, s) == ''                       # за угодою

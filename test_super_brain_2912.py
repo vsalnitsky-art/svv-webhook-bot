@@ -1,4 +1,4 @@
-"""🧠 29.12: супермозок — головне рішення входу; база еталонів лише накопичує."""
+"""🧠 29.12: ШІ — головне рішення входу; база еталонів лише накопичує."""
 import ast, importlib.util, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -19,7 +19,7 @@ def test_brain_verdict():
     assert m.brain_verdict({'ok': True, 'n': 100, 'p_win': 0.5, 'exp_r': 0.3})['verdict'] == 'take'
     assert m.brain_verdict({'ok': True, 'n': 100, 'p_win': 0.5, 'exp_r': -0.2})['verdict'] == 'skip'
     assert m.brain_verdict({'ok': True, 'n': 100, 'p_win': 0.2, 'exp_r': 0.3})['verdict'] == 'skip'
-    assert m.block_class('🧠 супермозок: схожі ...') == 'memory' and 'memory' in m.NEVER
+    assert m.block_class('🧠 ШІ: схожі ...') == 'memory' and 'memory' in m.NEVER
 
 
 def test_weights_and_merge():
@@ -44,7 +44,7 @@ def test_etalon_has_no_veto():
     tree = ast.parse(src)
     fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'ai_entry_block')
     body = ast.get_source_segment(src, fn)
-    assert '🏆🧠 мозок еталонів:' not in body and "'🧠 супермозок: '" in body
+    assert '🏆🧠 мозок еталонів:' not in body and "'🧠 ШІ: '" in body
     assert "mem_gate" in src and 'pool_merge' in src and "r['mem_v']" in src
     html = open(os.path.join(HERE, 'templates', 'smart_money.html'), encoding='utf-8').read()
     assert 'aip-mem-gate' in html and '_aipMemVHTML(L.mem)' in html and '_aiMemCell(c.mem)' in html

@@ -66,8 +66,8 @@ def test_defaults_and_migration():
     d = A.ai_settings_norm({})
     assert d['ctx_gate'] is True and d['thesis_mode'] == 'off' and 'E1' in d['scenarios']
     old = A.ai_settings_norm({'scenarios': ['E2'], 'thesis_mode': 'auto', 'enabled': True})
-    assert old['scenarios'] == ['E1', 'E2'] and old['thesis_mode'] == 'off'
-    kept = A.ai_settings_norm({'scenarios': ['E2'], 'thesis_mode': 'on', 'ctx_mig_2712': True})
+    assert old['scenarios'] == ['E1', 'E2', 'E3'] and old['thesis_mode'] == 'off'
+    kept = A.ai_settings_norm({'scenarios': ['E2'], 'thesis_mode': 'on', 'ctx_mig_2712': True, 'lead_mig_3012': True})
     assert kept['scenarios'] == ['E2'] and kept['thesis_mode'] == 'on'
 
 

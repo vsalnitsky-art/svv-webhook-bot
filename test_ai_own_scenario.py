@@ -50,11 +50,12 @@ def _feat(x):
 # ── налаштування ─────────────────────────────────────────────────────────
 def test_settings_norm_and_migrate():
     s = A.ai_settings_norm({'scenarios': ['e9'], 'book': 'xx', 'max_open': 999, 'etalon_min_p': 5,
-                            'ctx_mig_2712': True})
+                            'ctx_mig_2712': True, 'lead_mig_3012': True})
     _check(s['scenarios'] == ['E2'] and s['book'] == 'auto' and s['max_open'] == 50
            and s['etalon_min_p'] == 0.95, s)
     # 27.12: E1 + E2, кожен зі своїм контекстом до сигналу (ворота `ctx_gate`)
-    _check(A.AI_DEFAULTS['scenarios'] == ['E1', 'E2'] and A.AI_DEFAULTS['enabled'] is True
+    # 30.12: + E3 (тінь дала плюс; вирішує ШІ разом із контекстом)
+    _check(A.AI_DEFAULTS['scenarios'] == ['E1', 'E2', 'E3'] and A.AI_DEFAULTS['enabled'] is True
            and A.AI_DEFAULTS['max_open'] == 50, 'деф.: E1 + E2, ШІ увімкнено')
     m = A.ai_settings_migrate({'ai_signal_enabled': True, 'ai_min_charge': 70},
                               {'use_ai_exit': False, 'ai_exit_mode': 'all'})
@@ -95,10 +96,10 @@ def test_etalon_plan_target_from_experience():
 
 
 def test_rank_is_led_by_the_etalon_brain_when_mature():
-    # 29.12: головна складова рангу — СУПЕРМОЗОК (схожі випадки всієї пам'яті)
+    # 29.12: головна складова рангу — ШІ (схожі випадки всієї пам'яті)
     v = {'ready': False, 'pick': {}, 'brain': {}, 'mem': {'verdict': 'take', 'p_win': 1.0}}
     v2 = dict(v, mem={'verdict': 'skip', 'p_win': 0.0})
-    _check(A.ai_rank(v, None) > A.ai_rank(v2, None) + 40, 'супермозок — головна складова рангу')
+    _check(A.ai_rank(v, None) > A.ai_rank(v2, None) + 40, 'ШІ — головна складова рангу')
 
 
 def test_record_carries_all_useful_info():

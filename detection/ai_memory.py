@@ -1,6 +1,6 @@
-"""🧠 СУПЕР МОЗОК ШІ — пам'ять випадків і навчання на ній (вимога 06.12).
+"""🧠 ШІ — пам'ять випадків і навчання на ній (вимога 06.12).
 
-Дослівно: «розробив алгоритм для наповнення супер мозку ШІ бота, переносити
+Дослівно: «розробив алгоритм для наповнення ШІ бота, переносити
 саму корисну інформацію із досліджень і аналізів бота… Розвивай її як мінімум
 до об'єму в 300 мегабайт… ігнорується хороших сигналів… ранніми виходами…
 задіювати всі сценарії, а не лише ті що увімкнені».
@@ -47,7 +47,7 @@ import json
 import math
 from typing import Dict, Iterable, List, Optional, Tuple
 
-MEM_TARGET_MB = 4096           # 29.12: база супермозку — до 4 ГБ (було 1 ГБ; диск сервера ~37 ГБ вільно)
+MEM_TARGET_MB = 4096           # 29.12: база ШІ — до 4 ГБ (було 1 ГБ; диск сервера ~37 ГБ вільно)
 MEM_MAX_MB = 4096              # стеля ємності: вище — прибираємо найменш показові
 HORIZON_SEC = 8 * 3600         # результат точки входу (як 🎓 тінь)
 EXIT_HORIZON_SEC = 24 * 3600     # 21.12: як 🎓 тінь виходу (було 4 год)
@@ -72,7 +72,7 @@ EXIT_ADJUSTABLE = ('close', 'giveback', 'target', 'time', 'opp_vob', 'ai_exit')
 
 # причини відмови → клас воріт. Порядок важливий (перший збіг).
 _CLASSES = (
-    ('memory', ('🧠 супермозок',)),
+    ('memory', ('🧠 ШІ',)),
     ('master', ('ШІ вимкнено головним',)),
     ('side_off', ('вимкнено в налаштуваннях ШІ',)),
     ('limit', ('— ліміт', 'ліміт ')),
@@ -107,7 +107,7 @@ OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off
 # банерів ВІДСІКАЛИ (VSV Forecast проти угоди), дали +0.41R (75), а пропущені
 # (за банером) −0.27R (84). Тепер пам'ять знімає ці ворота, коли факти це доводять.
 NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst', 'decision', 'memory')
-CLASS_UA = {'': '✅ точка без відмови', 'memory': '🧠 супермозок проти', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
+CLASS_UA = {'': '✅ точка без відмови', 'memory': '🧠 ШІ проти', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
@@ -167,12 +167,201 @@ def _slim(v, depth=0):
     return str(v)[:200]
 
 
+# 🧠 30.12: ПОВНА КАРТИНА ДЛЯ ШІ. Раніше схожі випадки шукались лише за
+# ознаками самої точки (заряд, потенціал, імовірність, нахил, пробій, імпульс,
+# тиск обсягу) — ШІ не бачив, що Decision проти угоди, що бік перевернуто
+# за VOB 5m, що старший рух проти (кейс ZEC 29.12). Ці ознаки — тут, 0..1, одна
+# шкала з рештою. Випадок, у якого ознаки контексту немає (стара пам'ять), а в
+# запиті вона є, отримує штраф відстані MISS_D2 — так ШІ віддає перевагу
+# випадкам, про які знає ПОВНУ картину, і не плутає їх зі старими.
+# 🧭 30.12: УСІ банери (вимога: «показники банерів — він має розуміти, що
+# відбувається по банерах») — ті самі 14, що знімок угоди `banners_open`:
+# 8 банерів VSV · VSV Forecast і обидві його сторони · Decision Center · прогноз 1H / 4H.
+BANNER_KEYS = ('old', 'new', 'ctr', 'fc', 'pull', 'dec', 'rdy', 'sbr',
+               'smc', 'smc_scan', 'smc_wl', 'dcc', 'f1h', 'f4h')
+CTX_KEYS = (('x_dec', 'x_ctx', 'x_t4', 'x_e200', 'x_btcp', 'x_btc4', 'x_rdns',
+             'x_smc', 'x_rdy', 'x_vob', 'x_flip', 'x_e1', 'x_e2', 'x_e3', 'x_e4',
+             'x_bwith', 'x_bagainst')
+            + tuple('x_b_' + k for k in BANNER_KEYS))
+CTX_SET = frozenset(CTX_KEYS)
+MISS_D2 = 0.0625               # (0.25)² за кожну ознаку контексту, якої випадок не знає
+CTX_UA = {'x_dec': 'Decision за / проти угоди', 'x_ctx': 'скільки показників проти старшого руху',
+          'x_t4': 'тренд 4H проти', 'x_e200': 'ціна з іншого боку EMA200 1h', 'x_btcp': 'BTC 4 год проти',
+          'x_btc4': 'рух BTC за 4 год у бік угоди', 'x_rdns': 'READINESS банера',
+          'x_smc': 'банер VSV Forecast за угодою', 'x_rdy': 'банер VSV-Готовність за угодою',
+          'x_vob': 'останній VOB 5m за угодою', 'x_flip': 'бік перевернуто за VOB 5m',
+          'x_e1': 'сценарій E1', 'x_e2': 'сценарій E2', 'x_e3': 'сценарій E3', 'x_e4': 'сценарій E4',
+          'x_bwith': 'частка банерів за угодою', 'x_bagainst': 'частка банерів проти угоди'}
+CTX_UA.update({'x_b_' + k: 'банер ' + k + ' за / проти угоди' for k in BANNER_KEYS})
+
+
+def _al(side: str, other) -> Optional[float]:
+    o = str(other or '').upper()
+    if o in ('LONG', 'SHORT'):
+        return 1.0 if o == side else 0.0
+    if o in ('FLAT', 'NEUTRAL', 'BALANCE'):
+        return 0.5
+    return None
+
+
+def _bdir(v):
+    """Знімок банера (рядок / dict) → 'LONG' | 'SHORT' | 'FLAT' | None (вимк / невідомо)."""
+    if isinstance(v, dict):
+        v = v.get('dir') or v.get('side') or v.get('lean')
+    d = str(v or '').upper()
+    if d in ('LONG', 'SHORT'):
+        return d
+    if d in ('FLAT', 'NEUTRAL', 'BALANCE', '⚖'):
+        return 'FLAT'
+    return None
+
+
+def banners_feat(side, banners) -> Dict:
+    """14 банерів → ознаки 0..1 (за 1 · рівновага 0.5 · проти 0) + частки «за» /
+    «проти» серед банерів з напрямком. Вимкнений / невідомий — ключа немає. ЧИСТА."""
+    sd = str(side or '').upper()
+    if sd not in ('LONG', 'SHORT') or not isinstance(banners, dict):
+        return {}
+    out, w, a, known = {}, 0, 0, 0
+    for k in BANNER_KEYS:
+        d = _bdir(banners.get(k))
+        if d is None:
+            continue
+        known += 1
+        if d == 'FLAT':
+            out['x_b_' + k] = 0.5
+        elif d == sd:
+            out['x_b_' + k] = 1.0
+            w += 1
+        else:
+            out['x_b_' + k] = 0.0
+            a += 1
+    if known:
+        out['x_bwith'] = round(w / known, 4)
+        out['x_bagainst'] = round(a / known, 4)
+    return out
+
+
+def ctx_feat(side, scen=None, dec_side=None, dec_p=None, ctx_n=None, ctx_parts=None,
+             btc4=None, rdns=None, smc=None, rdy=None, vob_side=None, flip=None,
+             banners=None) -> Dict:
+    """Ознаки контексту точки входу 0..1 (30.12). ЧИСТА. Невідоме — ключа немає."""
+    sd = str(side or '').upper()
+    if sd not in ('LONG', 'SHORT'):
+        return {}
+    sg = 1.0 if sd == 'LONG' else -1.0
+    out: Dict[str, float] = {}
+    ds, dp = str(dec_side or '').upper(), _f(dec_p)
+    if ds in ('LONG', 'SHORT') and dp is not None:
+        v = min(0.5, max(0.0, (dp - 50.0) / 100.0))
+        out['x_dec'] = 0.5 + v if ds == sd else 0.5 - v
+    elif ds in ('NEUTRAL', 'FLAT'):
+        out['x_dec'] = 0.5
+    n = _f(ctx_n)
+    if n is not None:
+        out['x_ctx'] = min(1.0, max(0.0, n / 3.0))
+    for k, x in (('trend4h', 'x_t4'), ('ema200', 'x_e200'), ('btc4', 'x_btcp')):
+        v = (ctx_parts or {}).get(k) if isinstance(ctx_parts, dict) else None
+        if isinstance(v, bool):
+            out[x] = 1.0 if v else 0.0
+    b = _f(btc4)
+    if b is not None:
+        out['x_btc4'] = 0.5 + min(0.5, max(-0.5, sg * b / 4.0))
+    r = _f(rdns)
+    if r is not None:
+        out['x_rdns'] = min(1.0, max(0.0, r / 100.0))
+    for x, v in (('x_smc', smc), ('x_rdy', rdy), ('x_vob', vob_side)):
+        a = _al(sd, v)
+        if a is not None:
+            out[x] = a
+    if isinstance(flip, bool):
+        out['x_flip'] = 1.0 if flip else 0.0
+    sk = str(scen or '').upper()
+    if sk in ('E1', 'E2', 'E3', 'E4'):
+        for e in ('E1', 'E2', 'E3', 'E4'):
+            out['x_' + e.lower()] = 1.0 if e == sk else 0.0
+    out.update(banners_feat(sd, banners))
+    if 'x_smc' not in out and 'x_b_smc' in out:
+        out['x_smc'] = out['x_b_smc']
+    if 'x_rdy' not in out and 'x_b_rdy' in out:
+        out['x_rdy'] = out['x_b_rdy']
+    return {k: round(v, 4) for k, v in out.items()}
+
+
+def case_ctx_feat(c: Dict) -> Dict:
+    """Ознаки контексту з уже ЗБЕРЕЖЕНОГО випадку (його `ctx`) — для переносу
+    старої пам'яті (30.12). ЧИСТА."""
+    c = c or {}
+    x = c.get('ctx') if isinstance(c.get('ctx'), dict) else {}
+    bn = x.get('banner') if isinstance(x.get('banner'), dict) else {}
+    return ctx_feat(c.get('side'), c.get('scen'), x.get('dec_side'), x.get('dec_p'),
+                    x.get('ctx_n'), x.get('ctx_parts'), x.get('btc4'), x.get('rdns'),
+                    bn.get('smc'), bn.get('rdy'), x.get('vob_side'), x.get('flip'),
+                    x.get('banners') or c.get('banners_open'))
+
+
+# 🧠 30.12: ШІ ВЕДЕ ВХІД. Ворота-«підказки» — фільтри якості (контекст,
+# Decision, банери, впевненість, кульмінація BTC, погоня, перевертання за VOB…):
+# коли ШІ за досвідом каже «брати», вони НЕ блокують; «ні» — блокує сам
+# ШІ; «збирає досвід» — діють як раніше. Захисні межі (головний тумблер,
+# ліміти, вимкнений бік, мозок графіка, R, пачка входів, пауза після збитку,
+# заряд) — НІКОЛИ не знімаються.
+LEAD_ADVISORY = ('context', 'decision', 'conf', 'btc_climax', 'chase', 'banner',
+                 'rdy_flat', 'rdy_against', 'rdy_off', 'discharge', 'etalon', 'retry',
+                 'episode', 'flip')
+LEAD_MIN_N = 40               # стільки точок, де рішення ШІ і правил РІЗНІ
+LEAD_HALF_MIN = 15            # … і в кожній половині періоду — не менше
+
+
+def lead_stats(cases: List[Dict]) -> Dict:
+    """Тінь «правила проти ШІ» (30.12). ЧИСТА. У випадку точки входу
+    `verdict` = 'o|b': перша літера — рішення правил, друга — ШІ
+    (o = відкрити, b = ні). Порівнюємо лише точки, де вони РІЗНІ:
+    виграш = Σ R(відкрив лише ШІ) − Σ R(відкрили лише правила).
+    proven — виграш > 0 у кожній половині (за часом) і досить точок."""
+    rows = sorted((c for c in cases or [] if c.get('kind') == 'entry' and c.get('done')
+                   and _f(c.get('r')) is not None and len(str(c.get('verdict') or '')) == 3
+                   and str(c.get('verdict'))[1] == '|'),
+                  key=lambda c: _f(c.get('t')) or 0)
+
+    def grp(rs):
+        g = {'both': [], 'rule': [], 'lead': [], 'none': []}
+        for c in rs:
+            v = str(c['verdict'])
+            ro, lo = v[0] == 'o', v[2] == 'o'
+            g['both' if (ro and lo) else 'rule' if ro else 'lead' if lo else 'none'].append(float(c['r']))
+        st = {k: {'n': len(v), 'avg_r': round(sum(v) / len(v), 3) if v else None,
+                  'sum_r': round(sum(v), 2)} for k, v in g.items()}
+        st['gain_r'] = round(sum(g['lead']) - sum(g['rule']), 2)
+        st['dis_n'] = len(g['lead']) + len(g['rule'])
+        return st
+    out = grp(rows)
+    h = len(rows) // 2
+    out['halves'] = [grp(rows[:h]), grp(rows[h:])]
+    out['n'] = len(rows)
+    out['proven'] = bool(out['dis_n'] >= LEAD_MIN_N
+                         and all(x['dis_n'] >= LEAD_HALF_MIN and x['gain_r'] > 0 for x in out['halves']))
+    return out
+
+
+def lead_active(mode, learned: Optional[Dict]) -> bool:
+    """Чи веде ШІ вхід зараз. ЧИСТА. on — так; off / shadow — ні;
+    auto — коли тінь довела перевагу (`lead_stats.proven`)."""
+    m = str(mode or 'auto')
+    if m == 'on':
+        return True
+    if m != 'auto':
+        return False
+    return bool(((learned or {}).get('lead') or {}).get('proven'))
+
+
 def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
     """🎓 тіньовий запис точки входу → випадок пам'яті. ЧИСТА."""
     if not isinstance(sl_rec, dict) or not sl_rec.get('k'):
         return None
     return {'key': 'e|' + str(sl_rec['k'])[:110], 'kind': 'entry', 'symbol': sl_rec.get('S'),
-            'side': sl_rec.get('side'), 'scen': sl_rec.get('scen') or '', 'verdict': '',
+            'side': sl_rec.get('side'), 'scen': sl_rec.get('scen') or '',
+            'verdict': str(sl_rec.get('lv') or '')[:3],
             'src': sl_rec.get('src') or 'ai', 't': _f(sl_rec.get('t')),
             'done': bool(sl_rec.get('done')), 'res': sl_rec.get('res'), 'r': _f(sl_rec.get('r')),
             'mfe': _f(sl_rec.get('mfe')), 'mae': _f(sl_rec.get('mae')), 'conf': _f(sl_rec.get('conf')),
@@ -183,7 +372,10 @@ def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
                               vob15=sl_rec.get('vob15'), btc4=sl_rec.get('btc4'), rdns=sl_rec.get('rdns'),
                               dec_side=sl_rec.get('dec_side'), dec_p=sl_rec.get('dec_p'),
                               dec_al=sl_rec.get('dec_al'), mem_v=sl_rec.get('mem_v'),
-                              mem_p=sl_rec.get('mem_p'), mem_r=sl_rec.get('mem_r'))),
+                              mem_p=sl_rec.get('mem_p'), mem_r=sl_rec.get('mem_r'),
+                              ctx_n=sl_rec.get('ctx_n'), ctx_parts=sl_rec.get('ctx'),
+                              vob_side=sl_rec.get('vob_side'), flip=sl_rec.get('flip'),
+                              lv=sl_rec.get('lv'), banners=sl_rec.get('banners'))),
             'path': None}
 
 
@@ -226,11 +418,89 @@ def case_from_trade(closed: Dict) -> Optional[Dict]:
             'scen': c.get('ai_scenario') or '', 'verdict': ((c.get('ai_exit') or {}).get('verdict') or c.get('reason') or '')[:24],
             'src': 'ai', 't': t, 'done': True, 'res': res, 'r': r,
             'mfe': _f(c.get('peak_pnl_pct')), 'mae': _f(c.get('mae_pnl_pct')), 'conf': _f(c.get('ai_conf')),
-            'block': (c.get('reason') or '')[:160], 'block_cls': '', 'feat': dict(c.get('ai_feat') or {}),
-            'ctx': _slim(keep), 'path': None}
+            'block': (c.get('reason') or '')[:160], 'block_cls': '',
+            'feat': _trade_feat(c), 'ctx': _slim(keep), 'path': None}
 
 
-# ── 📥 ТІНЬОВІ ЖУРНАЛИ → ПАМ'ЯТЬ СУПЕР МОЗКУ (07.12) ──
+def _trade_feat(c: Dict) -> Dict:
+    """Ознаки угоди: ознаки точки входу + 14 банерів на відкритті (30.12). ЧИСТА."""
+    f = dict(c.get('ai_feat') or {})
+    for k, v in banners_feat(c.get('side'), c.get('banners_open')).items():
+        f.setdefault(k, v)
+    return f
+
+
+# ── 📥 30.12: УСІ ТІНІ БОТА → ПАМ'ЯТЬ ШІ ──
+# Вимога: «передавай ШІ всі результати тіней, щоб він міг проводити
+# повний аналіз всіх функцій бота». Крім тіней ШІ (входи, виходи, розряд,
+# стопи, трейл, протилежний VOB) — ще: 🧠 теза → підтвердження, 🧪 тінь виходів
+# «БЗ → TP1 → трейл» (кожна закрита угода бота будь-якої книги з фактом і
+# варіантами), 💰 тінь Funding-монітора, 🎢 Фаза імпульсу, 🧭 точність напрямку
+# Пружини. Один генератор — `shadow_case`; ключ стабільний → запис «оновити або
+# вставити», дублів немає.
+SHADOW_KINDS = {'thesis': 'h|', 'xsh': 'z|', 'fund': 'f|', 'pump': 'p|', 'sdir': 'g|'}
+
+
+def _res_pct(v) -> Optional[str]:
+    x = _f(v)
+    return None if x is None else ('win' if x > 0 else ('loss' if x < 0 else 'flat'))
+
+
+def shadow_case(kind: str, rec: Dict) -> Optional[Dict]:
+    """Завершений запис будь-якої тіні → випадок пам'яті. ЧИСТА.
+    → None, коли запис ще не завершений або без ключових полів."""
+    if kind not in SHADOW_KINDS or not isinstance(rec, dict):
+        return None
+    pre = SHADOW_KINDS[kind]
+    if kind == 'thesis':
+        if not rec.get('done') or not rec.get('k'):
+            return None
+        cf, im = rec.get('conf') or {}, rec.get('imm') or {}
+        key, sym, side, t = rec['k'], rec.get('S'), rec.get('side'), _f(rec.get('t'))
+        res, r, verdict, scen = cf.get('res') or rec.get('state'), _f(cf.get('r')), rec.get('state'), rec.get('scen')
+        mfe, mae = _f(cf.get('mfe')), _f(cf.get('mae'))
+    elif kind == 'xsh':
+        if rec.get('fact') is None or not rec.get('symbol'):
+            return None
+        sym, side, t = rec['symbol'], rec.get('side'), _f(rec.get('t0'))
+        key = f"{sym}|{rec.get('book')}|{int(t or 0)}"
+        res, r, verdict, scen = _res_pct(rec.get('fact')), _f(rec.get('fact')), rec.get('reason'), rec.get('src')
+        mfe, mae = _f(rec.get('mfe')), None
+    elif kind == 'fund':
+        if not rec.get('res') or not rec.get('symbol'):
+            return None
+        sym, side, t = rec['symbol'], rec.get('side'), _f(rec.get('t'))
+        key = f"{sym}|{rec.get('kind') or 'main'}|{int(t or 0)}"
+        res, r, verdict, scen = rec.get('res'), _f(rec.get('r')), rec.get('res'), rec.get('kind') or 'main'
+        mfe, mae = _f(rec.get('mfe')), _f(rec.get('mae'))
+    elif kind == 'pump':
+        if not rec.get('res') or not rec.get('symbol'):
+            return None
+        sym, t = rec['symbol'], _f(rec.get('t'))
+        side = 'SHORT' if rec.get('stage') == 'exhaust' else 'LONG'
+        key = f"{sym}|{rec.get('stage')}|{int(t or 0)}"
+        res, r, verdict, scen = rec.get('res'), None, rec.get('stage'), 'pump'
+        mfe, mae = _f(rec.get('mfe')), _f(rec.get('mae'))
+    else:                                   # sdir — точність напрямку Пружини
+        if not rec.get('end') and rec.get('kind') != 'fire':
+            return None
+        sym, side, t = rec.get('sym'), rec.get('dir') or rec.get('side'), _f(rec.get('t'))
+        if not sym:
+            return None
+        key = f"{sym}|{rec.get('kind')}|{int(t or 0)}"
+        res, r = _res_pct(rec.get('last')), _f(rec.get('last'))
+        verdict, scen = rec.get('end') or rec.get('kind'), rec.get('kind')
+        mfe, mae = _f(rec.get('mfe')), _f(rec.get('mae'))
+    if not key or not sym:
+        return None
+    return {'key': (pre + str(key))[:120], 'kind': kind, 'symbol': sym,
+            'side': str(side or '').upper() or None, 'scen': str(scen or '')[:24],
+            'verdict': str(verdict or '')[:24], 'src': kind, 't': t, 'done': True, 'res': res, 'r': r,
+            'mfe': mfe, 'mae': mae, 'conf': None, 'block': '', 'block_cls': '',
+            'feat': {}, 'ctx': _slim(rec), 'path': None}
+
+
+# ── 📥 ТІНЬОВІ ЖУРНАЛИ → ПАМ'ЯТЬ ШІ (07.12) ──
 # Кожен ЗАВЕРШЕНИЙ тіньовий запис автоматично стає випадком пам'яті: 📊 розряд
 # (точка підтвердження кожним способом), 📦 протилежний VOB 5m, 🛑 стопи /
 # утримання в мінусі. Журнали в рушії обмежені (сотні записів), пам'ять — ні.
@@ -572,7 +842,7 @@ def learn(cases: List[Dict]) -> Dict:
         kinds[c.get('kind') or '?'] = kinds.get(c.get('kind') or '?', 0) + 1
     return {'base': base, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
             'scen': scen, 'exits': exits, 'n': len(cases or []), 'kinds': kinds,
-            'dis': dis, 'stops': stops,
+            'dis': dis, 'stops': stops, 'lead': lead_stats(cases),
             'done': len(entries)}
 
 
@@ -625,7 +895,7 @@ LOSS_RIGHT_MIN = 0.6           # частка «вчасно» серед них
 
 
 def loss_close_ok(learned: Optional[Dict], verdict: str) -> Tuple[bool, str]:
-    """🛑 Мʼякий вихід у МІНУСІ: супер мозок дозволяє закрити, коли в пам'яті такі
+    """🛑 Мʼякий вихід у МІНУСІ: ШІ дозволяє закрити, коли в пам'яті такі
     виходи в мінусі (≥ LOSS_MIN_N) були «вчасно» ≥ 60% (ціна потім не повернулась
     на 1R у бік угоди). Мало досвіду → ні (діє правило). ЧИСТА."""
     st = ((learned or {}).get('exits') or {}).get(f'{verdict}|neg') or {}
@@ -639,16 +909,16 @@ def loss_close_ok(learned: Optional[Dict], verdict: str) -> Tuple[bool, str]:
     return False, ''
 
 
-# 🧠 29.12: СУПЕРМОЗОК — ГОЛОВНЕ РІШЕННЯ ВХОДУ (база еталонів лише накопичує).
+# 🧠 29.12: ШІ — ГОЛОВНЕ РІШЕННЯ ВХОДУ (база еталонів лише накопичує).
 # k-NN по всій пам'яті; кожен випадок має ВАГУ: реальна угода ШІ важить більше
 # за тіньову точку, а угода з бази еталонів (відмінна / антибаза, з повним
-# записом) — найбільше. Так супермозок бере з бази еталонів максимум, але не
+# записом) — найбільше. Так ШІ бере з бази еталонів максимум, але не
 # покладається на кілька її записів.
 ENTRY_W = 1.0
 TRADE_W = 3.0
 ETALON_W = 4.0
 MEM_SKIP_R = -0.10            # схожі випадки дають ≤ −0.1R …
-MEM_SKIP_P = 0.25             # … або ✅ ≤ 25% → супермозок каже «ні»
+MEM_SKIP_P = 0.25             # … або ✅ ≤ 25% → ШІ каже «ні»
 MEM_MIN_REAL = 0              # (резерв) мінімум реальних угод серед сусідів
 
 
@@ -689,14 +959,14 @@ def pool_merge(entries: List[Dict], trades: List[Dict], etalons: List[Dict]) -> 
 
 
 def brain_verdict(kn: Optional[Dict], s: Optional[Dict] = None) -> Dict:
-    """🧠 Вердикт СУПЕРМОЗКУ на вхід. ЧИСТА.
+    """🧠 Вердикт ШІ на вхід. ЧИСТА.
     → {verdict take|skip|learning, reason, p_win, exp_r, n, n_real}."""
     s = s or {}
     kn = kn or {}
     out = {'verdict': 'learning', 'reason': '', 'p_win': kn.get('p_win'),
            'exp_r': kn.get('exp_r'), 'n': kn.get('n') or 0, 'n_real': kn.get('n_real')}
     if not kn.get('ok'):
-        out['reason'] = (f"супермозок збирає досвід: схожих випадків цього боку {out['n']} "
+        out['reason'] = (f"ШІ збирає досвід: схожих випадків цього боку {out['n']} "
                          f"(потрібно ≥ {KNN_MIN_N}) — вирішують правила")
         return out
     sr = float(s.get('mem_skip_r', MEM_SKIP_R))
@@ -726,7 +996,10 @@ def knn(feat: Dict, side: str, pool: List[Dict], k: int = KNN_K) -> Dict:
         ks = [x for x in feat if x in f2 and _f(feat[x]) is not None and _f(f2[x]) is not None]
         if len(ks) < 4:
             continue
-        d = math.sqrt(sum((float(feat[x]) - float(f2[x])) ** 2 for x in ks) / len(ks))
+        # 30.12: ознака контексту, якої випадок не знає → штраф (повна картина важливіша)
+        miss = sum(1 for x in feat if x in CTX_SET and _f(feat[x]) is not None and _f(f2.get(x)) is None)
+        d = math.sqrt((sum((float(feat[x]) - float(f2[x])) ** 2 for x in ks) + miss * MISS_D2)
+                      / (len(ks) + miss))
         ds.append((d, c))
     if len(ds) < k:
         return out
@@ -787,8 +1060,13 @@ def knn_fast(feat: Dict, side: str, index: Dict, k: int = KNN_K) -> Optional[Dic
     valid = cnt >= 4
     if valid.sum() < k:
         return out
+    # 30.12: штраф за ознаки контексту, яких випадок не знає (як у `knn`)
+    qctx = np.array([kk in CTX_SET for kk in ix['keys']]) & ~np.isnan(f)
+    miss = (np.isnan(ix['M']) & qctx).sum(axis=1)
+    miss = miss + sum(1 for kk in feat if kk in CTX_SET and _f(feat.get(kk)) is not None
+                      and kk not in ix['keys'])
     d = np.full(len(cnt), np.inf)
-    d[valid] = np.sqrt(sq[valid] / cnt[valid])
+    d[valid] = np.sqrt((sq[valid] + miss[valid] * MISS_D2) / (cnt[valid] + miss[valid]))
     # стабільне сортування — та сама черговість, що в `knn` (свіжіші при рівній відстані — пізніше)
     near = np.argsort(d, kind='stable')[:k]
     ws = np.maximum(0.02, 1.0 - np.minimum(1.0, d[near]))
@@ -852,4 +1130,5 @@ def memory_view(learned: Optional[Dict], size_bytes: int, rows: int) -> Dict:
             'exits_neg': [dict(v, key=k.split('|')[0]) for k, v in sorted((L.get('exits') or {}).items())
                           if k.endswith('|neg')],
             'dis': L.get('dis') or {}, 'stops': L.get('stops') or {},
+            'lead': L.get('lead') or {},
             'at': L.get('at')}
