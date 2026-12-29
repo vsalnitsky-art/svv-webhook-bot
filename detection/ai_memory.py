@@ -179,7 +179,9 @@ def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
             'feat': dict(sl_rec.get('feat') or {}),
             'ctx': _slim(dict(ctx or {}, px=sl_rec.get('px'), risk=sl_rec.get('risk'),
                               dis_tf=sl_rec.get('dis_tf'), dis_state=sl_rec.get('dis_state'),
-                              vob15=sl_rec.get('vob15'), btc4=sl_rec.get('btc4'), rdns=sl_rec.get('rdns'))),
+                              vob15=sl_rec.get('vob15'), btc4=sl_rec.get('btc4'), rdns=sl_rec.get('rdns'),
+                              dec_side=sl_rec.get('dec_side'), dec_p=sl_rec.get('dec_p'),
+                              dec_al=sl_rec.get('dec_al'))),
             'path': None}
 
 

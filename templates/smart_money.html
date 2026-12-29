@@ -7906,7 +7906,7 @@ function _aipSelfLearnHTML(L) {
     return `<div>${head}</div>`
         + (bnt ? `<div title="Усі готові точки входу (і відсічені воротами) за положенням відносно банерів у момент точки: тінь 8 год, ✅ = +1.5R раніше −1R. Так видно, чи ворота за банерами рятують від поганих входів, чи ріжуть хороші.">🧭 банери: ${bnt}</div>` : '<div style="color:#6b7280">🧭 банери: даних ще немає — кожна готова точка пишеться в тінь разом зі станом банерів</div>')
         + cft
-        + _aipCtxHTML(L.ctx)
+        + _aipCtxHTML(L.ctx) + _aipDecHTML(L.dec)
         + _aipChaseHTML(L.chase)
         + _aipRdnsHTML(L.rdns, L.rdns_gate, L.rdns_shadow, L.rdns_window)
         + _aipVob5HTML(L.vob5)
@@ -7916,6 +7916,16 @@ function _aipSelfLearnHTML(L) {
         + _aipOvobHTML(L.ovob, L.last_ovob);
 }
 // 🧭 Контекст до сигналу (27.12): тип сценарію × к-сть ознак «проти старшого руху»
+// 🧠 Банер рішення в момент точки входу × сценарій (29.12): чи дає Decision перевагу E1–E4
+function _aipDecHTML(d) {
+    d = d || {};
+    const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
+    if (!Object.keys(d).length) return '<div style="color:#6b7280">🧠 Decision у точці входу: даних ще немає — пишеться з 29.12 у кожну готову точку (тінь 8 год)</div>';
+    const U = [['with70', 'за ≥70%'], ['with', 'за'], ['flat', '⚖'], ['against', 'проти'], ['against70', 'проти ≥70%']];
+    const row = k => U.map(([a, nm]) => `${nm} ${gl(d[k + '|' + a])}`).join(' · ');
+    return `<div title="Банер рішення (Decision Center) у момент КОЖНОЇ готової точки входу ШІ (і відсіченої воротами) відносно боку угоди. Тінь 8 год, ✅ = +1.5R раніше −1R. Якщо E3 «за ≥70%» стабільно в плюсі — увімкнути E3 саме з цією умовою.">`
+        + ['ALL', 'E1', 'E2', 'E3', 'E4'].map(k => `🧠 Decision · ${k === 'ALL' ? 'усі' : k}: ${row(k)}`).join('<br>') + `</div>`;
+}
 function _aipCtxHTML(c) {
     c = c || {};
     const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';

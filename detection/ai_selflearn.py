@@ -157,6 +157,24 @@ def CHASE_BUCKET(m: float) -> str:
     return 'with_2'
 
 
+DEC_STRONG = 70.0     # 🧠 29.12: «сильний» банер рішення, %
+
+
+def dec_align(side, dec_side, dec_p) -> Optional[str]:
+    """🧠 29.12 Банер рішення відносно угоди. ЧИСТА. 'with70' · 'with' · 'flat' ·
+    'against' · 'against70'; немає даних → None."""
+    if dec_side is None and dec_p is None:
+        return None
+    ds = str(dec_side or '').upper()
+    if ds not in ('LONG', 'SHORT'):
+        return 'flat'
+    p = _f(dec_p) or 0.0
+    w = ds == str(side).upper()
+    if p >= DEC_STRONG:
+        return 'with70' if w else 'against70'
+    return 'with' if w else 'against'
+
+
 def entry_new(S, side, scen, t, px, risk_pct=None, feat=None, conf=None,
               src='ai', dis=None, block='', banner=None, conflict=False) -> Optional[Dict]:
     """Тіньовий запис готової точки входу. ЧИСТА. `banner` / `conflict` — для
@@ -571,6 +589,15 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         kind = 'brk' if str(r.get('scen') or '').upper() == 'E2' else 'rev'
         cx.setdefault(f'{kind}{int(n)}', []).append(r)
     cx = {k: _grp(v) for k, v in cx.items()}
+    # 🧠 29.12: банер рішення в момент точки — сценарій × узгодженість із угодою
+    dc: Dict[str, List] = {}
+    for r in done:
+        al = r.get('dec_al')
+        if not al:
+            continue
+        dc.setdefault(f"{str(r.get('scen') or '?').upper()}|{al}", []).append(r)
+        dc.setdefault(f'ALL|{al}', []).append(r)
+    dc = {k: _grp(v) for k, v in dc.items()}
     # ⚡ 29.12: READINESS банера в момент точки + тінь правила «≥ 60 → не входимо»
     rd: Dict[str, List] = {}
     rg: Dict[str, List] = {}
@@ -611,7 +638,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
-            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx,
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx, 'dec': dc,
             'rdns': rd, 'rdns_gate': rg, 'rdns_shadow': RDNS_SHADOW,
             'rdns_window': list(RDNS_WINDOW),
             'ovob': ovob_stats(ovob),

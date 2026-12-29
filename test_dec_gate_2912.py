@@ -58,6 +58,30 @@ def test_pp_head_open_slot_takes_no_space_on_bot():
     assert 'ob.style.display = own ? "" : "none"' in f and 'visibility = own ? "visible" : "hidden"' not in f
 
 
+def _sl():
+    spec = importlib.util.spec_from_file_location('detection.ai_selflearn', os.path.join(ROOT, 'detection', 'ai_selflearn.py'))
+    m = importlib.util.module_from_spec(spec)
+    sys.modules['detection.ai_selflearn'] = m
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_decision_in_every_shadow_entry():
+    L = _sl()
+    assert L.dec_align('LONG', 'LONG', 72) == 'with70' and L.dec_align('LONG', 'LONG', 60) == 'with'
+    assert L.dec_align('SHORT', 'LONG', 72) == 'against70' and L.dec_align('SHORT', 'LONG', 55) == 'against'
+    assert L.dec_align('LONG', 'NEUTRAL', None) == 'flat' and L.dec_align('LONG', None, None) is None
+    done = [{'scen': 'E3', 'side': 'LONG', 'dec_al': 'with70', 'done': True, 'res': 'win', 'r': 1.5},
+            {'scen': 'E3', 'side': 'LONG', 'dec_al': 'against', 'done': True, 'res': 'loss', 'r': -1.0}]
+    lr = L.learn(done, [], {})
+    assert lr['dec']['E3|with70']['n'] == 1 and lr['dec']['ALL|against']['n'] == 1
+    src = open(os.path.join(ROOT, 'detection', 'ai_signals.py'), encoding='utf-8').read()
+    f = src[src.index('def _sl_entry'):src.index('def _sl_entry') + 2600]
+    assert "r['dec_al']" in f and 'decision_for(S, now)' in f
+    html = open(os.path.join(ROOT, 'templates', 'smart_money.html'), encoding='utf-8').read()
+    assert '_aipDecHTML(L.dec)' in html
+
+
 if __name__ == '__main__':
     n = 0
     for k, v in list(globals().items()):

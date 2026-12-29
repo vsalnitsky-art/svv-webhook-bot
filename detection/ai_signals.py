@@ -6357,6 +6357,15 @@ class AiEngine:
             except Exception:
                 r['ctx_n'], r['ctx'] = None, None
             r['rdns'] = self.readiness_banner()   # ⚡ 29.12: READINESS банера (тінь «≥ 60»)
+            try:                   # 🧠 29.12: банер рішення в момент точки (аналітика E1–E4)
+                draw = self.decision_for(S, now)
+            except Exception:
+                draw = None
+            dv = dec_view(draw)
+            # немає вердикту → None (невідомо); вердикт без боку → NEUTRAL (⚖)
+            r['dec_side'] = dv['side'] if dv else ('NEUTRAL' if isinstance(draw, dict) else None)
+            r['dec_p'] = dv['p'] if dv else None
+            r['dec_al'] = self._sl().dec_align(x['side'], r['dec_side'], r['dec_p'])
         if not r:
             return False
         r['k'] = key
