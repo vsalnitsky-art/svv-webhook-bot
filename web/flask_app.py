@@ -6767,6 +6767,27 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)[:200]})
 
+    @app.route('/api/tm/guard-shadow')
+    def api_tm_guard_shadow():
+        """🛡 29.12: «Охорона рахунку» + відбір стратегій — ЛИШЕ ТІНЬ: переграш
+        закритих угод книги (?book=paper|real). Нічого не блокує."""
+        from detection.trade_manager import get_trade_manager
+        from detection import account_guard
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        try:
+            paper = request.args.get('book', 'paper') != 'real'
+            s = tm.get_settings()
+            dep = (float(s.get('paper_deposit') or 1000.0) if paper
+                   else float(tm._get_balance() or 0) or 1000.0)
+            _rows, st = account_guard.replay(tm.closed_all(paper), dep,
+                                             {'risk_pct': s.get('fixed_risk_pct', 3.0)})
+            st['deposit'] = round(dep, 2)
+            return jsonify({'ok': True, 'stats': st})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)[:200]})
+
     @app.route('/api/tm/exit-shadow-export')
     def api_tm_exit_shadow_export():
         """🧪 29.12: рядок на угоду: факт бота, результат кожного варіанта тіні,

@@ -5572,6 +5572,14 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                             <input type="number" id="tm-leverage" min="1" max="50" step="1" onchange="saveTMSettings()">
                             <span style="color:#888;font-size:0.75rem">x</span>
                         </div>
+                        <!-- 🎯 29.12: однаковий збиток на кожну угоду (real + paper) -->
+                        <div class="tm-row">
+                            <label><input type="checkbox" id="tm-fixed-risk-on" onchange="saveTMSettings()"> 🎯 Збиток на стопі = 
+                                <span class="tm-help" title="Однаковий збиток на кожну угоду, і реальну, і тестову. Розмір угоди рахується від відстані до її стопу: на стопі, разом із комісіями входу й виходу, угода коштує рівно N% депозиту (тестового рахунку або балансу біржі). Ширший стоп дає меншу угоду, вужчий — більшу. Плече знижується, коли стоп заходив би за ціну ліквідації. Коли вільних коштів не вистачає, угода менша і збиток теж менший. Угода без стопу в момент відкриття (черги, що ставлять стоп пізніше) — звичайного розміру. Розмір із торгової панелі графіка не змінюється.">?</span>
+                            </label>
+                            <input type="number" id="tm-fixed-risk-pct" min="0.1" max="20" step="0.5" onchange="saveTMSettings()">
+                            <span style="color:#888;font-size:0.75rem">% депозиту</span>
+                        </div>
                         <!-- 🧪 Віртуальний рахунок тестових (paper) угод: депозит, сума
                              на угоду, плече, комісія. Реальні угоди рахує біржа. -->
                         <div class="tm-row" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.06)">
@@ -6262,6 +6270,14 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <a href="#" onclick="window.open('/api/tm/exit-shadow-export?fmt=csv');return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
                 <span id="xsh-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
             <div id="xsh-body"><div id="xsh-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
+
+            <!-- 🛡 29.12: Охорона рахунку + відбір стратегій — ЛИШЕ ТІНЬ -->
+            <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="tm-acc-t" onclick="togglePanel('guard')" title="ЛИШЕ ТІНЬ: закриті угоди книги переграються в порядку відкриття, і для кожної видно, чи пропустила б її охорона рахунку (денний ліміт збитку, пауза після серії збитків, не більше 3 відкритих і 2 нових за годину угод в один бік, вимкнення стратегії з від’ємним результатом). Нічого не блокує і не відкриває. Клік — згорнути / розгорнути."><span class="tm-acc-car" id="guard-caret">▼</span>🛡 Охорона рахунку (тінь)</span>
+                <select id="guard-book" onchange="guardLoad(true)" style="font-size:0.68rem"><option value="paper">🧪 тестові</option><option value="real">🏦 реальні</option></select>
+                <span id="guard-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
+            <div id="guard-body"><div id="guard-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div>
+                <div class="tm-vhscroll"><table class="tm-table"><thead><tr><th>Стратегія (вид угод)</th><th>Угод</th><th>Усі $</th><th>% у плюсі</th><th>Половини вікна $</th><th>Стан</th><th>Пропущено охороною $</th></tr></thead>
+                <tbody id="guard-tbody"><tr><td colspan="7" class="tm-empty-msg">—</td></tr></tbody></table></div></div>
 
             <!-- Recent Closed -->
             <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px"><span class="tm-acc-t" onclick="togglePanel('tmclosed')" title="Клік — згорнути / розгорнути таблицю (стан памʼятається)"><span class="tm-acc-car" id="tmclosed-caret">▼</span>📜 Recent Closed Trades</span>
@@ -8661,6 +8677,47 @@ async function xshLoad(force) {
     } catch (e) { const el = document.getElementById('xsh-content'); if (el) el.textContent = '⚠ немає звʼязку з сервером'; }
 }
 setInterval(() => xshLoad(false), 20000);
+
+// 🛡 29.12: Охорона рахунку — лише тінь (переграш закритих угод книги)
+let _guardAt = 0;
+function _gUsd(v) { return v == null ? '—' : ((v >= 0 ? '+$' : '−$') + Math.abs(v).toFixed(2)); }
+function _gCls(v) { return v == null ? '#9ca3af' : (v > 0 ? '#4ade80' : (v < 0 ? '#f87171' : '#9ca3af')); }
+function guardRender(st) {
+    const el = document.getElementById('guard-content'), tb = document.getElementById('guard-tbody');
+    if (!el || !tb) return;
+    const a = st.all || {}, p = st.passed || {};
+    const rules = Object.values(st.blocked || {}).map(b => `${escapeHtml(b.name)}: ${b.n} · ${_gUsd(b.usd)}`).join(' · ');
+    el.innerHTML = `<div style="display:flex;gap:16px;flex-wrap:wrap;margin:4px 0 6px">
+        <span>Усі угоди: <b>${a.n || 0}</b> · <b style="color:${_gCls(a.usd)}">${_gUsd(a.usd)}</b> · макс. просідання ${_gUsd(a.dd)}</span>
+        <span>🛡 Пропустила б охорона: <b>${p.n || 0}</b> · <b style="color:${_gCls(p.usd)}">${_gUsd(p.usd)}</b> · просідання ${_gUsd(p.dd)}</span>
+        <span>Різниця: <b style="color:${_gCls(st.gain)}">${_gUsd(st.gain)}</b></span></div>
+        <div style="color:#6b7280">Відсіяно: ${rules || 'нічого'}</div>`;
+    const sum = document.getElementById('guard-sum');
+    if (sum) sum.textContent = `· охорона ${_gUsd(st.gain)} проти «усі угоди»`;
+    const S = st.strategies || {};
+    const ks = Object.keys(S).sort((x, y) => (S[y].n || 0) - (S[x].n || 0));
+    const stt = { learning: '⏳ вчиться', on: '✅ увімкнена', off: '⛔ вимкнена' };
+    tb.innerHTML = ks.length ? ks.map(k => { const r = S[k];
+        return `<tr><td>${escapeHtml(k)}</td><td>${r.n}</td><td style="color:${_gCls(r.usd)}">${_gUsd(r.usd)}</td><td>${r.win == null ? '—' : r.win + '%'}</td>
+        <td>${r.h1 == null ? '—' : _gUsd(r.h1) + ' / ' + _gUsd(r.h2)}</td><td>${stt[r.state] || '—'}</td>
+        <td style="color:${_gCls((r.passed || {}).usd)}">${(r.passed || {}).n || 0} · ${_gUsd((r.passed || {}).usd)}</td></tr>`; }).join('')
+        : '<tr><td colspan="7" class="tm-empty-msg">Закритих угод немає</td></tr>';
+}
+async function guardLoad(force) {
+    const body = document.getElementById('guard-body');
+    if (!body || body.style.display === 'none' || document.hidden) return;
+    if (!force && Date.now() - _guardAt < 60000) return;
+    _guardAt = Date.now();
+    const bk = (document.getElementById('guard-book') || {}).value || 'paper';
+    try {
+        const r = await fetch('/api/tm/guard-shadow?book=' + bk);
+        const j = await r.json();
+        if (!j.ok) { document.getElementById('guard-content').textContent = '⚠ ' + (j.reason || 'немає даних'); return; }
+        guardRender(j.stats);
+    } catch (e) { const el = document.getElementById('guard-content'); if (el) el.textContent = '⚠ немає звʼязку з сервером'; }
+}
+setInterval(() => guardLoad(false), 30000);
+setTimeout(() => guardLoad(true), 2200);
 setTimeout(() => xshLoad(true), 1800);
 
 function togglePanel(pid) {
@@ -8683,6 +8740,7 @@ function togglePanel(pid) {
     if (open && pid === 'aip') { try { aiLoad(); } catch (e) {} }
     if (open && pid === 'bnst') { try { bnstLoad(true); } catch (e) {} }
     if (open && pid === 'xsh') { try { xshLoad(true); } catch (e) {} }
+    if (open && pid === 'guard') { try { guardLoad(true); } catch (e) {} }
     if (open && (pid === 'q4' || pid === 'mm' || pid === 'mmn' || pid === 'mmc' || pid === 'mmf' || pid === 'mmp' || pid === 'mmd' || pid === 'mmr' || pid === 'mms')) {
         try { loadFuelFilterStatus(); } catch (e) {}
     }
@@ -8708,7 +8766,7 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'xsh', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'xsh', 'guard', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.
@@ -13168,6 +13226,8 @@ async function loadTMSettings() {
         document.getElementById('tm-risk-pct').value = s.risk_pct_balance;
         document.getElementById('tm-leverage').value = s.leverage;
         document.getElementById('tm-max-positions').value = s.max_open_positions || 10;
+        { const e1 = document.getElementById('tm-fixed-risk-on'); if (e1) e1.checked = (s.fixed_risk_on !== false);
+          const e2 = document.getElementById('tm-fixed-risk-pct'); if (e2) e2.value = (s.fixed_risk_pct != null ? s.fixed_risk_pct : 3); }
         document.getElementById('tm-require-fuel-confirm').checked = (s.require_fuel_confirm !== false);  // default true
         // 🧪 Paper risk-sizing + fees.
         {
@@ -13754,6 +13814,8 @@ async function saveTMSettings() {
             risk_pct_balance: parseFloat(document.getElementById('tm-risk-pct').value) || 1,
             leverage: parseInt(document.getElementById('tm-leverage').value) || 10,
             max_open_positions: parseInt(document.getElementById('tm-max-positions').value) || 10,
+            fixed_risk_on: !!((document.getElementById('tm-fixed-risk-on') || {}).checked),
+            fixed_risk_pct: parseFloat((document.getElementById('tm-fixed-risk-pct') || {}).value) || 3,
             require_fuel_confirm: document.getElementById('tm-require-fuel-confirm').checked,
             // 🧪 Paper risk-sizing + fees.
             paper_deposit: parseFloat((document.getElementById('tm-paper-deposit') || {}).value) || 1000,

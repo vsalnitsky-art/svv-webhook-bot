@@ -596,6 +596,57 @@ def size_override_lev():
     return getattr(_SIZE_OVR, 'lev', None)
 
 
+# 🎯 29.12 ОДНАКОВИЙ ЗБИТОК НА КОЖНУ УГОДУ (вимога користувача: «будь-яка угода
+# коштувала на стопі 3% депозиту»). Розмір рахується від відстані до стопу;
+# комісія входу + виходу входить у відстань, тож збиток на стопі З КОМІСІЯМИ = N%.
+FIXED_RISK_PCT = 3.0
+FIXED_RISK_ROOM = 0.95     # real: маржа не більше 95% балансу (запас біржі)
+
+
+def fixed_risk_size(deposit, risk_pct, entry, stop, lev_want, fee_pct=0.055, room=None):
+    """🎯 ЧИСТА: розмір угоди, за якого збиток на стопі (разом із комісіями
+    входу й виходу) = `risk_pct` % `deposit`.
+
+    → {'ok': True, notional, margin, lev, qty, stop_pct, risk_usd, capped, why}
+    або {'ok': False, 'why'}. Плече — найбільше ≤ `lev_want`, за якого стоп
+    лежить не далі 80% шляху до ліквідації (`safe_leverage`); `room` — скільки
+    коштів можна віддати під маржу (+ комісію входу): більше → розмір
+    зменшується (`capped`), збиток тоді менший за ціль."""
+    try:
+        dep, rp, e, st = float(deposit), float(risk_pct), float(entry), float(stop)
+        fee = max(0.0, float(fee_pct or 0))
+    except (TypeError, ValueError):
+        return {'ok': False, 'why': 'немає даних'}
+    if dep <= 0 or rp <= 0 or e <= 0 or st <= 0 or st == e:
+        return {'ok': False, 'why': 'немає стопу / депозиту'}
+    d = abs(e - st) / e * 100.0
+    lev = safe_leverage(d, max(1, int(float(lev_want or 1))))
+    if not lev:
+        return {'ok': False, 'why': f'стоп {d:.2f}% далі за ліквідацію навіть при 1×'}
+    risk_usd = dep * rp / 100.0
+    notional = risk_usd / ((d + 2.0 * fee) / 100.0)
+    margin = notional / lev
+    capped = False
+    if room is not None:
+        r = max(0.0, float(room or 0))
+        need = margin * (1.0 + lev * fee / 100.0)
+        if need > r + 1e-9:
+            margin = r / (1.0 + lev * fee / 100.0)
+            notional = margin * lev
+            capped = True
+    loss = notional * (d + 2.0 * fee) / 100.0
+    return {'ok': True, 'notional': round(notional, 4), 'margin': round(margin, 4),
+            'lev': int(lev), 'qty': notional / e, 'stop_pct': round(d, 4),
+            'risk_pct': rp, 'risk_usd': round(loss, 4), 'target_usd': round(risk_usd, 4),
+            'deposit': round(dep, 2), 'capped': capped,
+            'why': ('маржу обмежено вільними коштами — збиток на стопі менший за ціль'
+                    if capped else '')}
+
+
+def fixed_risk_last():
+    return getattr(_SIZE_OVR, 'fr_last', None)
+
+
 PAPER_MIN_NOTIONAL = 5.0   # 🧪 мін. вартість ордера, як у Bybit USDT-перпах (5 USDT)
 
 
@@ -1065,6 +1116,10 @@ DEFAULT_SETTINGS = {
     'fixed_pct_balance': 2.0,        # % of balance (mode = fixed_pct)
     'risk_pct_balance': 1.0,         # max loss as % of balance (mode = risk_based)
     'leverage': 10,                  # 1-50 typically
+    # 🎯 29.12: однаковий збиток на стопі = N% депозиту (обидві книги; розмір і
+    # плече — від відстані до стопу; без стопу на вході — звичайний розмір).
+    'fixed_risk_on': True,
+    'fixed_risk_pct': FIXED_RISK_PCT,
     'max_open_positions': 10,        # max REAL positions; if exceeded → Test Mode (if on)
 
     # === 🧪 Paper (test) risk-based sizing + fees ===
@@ -2050,6 +2105,11 @@ class TradeManager:
             except:
                 self._settings['leverage'] = 10
 
+            try:                                   # 🎯 29.12
+                self._settings['fixed_risk_pct'] = max(0.1, min(20.0, float(
+                    self._settings.get('fixed_risk_pct', FIXED_RISK_PCT) or FIXED_RISK_PCT)))
+            except (TypeError, ValueError):
+                self._settings['fixed_risk_pct'] = FIXED_RISK_PCT
             # 🧪 Paper risk-based sizing + fees.
             self._settings['paper_risk_enabled'] = bool(self._settings.get('paper_risk_enabled', True))
             try:
@@ -2143,7 +2203,7 @@ class TradeManager:
                       'use_htf_flip',
                       'use_time_stop', 'use_trailing', 'use_be',
                       'use_forecast_1h_close', 'use_opposite_ob_exit', 'opp_ob_auto_enabled',
-                      'paper_always', 'banner_flat_block',
+                      'paper_always', 'banner_flat_block', 'fixed_risk_on',
                       'use_forecast_1h_exit', 'use_forecast_4h_exit',
                       'use_decision_exit', 'use_mm_flat_exit',
                       'use_sbr_exit', 'sbr_exit_1h', 'sbr_exit_4h', 'sbr_exit_trail',
@@ -9103,9 +9163,14 @@ class TradeManager:
         # manual_open queue the coin in FF), so by the time we reach here the
         # open is either FF's own (bypass_gates) or FF is disabled. No pull-gate.
 
-        # Calculate size
+        # Calculate size (🎯 29.12: стоп для розміру — Manual SL входу → стратегічний
+        # SL → стоп широкого плану ШІ / пробою; без стопу — звичайний розмір)
+        _sl_pre = self._calc_sl_price(side, entry_price, symbol) if s.get('use_sl') else None
+        _rk0 = size_override_risk()
+        _stop_sz = (manual_sl if (manual_sl and float(manual_sl or 0) > 0)
+                    else (_sl_pre or ((_rk0 or {}).get('stop'))))
         try:
-            qty = self._calculate_qty(symbol, entry_price)
+            qty = self._calculate_qty(symbol, entry_price, stop=_stop_sz)
         except Exception as e:
             self._notify(f"❌ Sizing error for {symbol}: {e}")
             return {'ok': False, 'reason': f'Position sizing error: {e}'}
@@ -9120,7 +9185,7 @@ class TradeManager:
                      f'minimum order size for this symbol.')}
 
         # Calculate SL / TP prices
-        sl_price = self._calc_sl_price(side, entry_price, symbol) if s.get('use_sl') else None
+        sl_price = _sl_pre
         tp_price = self._calc_tp_price(side, entry_price) if s.get('use_tp') else None
 
         # Set leverage on Bybit
@@ -9129,7 +9194,11 @@ class TradeManager:
         # відкрилась би з іншим, і маржа на біржі була б не та, що обрала людина.
         _lev_ov = size_override_lev()
         _rk = size_override_risk()
-        if not _lev_ov and _rk and _rk.get('lev_cap'):
+        _fr = fixed_risk_last()
+        if _fr and _fr.get('ok'):
+            # 🎯 29.12: плече під стоп (безпечне щодо ліквідації) — біржа МУСИТЬ прийняти
+            _lev_ov = int(_fr['lev'])
+        elif not _lev_ov and _rk and _rk.get('lev_cap'):
             # ⚖ 28.12: плече не вище безпечного щодо ліквідації — біржа МУСИТЬ прийняти
             _lev_ov = min(int(float(s.get('leverage', 10) or 10)), int(_rk['lev_cap']))
         leverage = _lev_ov or s.get('leverage', 10)
@@ -9212,7 +9281,11 @@ class TradeManager:
         if size_override_lev():
             position['leverage'] = size_override_lev()
         _rk = size_override_risk()
-        if _rk and not size_override_lev():
+        _fr = fixed_risk_last()
+        if _fr and _fr.get('ok'):                # 🎯 29.12
+            position['leverage'] = int(_fr['lev'])
+            position['fixed_risk'] = dict(_fr)
+        elif _rk and not size_override_lev():
             if _rk.get('lev_cap'):
                 position['leverage'] = min(int(float(self._settings.get('leverage', 10) or 10)),
                                            int(_rk['lev_cap']))
@@ -10559,7 +10632,8 @@ class TradeManager:
         # 🧪 Risk-based paper sizing (needs the SL) — loss at SL == paper_risk_pct%
         # of paper_cash, using leverage; commissions applied at close. None when
         # disabled or no usable SL (then the unit model + %-only PnL stays).
-        _sz = self._paper_sizing(float(entry_price), _sl, symbol)
+        _sl_sz = manual_sl if (manual_sl and float(manual_sl or 0) > 0) else _sl
+        _sz = self._paper_sizing(float(entry_price), _sl_sz, symbol)
         if _sz and _sz.get('insufficient'):
             # 🏦 Як на біржі: на ордер не вистачає вільних коштів — його не буде.
             _why = (f"🧪 недостатньо вільних коштів на тестовому рахунку: вільно "
@@ -10588,6 +10662,7 @@ class TradeManager:
             'sl_price': float(_sl) if _sl else None,
             'tp_price': float(_tp) if _tp else None,
             'sz': _sz,          # 🧪 paper risk-sizing snapshot (None → unit model)
+            'fixed_risk': (_sz or {}).get('fixed_risk'),   # 🎯 29.12
             'be_moved': False,
             'shadow': True,
             # === Fields needed for BOS-N partial closes on shadow positions ===
@@ -11020,6 +11095,23 @@ class TradeManager:
         if size_override_lev():                 # 📈 23.12: плече з торгової панелі
             _st = dict(_st, paper_leverage=size_override_lev())
         _rk = size_override_risk()
+        _fr = None
+        if (not _ov and sl_price and self._settings.get('fixed_risk_on', True)):
+            # 🎯 29.12: збиток на стопі = N% депозиту (гаманець тестового рахунку)
+            _pl = max(1, int(float(_st.get('paper_leverage', _st.get('leverage', 10)) or 10)))
+            if size_override_lev():
+                _pl = int(size_override_lev())
+            if _rk and _rk.get('lev_cap'):
+                _pl = min(_pl, int(_rk['lev_cap']))
+            _fr = fixed_risk_size(led.get('wallet') or _st.get('paper_deposit') or 1000.0,
+                                  self._settings.get('fixed_risk_pct', FIXED_RISK_PCT),
+                                  entry, sl_price, _pl,
+                                  fee_pct_sane(_st.get('paper_fee_pct', FEE_PCT_BYBIT)),
+                                  room=led.get('available'))
+            if _fr.get('ok'):
+                _st = dict(_st, paper_sizing_mode='fixed', paper_leverage=_fr['lev'],
+                           paper_margin_usd=max(0.01, _fr['margin']))
+                _rk = None
         if _rk and not _ov:                     # ⚖ 28.12: звичайний розмір × scale, плече ≤ безпечного
             z0 = paper_size(_st, entry, sl_price,
                             balance=led.get('available'), available=led.get('available'))
@@ -11049,6 +11141,8 @@ class TradeManager:
                 if sz.get('risk_at_sl') is not None and sz.get('sl_dist_pct'):
                     r = round(n * float(sz['sl_dist_pct']) / 100.0, 4)
                     sz.update(risk_at_sl=r, risk_usd=r)
+        if sz and _fr is not None:
+            sz = dict(sz, fixed_risk=_fr)
         return sz
 
     def _paper_lot(self, symbol: str):
@@ -11165,13 +11259,30 @@ class TradeManager:
             'roi_margin_pct': round(net / margin * 100, 3) if margin else None,
         }
 
-    def _calculate_qty(self, symbol: str, entry_price: float) -> float:
+    def _calculate_qty(self, symbol: str, entry_price: float, stop=None) -> float:
         s = self._settings
         mode = s.get('sizing_mode', 'fixed_usd')
         _ov = size_override_margin()
         
         _rk = size_override_risk()
-        if _ov:                                 # 📈 маржа з торгової панелі × плече
+        _SIZE_OVR.fr_last = None
+        _fr = None
+        if (not _ov and stop and s.get('fixed_risk_on', True)):
+            # 🎯 29.12: збиток на стопі = N% балансу біржі (комісії враховано)
+            _bal = self._get_balance()
+            _lw = int(size_override_lev() or float(s.get('leverage', 10) or 10))
+            if _rk and _rk.get('lev_cap'):
+                _lw = min(_lw, int(_rk['lev_cap']))
+            _fr = fixed_risk_size(_bal, s.get('fixed_risk_pct', FIXED_RISK_PCT),
+                                  entry_price, stop, _lw, FEE_PCT_BYBIT,
+                                  room=_bal * FIXED_RISK_ROOM if _bal else None)
+            if not _fr.get('ok'):
+                _fr = None
+        if _fr:
+            _SIZE_OVR.fr_last = _fr
+            qty = float(_fr['qty'])
+            _rk = None
+        elif _ov:                                 # 📈 маржа з торгової панелі × плече
             qty = _ov * float(size_override_lev() or max(1.0, float(s.get('leverage', 10) or 10))) / entry_price
         elif mode == 'fixed_usd':
             usd = float(s.get('fixed_usd_amount', 100))
@@ -11197,7 +11308,7 @@ class TradeManager:
         
         if qty <= 0:
             return 0
-        if _rk and not _ov:                     # ⚖ 28.12: звичайний розмір × scale (широкий стоп)
+        if _rk and not _ov and not _fr:         # ⚖ 28.12: звичайний розмір × scale (широкий стоп)
             q0 = qty
             qty = qty * float(_rk['scale'])
             self._risk_last = {'qty0': round(q0, 8), 'qty': round(qty, 8),

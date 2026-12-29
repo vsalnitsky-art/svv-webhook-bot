@@ -71,6 +71,8 @@ def _make_tm(enabled=True):
     tm._settings['use_tp'] = True
     tm._settings['sl_pct'] = 2.0
     tm._settings['tp_pct'] = 4.0
+    # 🎯 29.12: ці тести про звичайний розмір; «3% на стопі» — test_fixed_risk_2912
+    tm._settings['fixed_risk_on'] = False
     return tm, bybit
 
 
