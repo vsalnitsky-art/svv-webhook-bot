@@ -3233,6 +3233,20 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <div id="spr-body">
             <div id="spr-off" class="tm-empty-msg" style="display:none;padding:10px 0">🔌 Пружину вимкнено — заряд монет не рахується, ворота «Через Пружину» не діють. Увімкніть тумблер праворуч у шапці.</div>
             <div id="spr-live">
+            <!-- 🚀 Пробій із накопичення (29.12): ЛИШЕ тестові угоди. -->
+            <div id="sbk-box" style="margin:0 0 8px;padding:7px 10px;border:1px solid rgba(96,165,250,0.30);border-radius:6px;background:rgba(96,165,250,0.05);font-size:0.7rem;color:#cbd5e1">
+                <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <label class="tm-toggle-switch" title="🚀 Пробій із накопичення: увімкнути / вимкнути сценарій. Реальні угоди — окремим перемикачем «🏦 реальні» (за замовчуванням вимкнено)."><input type="checkbox" id="sbk-on" onchange="sbkSave()"><span class="slider"></span></label>
+                    <b style="color:#93c5fd">🚀 Пробій із накопичення</b>
+                    <label style="cursor:pointer" title="🏦 Реальні угоди: той самий сигнал іде звичайним шляхом Trade Manager (TRD, ліміт позицій) + тестовий близнюк. ВИМКНЕНО — лише 🧪 тестові угоди."><input type="checkbox" id="sbk-real" onchange="sbkSave(this)"> 🏦 реальні</label>
+                    <label style="cursor:pointer" title="🌀 WATCHLIST: «😴 → ⏳ заряджається», стиснення 6–23 св., перше закриття 1h за 24-год коробкою в бік нахилу Пружини."><input type="checkbox" id="sbk-wl" onchange="sbkSave()"> 🌀 WATCHLIST</label>
+                    <label style="cursor:pointer" title="🔭 Скан біржі: монета стала «🌀 заряджена», стиснення до 23 св., перше закриття 1h за коробкою (будь-який бік)."><input type="checkbox" id="sbk-scan" onchange="sbkSave()"> 🔭 скан</label>
+                    <span title="Стоп — останній OB 15m у бік угоди + буфер (як в угод ШІ). Немає OB 15m — угоду не відкриваємо." style="color:#8b93a7">🛑 SL: OB 15m + буфер</span>
+                    <label title="Вихід за часом, годин.">⏱ вихід <input type="text" inputmode="numeric" id="sbk-hold" onchange="sbkSave()" style="width:34px;background:#141821;color:#dde3ee;border:1px solid #2b2f36;border-radius:4px;font-size:0.7rem;text-align:center"> год</label>
+                    <span id="sbk-st" style="color:#8b93a7;font-family:monospace"></span>
+                </div>
+                <div id="sbk-log" style="margin-top:4px;color:#8b93a7;max-height:84px;overflow:auto"></div>
+            </div>
             <!-- 🌀 Ручний скан + автоскан WATCHLIST (11.11): той самий вигляд процесу, що в 🔭 скані біржі. -->
             <div class="xs-ctrl">
                 <button class="xs-btn" id="sprw-run" onclick="sprwRun()" title="Перерахувати «Пружину» всіх монет WATCHLIST зараз: кожна монета — ОДИН запит 300 закритих 1h-барів Bybit, той самий розрахунок, що в сканера. Іде через спільну чергу сканів (за раз — лише один скан біржі). Без цього сканер і так перераховує монети на кожному закритому 1h-барі.">🔄 Сканувати</button>
@@ -20407,6 +20421,42 @@ async function fwLoadEnabled() {
 }
 try { if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', fwLoadEnabled); } catch (e) {}
 setInterval(() => { try { if (_qCollapsed('fund')) fwLoadEnabled(); fwLoad(false); } catch (e) {} }, 15000);
+
+// ═══ 🚀 Пробій із накопичення (29.12): лише тестові угоди.
+const _SBK_EV = {armed: '⏳ чекаємо пробій', opened: '🧪 тестова угода', against: '↩ пробій проти нахилу',
+                 expired: '⌛ пробою не було', skip: '· пропущено', rejected: '✕ не відкрито'};
+function _sbkPaint(d) {
+    if (!d || !d.ok) return;
+    const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const s = d.settings || {}, st = d.stats || {};
+    const set = (id, v, chk) => { const e = document.getElementById(id); if (!e || document.activeElement === e) return; if (chk) e.checked = !!v; else e.value = v; };
+    set('sbk-on', s.enabled, true); set('sbk-real', s.real, true); set('sbk-wl', s.wl, true); set('sbk-scan', s.scan, true);
+    set('sbk-hold', s.hold_h);
+    const out = document.getElementById('sbk-st');
+    if (out) out.textContent = `чекають пробою ${(d.pending || []).length} · відкрито ${st.opened || 0} · проти нахилу ${st.against || 0} · без пробою ${st.expired || 0} · відмов ${st.rejected || 0}`;
+    const lg = document.getElementById('sbk-log');
+    if (lg) lg.innerHTML = (d.log || []).slice(0, 12).map(x => {
+        const tm = (typeof _pcHM === 'function') ? _pcHM(x.t) : new Date(x.t * 1000).toLocaleTimeString().slice(0, 5);
+        return `<div>${tm} <b>${esc(String(x.S || '').replace('USDT', ''))}</b> ${x.kind === 'wl' ? '🌀' : '🔭'} ${_SBK_EV[x.ev] || x.ev} · ${esc(x.text || '')}</div>`;
+    }).join('') || '<span>подій ще не було</span>';
+}
+async function sbkLoad() {
+    if (_qCollapsed('spr') || (typeof document !== 'undefined' && document.hidden)) return;
+    try { _sbkPaint(await (await fetch('/api/spring-break/state')).json()); } catch (e) {}
+}
+async function sbkSave(el) {
+    const g = id => document.getElementById(id);
+    if (el && el.id === 'sbk-real' && el.checked && !confirm('🏦 Увімкнути РЕАЛЬНІ угоди сценарію «Пробій із накопичення»? Угоди підуть через Trade Manager (TRD, ліміт позицій).')) { el.checked = false; return; }
+    const body = {enabled: g('sbk-on').checked, real: g('sbk-real').checked, wl: g('sbk-wl').checked, scan: g('sbk-scan').checked,
+                  hold_h: parseInt(g('sbk-hold').value, 10)};
+    try {
+        const r = await (await fetch('/api/spring-break/settings', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json();
+        if (!r.ok) alert('🚀 Не збережено: ' + (r.reason || '?'));
+    } catch (e) { alert('🚀 Не збережено: немає звʼязку'); }
+    sbkLoad();
+}
+setTimeout(sbkLoad, 1500);
+setInterval(() => { try { sbkLoad(); } catch (e) {} }, 30000);
 // ═══ 🔭 «ПРУЖИНА — СКАН БІРЖІ» (08.11) ═════════════════════════════════════
 // Ручний скан усіх USDT-перпетуалів Bybit/Binance з обігом ≥ порогу; у таблиці
 // — ЛИШЕ заряджені на момент скану. Рядки — спільний `_sprRowHTML` (той самий
@@ -21492,6 +21542,7 @@ const SIGNAL_BADGES_JS = {
     'anom': '⚠ Аномалії обсягу',
     'qm': '🔱 Quasimodo',
     'fund': '💰 Funding-монітор',
+    'sbk': '🚀 Пробій із накопичення',
     'poc': '🎯 POC-сетап',
     'opp': '🔄 Реверс', 'external': '🔌 Зовнішня', 'manual': '✋ Ручний',
     'manual_ui': '✋ Ручний', 'manual_ui_overflow': '✋ Ручний',
@@ -21505,7 +21556,7 @@ const ENGINE_BADGES_JS = {
 const SIGNAL_ICON_JS = {
     'choch': '🟦', 'choch_bos': '🟦', 'vob_alert': '🟪', 'vob': '💰',
     'mm_vob': '🧮', 'liq_vob': '💧',
-    'ob_alert': '🆕', 'ai': '🤖', 'anom': '⚠', 'qm': '🔱', 'fund': '💰',
+    'ob_alert': '🆕', 'ai': '🤖', 'anom': '⚠', 'qm': '🔱', 'fund': '💰', 'sbk': '🚀',
     'poc': '🎯', 'opp': '🔄', 'external': '🔌', 'manual': '✋',
     'manual_ui': '✋', 'manual_ui_overflow': '✋',
     'Q3-VOB(funding)': '💰', 'POC-сетап': '🎯', 'EXH': '🔥', 'FF': '🔥',

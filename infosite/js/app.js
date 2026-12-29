@@ -303,9 +303,9 @@
       inner + "</a>";
   }
 
-  var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "fund": "Funding-монітор", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
+  var SIGNAL_BADGES_JS = { "choch": "CHoCH", "choch_bos": "CHoCH+BOS", "vob_alert": "Volumized OB", "vob": "Volumized OB", "mm_vob": "VOB з VSV-монітора", "liq_vob": "VOB + Сканер ліквідності", "ob_alert": "Новий OB", "ai": "Сигнал ШІ", "anom": "Аномалії обсягу", "qm": "Quasimodo", "fund": "Funding-монітор", "sbk": "Пробій із накопичення", "poc": "POC-сетап", "opp": "Реверс", "external": "Зовнішня", "manual": "Ручний", "manual_ui": "Ручний", "manual_ui_overflow": "Ручний" };
   var ENGINE_BADGES_JS = { "Q1": "Черга-1", "Q2": "Черга-2", "Q3": "Готовність", "Q4": "Черга-4", "Q3-VOB(funding)": "VOB+Шари", "POC-сетап": "POC-сетап", "MMM": "VSV-монітор", "MMN": "VSV-Trend", "MMC": "VSV-CTR", "MMF": "VSV-Local", "MMP": "VSV-Pull", "MMD": "VSV-Decision", "MMR": "VSV-Готовність", "MMS": "VSV-SBR", "XSPR": "Пружина-скан", "SPR": "Пружина", "MIR": "Дзеркало бота", "QMT": "QM", "TERM": "Термінал", "FND": "Funding", "EXH": "Виснаженість", "FF": "FF", "direct": "Прямий" };
-  var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "fund": "FND", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
+  var SIGNAL_ICON_JS = { "choch": "CH", "choch_bos": "CB", "vob_alert": "VA", "vob": "VOB", "mm_vob": "MV", "liq_vob": "LV", "ob_alert": "OB", "ai": "AI", "anom": "AN", "qm": "QM", "fund": "FND", "sbk": "SBK", "poc": "POC", "opp": "REV", "external": "EXT", "manual": "M", "manual_ui": "M", "manual_ui_overflow": "M", "Q3-VOB(funding)": "VOB", "POC-сетап": "POC", "EXH": "EXH", "FF": "FF", "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   var ENGINE_ICON_OVERRIDE_JS = { "MMM": "MMM", "MMN": "MMN", "MMC": "MMC", "MMF": "MMF", "MMP": "MMP", "MMD": "MMD", "MMR": "MMR", "MMS": "SBR", "XSPR": "XS", "SPR": "SPR" };
   
   function signalCodeOf(raw) { return raw ? String(raw).split(" · ")[0].split(" → ")[0].trim() : ""; }
@@ -333,7 +333,7 @@
   function aiBrand(title) { return '<span class="ai-mark" title="' + esc(title || "ШІ бота") + '">' + AI_BRAND + "</span>"; }
   var SIGNAL_SVG_JS = {
     choch: "i-path", choch_bos: "i-path", vob_alert: "i-chart", vob: "i-chart", mm_vob: "i-chart", liq_vob: "i-chart",
-    ob_alert: "i-candles", anom: "i-pump", qm: "i-qm", fund: "i-clock", poc: "i-chart", opp: "i-undo",
+    ob_alert: "i-candles", anom: "i-pump", qm: "i-qm", fund: "i-clock", sbk: "i-chart", poc: "i-chart", opp: "i-undo",
     external: "i-link", manual: "i-pencil", manual_ui: "i-pencil", manual_ui_overflow: "i-pencil"
   };
   var ENGINE_SVG_JS = { MMM: "i-chart", MMN: "i-trend", MMC: "i-path", MMF: "i-chart", MMP: "i-undo", MMD: "i-qm-signal",

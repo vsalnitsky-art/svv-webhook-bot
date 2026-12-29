@@ -691,6 +691,15 @@ def create_app():
             except Exception as e:
                 print(f"[APP] Failed to start Spring Scan: {e}")
 
+        if not _auto_started.get('spring_break'):
+            _auto_started['spring_break'] = True
+            try:
+                # 🚀 Пробій із накопичення (29.12): тестові угоди на монетах Пружин.
+                from detection.spring_break import init_spring_break
+                init_spring_break(db=get_db(), start_loop=True)
+            except Exception as e:
+                print(f"[APP] Failed to start Spring Break: {e}")
+
         if not _auto_started.get('user_tm'):
             _auto_started['user_tm'] = True
             try:
@@ -3196,6 +3205,26 @@ def register_api_routes(app):
             from flask import Response
             return Response(buf.getvalue(), mimetype='text/csv',
                             headers={'Content-Disposition': 'attachment; filename=pump_signals.csv'})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    # ═══ 🚀 «Пробій із накопичення» (29.12): лише paper.
+    def _sbk():
+        from detection.spring_break import get_spring_break, init_spring_break
+        return get_spring_break() or init_spring_break(db=get_db(), start_loop=False)
+
+    @app.route('/api/spring-break/state')
+    def api_spring_break_state():
+        try:
+            return jsonify(_sbk().state())
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/spring-break/settings', methods=['POST'])
+    def api_spring_break_settings():
+        try:
+            st = _sbk().update_settings(request.get_json(silent=True) or {})
+            return jsonify({'ok': True, 'settings': st})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 

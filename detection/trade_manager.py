@@ -2904,10 +2904,11 @@ class TradeManager:
         # захист — стоп плану ШІ (Manual SL) і дії людини.
         _ai = (not _manual) and self._ai_owned(pos)
         _qm = (not _manual) and (not _ai) and self._qm_owned(pos)
+        _sbk = (not _manual) and (not _ai) and (not _qm) and self._sbk_owned(pos)   # 🌀 29.12
         if _ai:
             if self._ai_exit_tick(symbol, pos, current_price, False):
                 return
-        elif not _manual and not _qm:
+        elif not _manual and not _qm and not _sbk:
             self._auto_ob_manual_sl(symbol, pos, current_price)
             # 🔮/🧠 Самостійні правила виходу (Forecast 1H / 4H / Decision).
             # Стоять ПЕРЕД перевіркою Manual SL/TP: якщо вердикт розвернувся,
@@ -2919,21 +2920,23 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, False, current_price)
-        if not _manual and not _ai and not _qm and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
+        if not _manual and not _ai and not _qm and not _sbk and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 📈 Трейл прибутку ШІ (07.12): тінь усіх варіантів + застосований мозком.
         if _ai and self._ai_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
-        if _ai and self._ai_lock_tick(symbol, pos, current_price, False, _lo, _hi):
+        if (_ai or _sbk) and self._ai_lock_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🔱 QM (13.12): до TP-1 — лише SL / TP-1; після TP-1 — трейл ШІ.
         if _qm and self._qm_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 🎯 Вихід на кульмінації: звичайні угоди — за `use_exh_exit`, угоди ШІ —
         # за налаштуванням ШІ `exh_exit` (24.11).
-        if (not _manual and not _qm and (self._ai_exh_on() if _ai else True)
+        if (not _manual and not _qm and not _sbk and (self._ai_exh_on() if _ai else True)
                 and self._exh_exit_tick(symbol, pos, current_price, False, _lo, _hi, force=_ai)):
+            return
+        if _sbk and self._sbk_time_tick(symbol, pos, current_price, False):
             return
         self._check_manual_tp1(symbol, pos, current_price, False, _lo, _hi)
         manual_reason = self._check_manual_sl_tp(pos, current_price, _lo, _hi)
@@ -2952,7 +2955,7 @@ class TradeManager:
         # automatic exit logic and management actions below are bypassed.
         # The position lives or dies by the operator's hand.
         # 🤖 Угода ШІ — так само: решту автоматики бота пропускаємо (її веде ШІ).
-        if pos.get('manual_mode') or _ai or _qm:
+        if pos.get('manual_mode') or _ai or _qm or _sbk:
             return
 
         # === 🤖 Bot-side SOFT exit (independent of exchange SL/TP) ===
@@ -3620,11 +3623,12 @@ class TradeManager:
         # 📌 Manual — той самий гейт, що в реальній книзі (паперова ДЗЕРКАЛИТЬ).
         _manual = self._manual_locked(pos)
         _ai = (not _manual) and self._ai_owned(pos)     # 🤖 угода ШІ — лише ШІ
-        _qm = (not _manual) and (not _ai) and self._qm_owned(pos)   # 🔱 QM retest
+        _qm = (not _manual) and (not _ai) and self._qm_owned(pos)
+        _sbk = (not _manual) and (not _ai) and (not _qm) and self._sbk_owned(pos)   # 🌀 29.12   # 🔱 QM retest
         if _ai:
             if self._ai_exit_tick(symbol, pos, current_price, True):
                 return
-        elif not _manual and not _qm:
+        elif not _manual and not _qm and not _sbk:
             self._auto_ob_manual_sl(symbol, pos, current_price)
             # 🔮/🧠 Самостійні правила виходу (Forecast 1H / 4H / Decision).
             if self._check_signal_exits(symbol, pos, current_price, True):
@@ -3634,17 +3638,19 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, True, current_price)
-        if not _manual and not _ai and not _qm and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
+        if not _manual and not _ai and not _qm and not _sbk and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         # 🔒 Фіксація прибутку ШІ (15.12): пік ≥ N % → стоп на частці піку.
-        if _ai and self._ai_lock_tick(symbol, pos, current_price, True, _lo, _hi):
+        if (_ai or _sbk) and self._ai_lock_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _qm and self._qm_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
-        if (not _manual and not _qm and (self._ai_exh_on() if _ai else True)
+        if (not _manual and not _qm and not _sbk and (self._ai_exh_on() if _ai else True)
                 and self._exh_exit_tick(symbol, pos, current_price, True, _lo, _hi, force=_ai)):
+            return
+        if _sbk and self._sbk_time_tick(symbol, pos, current_price, True):
             return
         self._check_manual_tp1(symbol, pos, current_price, True, _lo, _hi)
         manual_reason = self._check_manual_sl_tp(pos, current_price, _lo, _hi)
@@ -3660,7 +3666,7 @@ class TradeManager:
             return
 
         # === 🤖 Bot-side SOFT exit (same rules as real; paper computes PnL) ===
-        if not pos.get('manual_mode') and not _ai and not _qm:
+        if not pos.get('manual_mode') and not _ai and not _qm and not _sbk:
             soft_reason = self._bot_soft_exit(cur_pnl, _peak)
             if soft_reason:
                 self._close_shadow(symbol, current_price, reason=soft_reason)
@@ -3677,14 +3683,14 @@ class TradeManager:
             _exsnap = self._ff_exit_snapshot(symbol)
             if _exsnap:
                 pos['ff_exit_at_peak'] = _exsnap
-        if not pos.get('manual_mode') and not _ai and not _qm and self._rev_persisted(pos, _rev_hard, _tf_sec):
+        if not pos.get('manual_mode') and not _ai and not _qm and not _sbk and self._rev_persisted(pos, _rev_hard, _tf_sec):
             self._close_shadow(symbol, current_price, reason='ctr_reversal_after_peak')
             return
 
         # === Automatic exits — paper now MIRRORS the real book so paper PnL ===
         # === reflects what a live trade would actually do (SL/TP/trailing/BE/  ===
         # === time-stop/HTF-flip). Bypassed in manual mode, same as real.      ===
-        if pos.get('manual_mode') or _ai or _qm:
+        if pos.get('manual_mode') or _ai or _qm or _sbk:
             return
         s = self._settings
         # 1) Hard Stop Loss / Take Profit.
@@ -5639,7 +5645,7 @@ class TradeManager:
                                'peak_pct': st.get('peak_pct'), 'stop_pct': st.get('stop_pct')}
             try:
                 from detection.activity_log import log_activity
-                log_activity(symbol, 'sltp', f"🤖 ШІ · 🔒 Фіксацію прибутку озброєно: пік угоди "
+                log_activity(symbol, 'sltp', f"{'🌀 Пробій' if pos.get('sbk') else '🤖 ШІ'} · 🔒 Фіксацію прибутку озброєно: пік угоди "
                              f"{float(st.get('peak_pct') or 0):+.2f}% ≥ {float(ai_s.get('lock_arm_pct', 1.0)):g}% → "
                              f"стоп {float(st.get('stop_pct') or 0):+.2f}% (частка піку "
                              f"{float(ai_s.get('lock_keep', 0.5)):g}, не гірше беззбитку з комісіями)",
@@ -5655,7 +5661,7 @@ class TradeManager:
         if is_shadow and hit.get('stop_px'):
             px = paper_fill(side, 'sl', hit['stop_px'], current_price)
         h['closed'] = int(h.get('closed') or 0) + 1
-        msg = (f"🤖 ШІ · 🔒 Фіксація прибутку: пік {hit['peak_pct']:+.2f}% → відкат до стопу "
+        msg = (f"{'🌀 Пробій' if pos.get('sbk') else '🤖 ШІ'} · 🔒 Фіксація прибутку: пік {hit['peak_pct']:+.2f}% → відкат до стопу "
                f"{hit['stop_pct']:+.2f}% (ціна {hit['stop_px']:g})")
         self._persist_book(is_shadow)
         return self._signal_exit_close(symbol, pos, px, is_shadow, ('ai_lock_exit', msg))
@@ -7010,7 +7016,28 @@ class TradeManager:
     def _auto_locked(self, pos) -> bool:
         """Чужа автоматика (Opposite OB, 🧱-автомат, закриття Fuel Filter) угоду
         не чіпає: 📌 Manual АБО 🤖 угода ШІ АБО 🔱 угода QM (retest)."""
-        return self._manual_locked(pos) or self._ai_owned(pos) or self._qm_owned(pos)
+        return (self._manual_locked(pos) or self._ai_owned(pos) or self._qm_owned(pos)
+                or self._sbk_owned(pos))
+
+    @staticmethod
+    def _sbk_owned(pos) -> bool:
+        """🌀 Угода сценарію «пробій із накопичення» (29.12): веде ЛИШЕ свій супровід —
+        Manual SL сигналу, 🔒 фіксація прибутку, вихід через `hold_h` год. 📌 сильніший."""
+        try:
+            return bool(pos) and not pos.get('manual_mode') and isinstance(pos.get('sbk'), dict)
+        except Exception:
+            return False
+
+    def _sbk_time_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool) -> bool:
+        """🌀 Вихід за часом угоди «пробій із накопичення» (як у перевірці: 24 год)."""
+        try:
+            hold = float((pos.get('sbk') or {}).get('hold_h') or 24) * 3600.0
+            if time.time() - float(pos.get('opened_at') or 0) < hold:
+                return False
+        except (TypeError, ValueError):
+            return False
+        why = f"🌀 Пробій із накопичення: минуло {hold / 3600:g} год — вихід за часом"
+        return self._signal_exit_close(symbol, pos, current_price, is_shadow, ('time_stop', why))
 
     def is_auto_locked(self, symbol: str, is_shadow: bool = False) -> bool:
         sym = (symbol or '').upper()

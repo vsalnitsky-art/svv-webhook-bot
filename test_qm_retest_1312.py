@@ -95,8 +95,8 @@ def test_tm_wiring():
     src = open(os.path.join(_HERE, 'detection', 'trade_manager.py'), encoding='utf-8').read()
     assert src.count('_qm = (not _manual) and (not _ai) and self._qm_owned(pos)') == 2
     assert src.count('if _qm and self._qm_trail_tick(') == 2
-    assert src.count('if pos.get(\'manual_mode\') or _ai or _qm:') == 2
-    assert "elif not _manual and not _qm:" in src
+    assert src.count('if pos.get(\'manual_mode\') or _ai or _qm or _sbk:') == 2   # 29.12: + 🚀 пробій
+    assert "elif not _manual and not _qm and not _sbk:" in src
     assert src.count("'qm': pos.get('qm')") >= 3
     tree = ast.parse(src)
     fn = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == '_auto_locked'][0]
