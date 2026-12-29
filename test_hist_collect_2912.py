@@ -148,3 +148,17 @@ if __name__ == '__main__':
     for k, v in list(globals().items()):
         if k.startswith('test_'):
             v(); print('ok', k)
+
+
+def test_part_size_selector_2912():
+    """Чат не приймає 94 МБ → вибір розміру частин, дефолт 20 МБ."""
+    h = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'smart_money.html'), encoding='utf-8').read()
+    assert 'id="hist-part-mb"' in h and '<option value="20" selected>' in h
+    assert "getElementById('hist-part-mb')" in h
+    f = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web', 'flask_app.py'), encoding='utf-8').read()
+    assert "pack_start(d.get('part_mb') or 20)" in f
+
+
+if __name__ == '__main__':
+    test_part_size_selector_2912()
+    print('part size OK')

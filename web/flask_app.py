@@ -3384,7 +3384,7 @@ def register_api_routes(app):
         try:
             from detection.hist_collect import get_hist_collector
             d = request.get_json(silent=True) or {}
-            return jsonify(get_hist_collector().pack_start(d.get('part_mb') or 90))
+            return jsonify(get_hist_collector().pack_start(d.get('part_mb') or 20))
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
 

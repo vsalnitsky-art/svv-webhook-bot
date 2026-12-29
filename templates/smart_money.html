@@ -3211,6 +3211,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <label style="color:#8b93a7">5m <input id="hist-d5" type="number" min="0" max="730" value="90" style="width:52px;font-size:0.7rem"></label>
                     <button class="tm-btn" id="hist-start" onclick="histStart()" style="font-size:0.7rem">▶ Почати / продовжити</button>
                     <button class="tm-btn" id="hist-stop" onclick="histStop()" style="font-size:0.7rem">⏸ Зупинити</button>
+                    <label style="color:#8b93a7" title="Розмір однієї ZIP-частини (чат приймає невеликі файли)">частини <select id="hist-part-mb" style="font-size:0.7rem"><option value="10">10 МБ</option><option value="20" selected>20 МБ</option><option value="45">45 МБ</option><option value="90">90 МБ</option></select></label>
                     <button class="tm-btn" id="hist-pack" onclick="histPack()" style="font-size:0.7rem">📦 Запакувати ZIP</button>
                     <button class="tm-btn" id="hist-clear" onclick="histClear()" style="font-size:0.7rem;color:#f87171">🗑 Видалити зібрані дані</button>
                 </div>
@@ -8505,7 +8506,7 @@ function histStart() {
     _histPost('/api/hist/start', {coins: n('hist-coins') || 150, days: {'1h': n('hist-d1h'), '15m': n('hist-d15'), '5m': n('hist-d5')}});
 }
 function histStop() { _histPost('/api/hist/stop'); }
-function histPack() { _histPost('/api/hist/pack', {part_mb: 90}); }
+function histPack() { _histPost('/api/hist/pack', {part_mb: Number((document.getElementById('hist-part-mb') || {}).value || 20)}); }
 function histClear() {
     if (!confirm('Видалити ВСІ зібрані історичні дані і ZIP-частини з сервера? Повернути не можна.')) return;
     _histPost('/api/hist/clear');
