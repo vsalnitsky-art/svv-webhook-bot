@@ -679,6 +679,15 @@ def create_app():
             except Exception as e:
                 print(f"[APP] Failed to start Pump Radar: {e}")
 
+        if not _auto_started.get('hist_collect'):
+            _auto_started['hist_collect'] = True
+            try:
+                # 📥 Історичний збір (29.12): незавершений збір продовжується сам.
+                from detection.hist_collect import init_hist_collector
+                init_hist_collector()
+            except Exception as e:
+                print(f"[APP] Failed to start hist collector: {e}")
+
         if not _auto_started.get('spring_scan'):
             _auto_started['spring_scan'] = True
             try:
@@ -3343,6 +3352,58 @@ def register_api_routes(app):
                 {k: data[k] for k in ('auto_on', 'auto_min') if k in data})})
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)})
+
+    # ── 📥 Історичний збір Binance / Bybit для навчання ШІ (29.12) ──
+    @app.route('/api/hist/state', methods=['GET'])
+    def api_hist_state():
+        try:
+            from detection.hist_collect import get_hist_collector
+            return jsonify({'ok': True, **get_hist_collector().state()})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/hist/start', methods=['POST'])
+    def api_hist_start():
+        try:
+            from detection.hist_collect import get_hist_collector
+            d = request.get_json(silent=True) or {}
+            return jsonify(get_hist_collector().start(d.get('coins'), d.get('days')))
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/hist/stop', methods=['POST'])
+    def api_hist_stop():
+        try:
+            from detection.hist_collect import get_hist_collector
+            return jsonify(get_hist_collector().stop())
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/hist/pack', methods=['POST'])
+    def api_hist_pack():
+        try:
+            from detection.hist_collect import get_hist_collector
+            d = request.get_json(silent=True) or {}
+            return jsonify(get_hist_collector().pack_start(d.get('part_mb') or 90))
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/hist/clear', methods=['POST'])
+    def api_hist_clear():
+        try:
+            from detection.hist_collect import get_hist_collector
+            return jsonify(get_hist_collector().clear())
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)})
+
+    @app.route('/api/hist/part/<int:n>', methods=['GET'])
+    def api_hist_part(n):
+        from flask import send_file
+        from detection.hist_collect import get_hist_collector
+        p = get_hist_collector().part_path(n)
+        if not p:
+            return jsonify({'ok': False, 'reason': 'частини немає — спершу «Запакувати»'}), 404
+        return send_file(p, as_attachment=True, download_name=f'hist_part_{n:02d}.zip')
 
     @app.route('/api/spring-scan/state', methods=['GET'])
     def api_spring_scan_state():

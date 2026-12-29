@@ -3199,6 +3199,24 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                     <option value="paper">🧪 paper</option></select></label>
                 <span>Період і книга діють лише там, де це написано в пункті. CSV відкривається в Excel / Google Таблицях; JSON — повні дані для програмної обробки.</span>
             </div>
+            <!-- 📥 Історичний збір Binance / Bybit для навчання ШІ (29.12) -->
+            <style>@keyframes histPulse{0%,100%{opacity:1}50%{opacity:.35}}</style>
+            <div id="hist-box" style="margin:0 0 10px;padding:10px 12px;border:1px solid rgba(56,189,248,0.30);border-radius:8px;background:rgba(56,189,248,0.04)">
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:0.72rem">
+                    <b style="color:#7dd3fc">📥 Історичний збір для ШІ</b>
+                    <span id="hist-pulse" style="font-size:0.7rem;color:#8b93a7">● —</span>
+                    <label style="color:#8b93a7">Монет <input id="hist-coins" type="number" min="1" max="300" value="150" style="width:58px;font-size:0.7rem"></label>
+                    <label style="color:#8b93a7">1h, днів <input id="hist-d1h" type="number" min="0" max="730" value="365" style="width:58px;font-size:0.7rem"></label>
+                    <label style="color:#8b93a7">15m <input id="hist-d15" type="number" min="0" max="730" value="180" style="width:52px;font-size:0.7rem"></label>
+                    <label style="color:#8b93a7">5m <input id="hist-d5" type="number" min="0" max="730" value="90" style="width:52px;font-size:0.7rem"></label>
+                    <button class="tm-btn" id="hist-start" onclick="histStart()" style="font-size:0.7rem">▶ Почати / продовжити</button>
+                    <button class="tm-btn" id="hist-stop" onclick="histStop()" style="font-size:0.7rem">⏸ Зупинити</button>
+                    <button class="tm-btn" id="hist-pack" onclick="histPack()" style="font-size:0.7rem">📦 Запакувати ZIP</button>
+                    <button class="tm-btn" id="hist-clear" onclick="histClear()" style="font-size:0.7rem;color:#f87171">🗑 Видалити зібрані дані</button>
+                </div>
+                <div style="font-size:0.66rem;color:#8b93a7;margin-top:4px">Свічки 5m / 15m / 1h (Binance — з обсягом покупців; монети без Binance — Bybit), фандінг, відкритий інтерес і Long/Short (Bybit). ≈ 25 % ліміту бірж, пауза на першій відмові, продовжується з місця зупинки. Між завданнями пауза 1 с. Дані лежать у папці бота на сервері (<code>data/hist</code>), не в Postgres. Торгівлю не чіпає.</div>
+                <div id="hist-viz" style="margin-top:8px"></div>
+            </div>
             <table class="tm-table" id="exp-table" style="width:100%;table-layout:fixed">
                 <colgroup><col style="width:24%"><col style="width:16%"><col></colgroup>
                 <thead><tr><th>Дані</th><th>Завантажити</th><th>Що всередині і для чого</th></tr></thead>
@@ -8397,6 +8415,103 @@ const _EXPORTS = [
  {g: '🌀 Пружина / 🔱 QM', t: '🔱 Сигнали Quasimodo', p: [], f: {csv: () => '/api/quasimodo/export?fmt=csv', json: () => '/api/quasimodo/export?fmt=json'},
   d: 'Тіньовий журнал кожного сигналу QM: монета, джерело, Score і розклад, рівні, ворота, результат (+2R / −1R / без руху, TP1). Для оцінки самої стратегії QM.'},
 ];
+/* ── 📥 Історичний збір (29.12): живий прогрес збору і пакування ── */
+let _histTimer = null;
+function _histDur(sec) {
+    sec = Math.max(0, Math.round(sec || 0));
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return h ? `${h} год ${m} хв` : (m ? `${m} хв ${s} с` : `${s} с`);
+}
+function _histMB(b) { return (Number(b || 0) / 1e6).toFixed(1) + ' МБ'; }
+function _histBar(pct, col) {
+    pct = Math.max(0, Math.min(100, pct || 0));
+    return `<div style="height:8px;border-radius:4px;background:rgba(148,163,184,0.15);overflow:hidden"><div style="height:100%;width:${pct.toFixed(1)}%;background:linear-gradient(90deg,${col}aa,${col});transition:width .6s"></div></div>`;
+}
+function _histExHTML(name, ex, c, lv) {
+    c = c || {}; lv = lv || {}; ex = ex || {};
+    const tot = c.total || 0, done = c.done || 0, pct = tot ? done / tot * 100 : 0;
+    const col = name === 'binance' ? '#f0b90b' : '#f7a600';
+    let st;
+    if (ex.stopped) st = `<span style="color:#f87171">⛔ ${ex.why || 'зупинено'}</span>`;
+    else if ((ex.pause_until || 0) * 1000 > Date.now()) st = `<span style="color:#fbbf24">⏸ ${ex.why || 'пауза'} · ще ${_histDur(ex.pause_until - Date.now() / 1000)}</span>`;
+    else if (tot && done + (c.err || 0) >= tot) st = '<span style="color:#4ade80">✅ готово</span>';
+    else if (ex.cur) st = `<span style="color:#7dd3fc">⏳ ${ex.cur}</span>`;
+    else st = '<span style="color:#8b93a7">—</span>';
+    const ok = lv.ok_ago == null ? '—' : `${lv.ok_ago} с тому`;
+    return `<div style="margin:6px 0"><div style="display:flex;justify-content:space-between;gap:8px;font-size:0.68rem;flex-wrap:wrap">
+        <b style="color:${col}">${name.toUpperCase()}</b>
+        <span style="font-family:monospace;color:#cbd5e1">${done} / ${tot} завдань · ${(c.rows || 0).toLocaleString('uk')} рядків${c.err ? ` · <span style="color:#f87171">помилок ${c.err}</span>` : ''}</span></div>
+        ${_histBar(pct, col)}
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.66rem;color:#8b93a7;flex-wrap:wrap;margin-top:2px">
+        <span>${st}</span><span style="font-family:monospace">запитів ${lv.req || 0} · ${lv.rate || 0}/с · останній успішний ${ok}${lv.left_req ? ` · лишилось ≈ ${_histDur(lv.eta_sec)}` : ''}</span></div></div>`;
+}
+function _histPaint(d) {
+    const box = document.getElementById('hist-viz'), pulse = document.getElementById('hist-pulse');
+    if (!box) return;
+    if (!d || d.ok === false) { box.innerHTML = `<span style="color:#f87171;font-size:0.7rem">⚠ ${(d && d.reason) || 'немає відповіді сервера'}</span>`; return; }
+    const run = d.alive || d.running, pk = d.pack || {};
+    if (pulse) pulse.innerHTML = d.packing ? '<span style="color:#a78bfa">● пакую ZIP</span>'
+        : (d.alive ? '<span style="color:#4ade80;animation:histPulse 1.2s infinite">● працює</span>'
+        : (d.running ? '<span style="color:#fbbf24">● чекає старту потоків</span>' : '<span style="color:#8b93a7">● не запущено</span>'));
+    const steps = [['📋', 'Монети', !!(d.coins || []).length], ['🕯', 'Свічки', d.total && d.done >= d.total],
+                   ['📦', 'ZIP', (d.parts || []).length > 0]];
+    const stepHTML = steps.map(([i, t, ok]) => `<span style="padding:2px 8px;border-radius:10px;font-size:0.66rem;border:1px solid ${ok ? '#4ade80' : 'rgba(148,163,184,0.3)'};color:${ok ? '#4ade80' : '#8b93a7'}">${ok ? '✓' : i} ${t}</span>`).join(' → ');
+    const tot = d.total || 0, done = d.done || 0, pct = tot ? done / tot * 100 : 0;
+    const el = d.started_at ? _histDur((d.finished_at || d.now) - d.started_at) : '—';
+    let html = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:0.68rem;margin-bottom:4px">${stepHTML}
+        <span style="color:#cbd5e1;font-family:monospace">усього ${done} / ${tot} (${pct.toFixed(1)}%) · монет ${(d.coins || []).length} · на диску ${_histMB(d.bytes)} · минуло ${el}</span></div>`;
+    if (tot) html += _histBar(pct, '#38bdf8');
+    const cn = d.counts || {}, ex = d.ex || {}, lv = d.live || {};
+    ['binance', 'bybit'].forEach(n => { if (cn[n]) html += _histExHTML(n, ex[n], cn[n], lv[n]); });
+    if (pk.phase === 'run') {
+        html += `<div style="margin-top:6px;font-size:0.68rem;color:#a78bfa">📦 Пакую: ${pk.done} / ${pk.total} файлів · частина ${pk.part || 1} · ${pk.cur || ''}</div>` + _histBar(pk.total ? pk.done / pk.total * 100 : 0, '#a78bfa');
+    } else if (pk.phase === 'error') {
+        html += `<div style="margin-top:6px;font-size:0.68rem;color:#f87171">📦 Не запаковано: ${pk.why || ''}</div>`;
+    }
+    if ((d.parts || []).length) {
+        html += '<div style="margin-top:6px;font-size:0.68rem;color:#cbd5e1">⬇ Частини: ' + d.parts.map(p =>
+            `<a href="/api/hist/part/${p.n}" style="color:#7dd3fc;margin-right:8px">${p.name} (${p.mb} МБ)</a>`).join('') + '</div>';
+    }
+    if ((d.errors || []).length) {
+        html += `<div style="margin-top:4px;font-size:0.64rem;color:#f87171" title="${d.errors.map(e => `${e.sym} ${e.kind} ${e.tf}: ${e.why}`).join('\n').replace(/"/g, '')}">⚠ помилок: ${d.errors.length} (наведіть — деталі)</div>`;
+    }
+    box.innerHTML = html;
+    const b1 = document.getElementById('hist-start'), b2 = document.getElementById('hist-stop'), b3 = document.getElementById('hist-pack');
+    if (b1) b1.disabled = !!d.alive;
+    if (b2) b2.disabled = !d.alive;
+    if (b3) b3.disabled = !!d.packing || !done;
+    const b4 = document.getElementById('hist-clear');
+    if (b4) b4.disabled = !!d.alive || !!d.packing || !(d.bytes || (d.parts || []).length);
+}
+async function histLoad() {
+    let d = null;
+    try { const r = await fetch('/api/hist/state', {cache: 'no-store'}); d = await r.json(); } catch (e) { d = {ok: false, reason: 'немає звʼязку з ботом'}; }
+    _histPaint(d);
+    clearTimeout(_histTimer);
+    const open = typeof _qCollapsed !== 'function' || !_qCollapsed('exports');
+    const busy = d && (d.alive || d.packing);
+    _histTimer = setTimeout(histLoad, open ? (busy ? 2000 : 15000) : 30000);
+}
+async function _histPost(url, body) {
+    try {
+        const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+        const d = await r.json();
+        if (!d.ok) alert('Не виконано: ' + (d.reason || 'помилка'));
+    } catch (e) { alert('Немає звʼязку з ботом'); }
+    histLoad();
+}
+function histStart() {
+    const n = id => Number((document.getElementById(id) || {}).value || 0);
+    _histPost('/api/hist/start', {coins: n('hist-coins') || 150, days: {'1h': n('hist-d1h'), '15m': n('hist-d15'), '5m': n('hist-d5')}});
+}
+function histStop() { _histPost('/api/hist/stop'); }
+function histPack() { _histPost('/api/hist/pack', {part_mb: 90}); }
+function histClear() {
+    if (!confirm('Видалити ВСІ зібрані історичні дані і ZIP-частини з сервера? Повернути не можна.')) return;
+    _histPost('/api/hist/clear');
+}
+setTimeout(histLoad, 1500);
+
 function expRender() {
     const tb = document.getElementById('exp-tbody');
     if (!tb) return;
