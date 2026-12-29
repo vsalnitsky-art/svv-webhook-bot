@@ -7873,6 +7873,9 @@ function _aipMemoryHTML(M) {
     const kTxt = Object.keys(kn).filter(k => kinds[k]).map(k => `${kn[k]} <b>${kinds[k]}</b>`).join(' · ');
     const bfTxt = bf.state === 'running' ? ' · ⏳ наповнення наявними даними…'
         : (bf.state === 'done' && bf.cases ? ` · наповнено наявними: ${bf.cases}` : '');
+    const hs = M.hist || {};
+    const histTxt = hs.state === 'running' ? ' · ⏳ завантажую історію бірж…'
+        : (hs.state === 'done' && hs.cases ? ` · 📥 історія бірж: ${hs.cases} (вага ½)` : '');
     const ovTxt = Object.keys(ov).length ? ' · застосовано: ' + Object.entries(ov).map(([k, v]) => `${k} ×${v}`).join(', ') : '';
     const r = v => v == null ? '—' : ((v > 0 ? '+' : '') + v + 'R');
     const gates = (M.gates || []).map(x => {
@@ -7890,7 +7893,7 @@ function _aipMemoryHTML(M) {
     return `<div class="aip-mem-h"><b>🧠 ШІ</b>${M.enabled ? '' : ' <span style="color:#f87171">(вимкнено — пам\'ять пишеться, рішень не змінює)</span>'}`
         + `<span class="aip-mem-mb">${M.mb} МБ / ${M.target_mb} МБ · ${M.rows} випадків</span></div>`
         + `<div class="aip-mem-bar" title="Обсяг росте лише реальними випадками з повним контекстом (стеля ємності ${M.max_mb} МБ). Нічого штучного не дописується."><i style="width:${pct}%"></i></div>`
-        + `<div>${kTxt || 'пам\'ять ще порожня'}${bfTxt}${ovTxt}</div>`
+        + `<div>${kTxt || 'пам\'ять ще порожня'}${bfTxt}${histTxt}${ovTxt}</div>`
         + `<div>точки, що проходили ворота: ${b.n || 0} · ✅ ${b.wr == null ? '—' : b.wr + '%'} · ${r(b.exp_r)} — ворота знімаються, лише коли зарізані точки були кращими (≥ ${r(M.thr)} усушено)</div>`
         + (gates ? `<table class="aip-mem-t"><thead><tr><th>Ворота</th><th>випадків</th><th>✅</th><th>очікувано</th><th>рішення</th></tr></thead><tbody>${gates}</tbody></table>` : '')
         + (scen ? `<div>сценарії (✓ — мозок вмикає сам): ${scen}</div>` : '')

@@ -735,6 +735,26 @@ def unique_cases(cases: List[Dict]) -> List[Dict]:
     return out
 
 
+def hist_case(rec: Dict) -> Optional[Dict]:
+    """📥 29.12: точка входу з історичного прогону свічок бірж → випадок пам'яті
+    `entry` з джерелом `hist` (вага HIST_W). Результат — те саме правило тіні, що
+    й у живих точок (+1.5R раніше −1R за 8 год). ЧИСТА; без ознак / результату → None."""
+    if not isinstance(rec, dict):
+        return None
+    S, sd, t = str(rec.get('S') or '').upper(), str(rec.get('side') or '').upper(), _f(rec.get('t'))
+    feat = rec.get('feat') if isinstance(rec.get('feat'), dict) else None
+    if not S or sd not in ('LONG', 'SHORT') or t is None or not feat or rec.get('sh_res') not in ('win', 'loss', 'flat'):
+        return None
+    scen = str(rec.get('scen') or '')[:8]
+    return {'key': f"hh|{S}|{sd}|{scen}|{int(t) // 900}", 'kind': 'entry', 'src': HIST_SRC,
+            'symbol': S, 'side': sd, 'scen': scen, 'verdict': '', 't': t, 'done': True,
+            'res': rec['sh_res'], 'r': _f(rec.get('sh_r')), 'mfe': _f(rec.get('sh_mfe')),
+            'mae': _f(rec.get('sh_mae')), 'conf': None, 'block': '', 'block_cls': '',
+            'feat': {k: v for k, v in feat.items() if _f(v) is not None},
+            'ctx': _slim({k: rec.get(k) for k in HIST_KEEP if rec.get(k) is not None}),
+            'path': None}
+
+
 def load_seed(path: str) -> List[Dict]:
     """Посівний файл пам'яті (tools/build_ai_memory_seed.py). Немає / битий → []."""
     import gzip
@@ -756,7 +776,8 @@ def dedup_entries(entries: List[Dict]) -> List[Dict]:
     for c in entries or []:
         k = point_key(c.get('symbol'), c.get('side'), c.get('t')) + (c.get('block_cls') or '',)
         old = best.get(k)
-        if old is None or (old.get('src') == 'backfill' and c.get('src') != 'backfill'):
+        _weak = ('backfill', HIST_SRC)
+        if old is None or (old.get('src') in _weak and c.get('src') not in _weak):
             best[k] = c
     return list(best.values())
 
@@ -917,6 +938,9 @@ def loss_close_ok(learned: Optional[Dict], verdict: str) -> Tuple[bool, str]:
 ENTRY_W = 1.0
 TRADE_W = 3.0
 ETALON_W = 4.0
+HIST_W = 0.5            # 29.12: історичний випадок (прогін свічок бірж) — голос слабший за живу тінь
+HIST_SRC = 'hist'
+HIST_KEEP = ('px', 'charge', 'lean', 'risk', 'ob_risk', 'oi4', 'fund', 'btc24', 'ex', 'flow_raw')
 MEM_SKIP_R = -0.10            # схожі випадки дають ≤ −0.1R …
 MEM_SKIP_P = 0.25             # … або ✅ ≤ 25% → ШІ каже «ні»
 MEM_MIN_REAL = 0              # (резерв) мінімум реальних угод серед сусідів
@@ -927,6 +951,8 @@ def case_w(c: Dict) -> float:
     w = _f((c or {}).get('w'))
     if w is not None and w > 0:
         return w
+    if (c or {}).get('src') == HIST_SRC:
+        return HIST_W
     return {'trade': TRADE_W, 'etalon': ETALON_W}.get((c or {}).get('kind'), ENTRY_W)
 
 

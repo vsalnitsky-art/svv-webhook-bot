@@ -245,6 +245,9 @@ DISCHARGE_TF_UA = {'1h': '1H закриття', '15m': '15m закриття', '
 MEM_BACKFILL_DB = 'ai_memory_backfill_v1'
 MEM_SEED_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                              'storage', 'ai_memory_seed.json.gz')   # 🧠 разовий перенос історії в пам'ять
+MEM_HIST_DB = 'ai_memory_hist_v1'
+MEM_HIST_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'storage', 'ai_memory_hist.json.gz')   # 📥 29.12: історичний прогін свічок бірж
 SL_DB = 'ai_selflearn_v1'      # 🎓 журнал самонавчання (окремо від стану рушія)
 SL_LEARN_SEC = 600             # перерахунок ваг — раз на 10 хв
 SL_FOLLOW_MAX = 40             # монет тіньових записів, яким тягнемо 1h-свічки поза кандидатами
@@ -5050,6 +5053,7 @@ class AiEngine:
             self._mem_flush()
             self._mem_learn(now)
             self._mem_backfill_kick()
+            self._mem_hist_kick()
         except Exception as e:
             self._stat['last_err'] = f"🧠 пам'ять: {e}"[:200]
         try:
@@ -6308,6 +6312,50 @@ class AiEngine:
         self._mem_bf['state'] = 'running'
         threading.Thread(target=self._mem_backfill_run, name='ai-memory-backfill', daemon=True).start()
 
+    def _mem_hist_kick(self) -> None:
+        """📥 29.12: разове завантаження історичних випадків (storage/ai_memory_hist.json.gz)
+        у пам'ять ШІ — у фоні, після основного переносу. Нова версія файлу → ще раз."""
+        st = getattr(self, '_mem_hist', None)
+        if st is None:
+            st = self._mem_hist = {'state': 'idle'}
+        if st.get('state') != 'idle' or self._mem_bf.get('state') not in ('done', 'n/a'):
+            return
+        if not self.db or not hasattr(self.db, 'ai_memory_write') or not os.path.exists(MEM_HIST_PATH):
+            st['state'] = 'n/a'
+            return
+        try:
+            ver = int(os.path.getsize(MEM_HIST_PATH))
+            have = self.db.get_setting(MEM_HIST_DB, None) or {}
+            if isinstance(have, dict) and have.get('ver') == ver:
+                st.update(have, state='done')
+                return
+        except Exception:
+            return
+        st['state'] = 'running'
+        threading.Thread(target=self._mem_hist_run, args=(ver,), name='ai-memory-hist', daemon=True).start()
+
+    def _mem_hist_run(self, ver: int) -> None:
+        m = _mem()
+        st = self._mem_hist
+        try:
+            live = {m.point_key(r.get('S'), r.get('side'), r.get('t')) for r in list(self._sl_entries)}
+            raw = m.load_seed(MEM_HIST_PATH)
+            cases = [c for c in raw if c.get('src') == m.HIST_SRC
+                     and m.point_key(c.get('symbol'), c.get('side'), c.get('t')) not in live]
+            n = 0
+            for i in range(0, len(cases), 300):
+                n += int(self.db.ai_memory_write(cases[i:i + 300]) or 0)
+            info = {'at': int(time.time()), 'ver': ver, 'cases': n, 'file': len(raw),
+                    'dup': len(raw) - len(cases)}
+            self.db.set_setting(MEM_HIST_DB, info)
+            st.update(info, state='done')
+            self._ai_log('', 'ai_scan', f"🧠 ШІ: завантажено історичні випадки — {n} "
+                                         f"(у файлі {len(raw)}, збіглись із живою тінню {len(raw) - len(cases)}; "
+                                         f"вага історичного випадку {m.HIST_W})")
+            self._mem_at = 0.0
+        except Exception as e:
+            st.update(state='error', error=str(e)[:200])
+
     def _mem_backfill_run(self) -> None:
         """Наповнення пам'яті ВСІМ, що вже зібрано (без дублів — ключ випадку
         однаковий для тієї самої події з будь-якого джерела, запис — «оновити
@@ -6549,7 +6597,7 @@ class AiEngine:
         v = m.memory_view(self._mem_learned, int((self._mem_sz or {}).get('bytes') or 0),
                           int((self._mem_sz or {}).get('rows') or 0))
         v.update(enabled=self._mem_on(), all_scen=bool(self.ai_settings().get('brain_all_scenarios', True)),
-                 backfill=self._mem_bf, overrides=dict(self._mem_ovr), queue=len(self._mem_q))
+                 backfill=self._mem_bf, hist=dict(getattr(self, '_mem_hist', None) or {}), overrides=dict(self._mem_ovr), queue=len(self._mem_q))
         return v
 
     # ── 🎓 самонавчання по всіх напрямках (24.11) ──
