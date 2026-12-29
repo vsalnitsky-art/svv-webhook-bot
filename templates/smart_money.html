@@ -5572,6 +5572,16 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                                 <option value="risk">ризик на SL</option>
                             </select>
                         </div>
+                        <div class="tm-row">
+                            <label>🧪 Вихід тестових угод:
+                                <span class="tm-help" title="Тестові (paper) угоди бота ведуться ЛИШЕ цим правилом + Manual SL: беззбиток (+ комісії) → закрити 50 % на TP1 → решта трейлом під мінімумами (LONG) / над максимумами (SHORT) 6 закритих свічок 15m; через 24 год — вихід за ціною. «Від ризику»: беззбиток на +1R, TP1 на +1.5R (R = відстань до стопу на вході). «Від ціни»: беззбиток на +1 %, TP1 на +1.5 %. Реальні угоди і паперові близнюки реальних — не чіпає. «Вимкнено» — тестові угоди ведуть звичайні правила бота.">?</span>
+                            </label>
+                            <select id="tm-paper-xexit" onchange="saveTMSettings()">
+                                <option value="R">БЗ +1R · 50 % на +1.5R · трейл 6×15m</option>
+                                <option value="P">БЗ +1 % · 50 % на +1.5 % · трейл 6×15m</option>
+                                <option value="off">вимкнено (звичайні правила)</option>
+                            </select>
+                        </div>
                         <div class="tm-row" id="tm-paper-mpct-row">
                             <label>Маржа на угоду, % балансу:
                                 <span class="tm-help" title="Частка НАЯВНОГО тестового балансу на момент відкриття (депозит + чистий результат закритих paper-угод), яка йде маржею в КОЖНУ угоду (деф. 3%). Напр. баланс $1012 × 3% = $30.36 маржі × плече 20x = позиція $607. Баланс зріс — угоди більші, впав — менші.">?</span>
@@ -6223,6 +6233,12 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <a href="#" onclick="window.open('/api/tm/banner-export?fmt=csv&book='+document.getElementById('bnst-book').value+'&days='+document.getElementById('bnst-days').value);return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
                 <span id="bnst-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
             <div id="bnst-body"><div id="bnst-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
+
+            <!-- 🧪 29.12: тінь виходів «БЗ → 50 % на TP1 → трейл під 15m» -->
+            <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="tm-acc-t" onclick="togglePanel('xsh')" title="ЛИШЕ ТІНЬ: на кожній угоді бота паралельно рахується, що дав би інший вихід (беззбиток → 50 % на TP1 → решта трейлом під мінімумами / над максимумами 6 закритих 15m). Плюс тінь входу: чи був на вході OB 15m у бік угоди і ширина стопу за ним відносно ATR 15m. Угоди не відкриває і не закриває. Клік — згорнути / розгорнути."><span class="tm-acc-car" id="xsh-caret">▼</span>🧪 Тінь виходів і входу</span>
+                <a href="#" onclick="window.open('/api/tm/exit-shadow-export?fmt=csv');return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
+                <span id="xsh-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
+            <div id="xsh-body"><div id="xsh-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
 
             <!-- Recent Closed -->
             <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px"><span class="tm-acc-t" onclick="togglePanel('tmclosed')" title="Клік — згорнути / розгорнути таблицю (стан памʼятається)"><span class="tm-acc-car" id="tmclosed-caret">▼</span>📜 Recent Closed Trades</span>
@@ -8327,6 +8343,8 @@ async function pumpSave() {
 setInterval(() => { if (!document.hidden && !_qCollapsed('pump')) pumpLoad(); }, 20000);
 setTimeout(pumpLoad, 1500);
 const _EXPORTS = [
+ {g: '💼 Угоди', t: '🧪 Тінь виходів і входу', p: [], f: {csv: b => '/api/tm/exit-shadow-export?fmt=csv', json: b => '/api/tm/exit-shadow-export'},
+  d: 'Рядок на кожну угоду бота: фактичний результат і що дали б виходи «беззбиток → 50 % на TP1 → трейл під 6 закритими 15m» (одиниця R від стопу або 1 % ціни); на вході — чи був OB 15m у бік угоди і ширина стопу за ним у ATR 15m. Дані — з угод, відкритих після 29.12.'},
  {g: '💼 Угоди', t: '🧭 Банери на відкритті угод', p: ['days', 'book'], f: {csv: b => '/api/tm/banner-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/banner-export?days=' + b.days + '&book=' + b.book},
   d: 'Рядок на кожну закриту угоду: результат (рух %, $) і стан КОЖНОГО банера в момент відкриття (LONG / SHORT / рівновага / вимкнено) + чи був він за угодою. Щоб знайти банер або групу банерів, за яких угоди найуспішніші. Дані — з угод, відкритих після 13.12.'},
  {g: '💼 Угоди', t: '📚 Архів закритих угод', p: ['book'], f: {json: b => '/api/trade-archive/export?limit=100000' + (b.book === 'all' ? '' : '&is_paper=' + (b.book === 'paper'))},
@@ -8464,6 +8482,49 @@ async function bnstLoad(force) {
 setInterval(() => bnstLoad(false), 20000);
 setTimeout(() => bnstLoad(true), 1500);
 
+// 🧪 29.12: тінь виходів і входу
+let _xshAt = 0;
+function _xshPct(v) {
+    if (v === null || v === undefined) return '<span style="color:#6b7280">—</span>';
+    const c = v > 0.02 ? '#4ade80' : (v < -0.02 ? '#f87171' : '#9ca3af');
+    return `<b style="color:${c};font-family:monospace">${v > 0 ? '+' : ''}${(+v).toFixed(2)}%</b>`;
+}
+function xshRender(st) {
+    const el = document.getElementById('xsh-content'), sm = document.getElementById('xsh-sum');
+    if (!el) return;
+    if (sm) sm.textContent = `завершено ${st.n || 0} · у роботі ${st.open || 0} · після закриття ботом ${st.after_close || 0}`;
+    if (!st.n) { el.innerHTML = 'Ще немає завершених угод з тінню — дані накопичуються з нових угод (кожна ведеться до 24 год).'; return; }
+    const fh = st.fact_halves || [];
+    let h = '<table class="tm-table" style="font-size:0.72rem;margin-bottom:6px"><thead><tr><th>Вихід</th><th>Угод</th><th>Сер. на угоду</th><th>Факт бота на тих самих</th><th>1-ша / 2-га половина</th><th>Краще за бота</th></tr></thead><tbody>';
+    h += `<tr><td>🤖 Факт бота</td><td>${st.n}</td><td>${_xshPct(st.fact)}</td><td>—</td><td>${_xshPct(fh[0])} / ${_xshPct(fh[1])}</td><td>—</td></tr>`;
+    for (const [k, v] of Object.entries(st.variants || {})) {
+        const hv = v.halves || [];
+        h += `<tr><td>🧪 ${v.name}</td><td>${v.n}</td><td>${_xshPct(v.avg)}</td><td>${_xshPct(v.fact)}</td><td>${_xshPct(hv[0])} / ${_xshPct(hv[1])}</td><td>${v.better == null ? '—' : v.better + '%'}</td></tr>`;
+    }
+    h += '</tbody></table>';
+    const OB = {yes: '✅ OB 15m у бік угоди був', no: '⛔ OB 15m у бік угоди НЕ було', unknown: '❔ не перевірено'};
+    h += '<table class="tm-table" style="font-size:0.72rem;margin-bottom:6px"><thead><tr><th>Тінь входу</th><th>Угод</th><th>Факт бота</th><th>Вихід «БЗ +1 %»</th></tr></thead><tbody>';
+    for (const [k, v] of Object.entries(st.ob15 || {})) h += `<tr><td>${OB[k] || k}</td><td>${v.n}</td><td>${_xshPct(v.fact)}</td><td>${_xshPct(v.P)}</td></tr>`;
+    for (const [k, v] of Object.entries(st.atr || {})) h += `<tr><td>стоп за OB 15m: ${k} (сер. ${v.risk == null ? '—' : (+v.risk).toFixed(2) + '%'})</td><td>${v.n}</td><td>${_xshPct(v.fact)}</td><td>${_xshPct(v.P)}</td></tr>`;
+    h += '</tbody></table>';
+    h += '<div style="color:#6b7280">Результати — % ціни на угоду після комісій 0.11 %. Тінь ведеться до 24 год від входу, після закриття ботом — далі за ціною. Вмикати як правило — лише коли перевага стабільна за обидві половини.</div>';
+    el.innerHTML = h;
+}
+async function xshLoad(force) {
+    const body = document.getElementById('xsh-body');
+    if (!body || body.style.display === 'none' || document.hidden) return;
+    if (!force && Date.now() - _xshAt < 60000) return;
+    _xshAt = Date.now();
+    try {
+        const r = await fetch('/api/tm/exit-shadow');
+        const j = await r.json();
+        if (!j.ok) { document.getElementById('xsh-content').textContent = '⚠ ' + (j.reason || 'немає даних'); return; }
+        xshRender(j.stats);
+    } catch (e) { const el = document.getElementById('xsh-content'); if (el) el.textContent = '⚠ немає звʼязку з сервером'; }
+}
+setInterval(() => xshLoad(false), 20000);
+setTimeout(() => xshLoad(true), 1800);
+
 function togglePanel(pid) {
     const body = document.getElementById(pid + '-body');
     const car = document.getElementById(pid + '-caret');
@@ -8483,6 +8544,7 @@ function togglePanel(pid) {
     if (open && pid === 'qm') { try { qmLoad(); } catch (e) {} }
     if (open && pid === 'aip') { try { aiLoad(); } catch (e) {} }
     if (open && pid === 'bnst') { try { bnstLoad(true); } catch (e) {} }
+    if (open && pid === 'xsh') { try { xshLoad(true); } catch (e) {} }
     if (open && (pid === 'q4' || pid === 'mm' || pid === 'mmn' || pid === 'mmc' || pid === 'mmf' || pid === 'mmp' || pid === 'mmd' || pid === 'mmr' || pid === 'mms')) {
         try { loadFuelFilterStatus(); } catch (e) {}
     }
@@ -8508,7 +8570,7 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'xsh', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.
@@ -12974,6 +13036,7 @@ async function loadTMSettings() {
             const _pv = (id, v) => { const e = document.getElementById(id); if (e) e.value = v; };
             _pv('tm-paper-deposit', s.paper_deposit != null ? s.paper_deposit : 1000);
             _pv('tm-paper-mode', s.paper_sizing_mode || 'pct');
+            _pv('tm-paper-xexit', s.paper_xexit || 'R');
             _pv('tm-paper-mpct', s.paper_margin_pct != null ? s.paper_margin_pct : 3);
             _pv('tm-paper-margin', s.paper_margin_usd != null ? s.paper_margin_usd : 100);
             _pv('tm-paper-lev', s.paper_leverage != null ? s.paper_leverage : 10);
@@ -13557,6 +13620,7 @@ async function saveTMSettings() {
             // 🧪 Paper risk-sizing + fees.
             paper_deposit: parseFloat((document.getElementById('tm-paper-deposit') || {}).value) || 1000,
             paper_sizing_mode: (document.getElementById('tm-paper-mode') || {}).value || 'pct',
+            paper_xexit: (document.getElementById('tm-paper-xexit') || {}).value || 'R',
             paper_margin_pct: parseFloat((document.getElementById('tm-paper-mpct') || {}).value) || 3,
             paper_margin_usd: parseFloat((document.getElementById('tm-paper-margin') || {}).value) || 100,
             paper_leverage: parseInt((document.getElementById('tm-paper-lev') || {}).value) || 10,
@@ -13896,8 +13960,8 @@ function fmtTimeJS(unix) {
 }
 
 // 28.12: ДЗЕРКАЛО detection/close_reasons.py (тест-замок звіряє з Python).
-const CLOSE_REASON_LABEL = {"manual": "✋ Закрито вручну", "stop_loss": "🛡 Стоп-лос (стратегія)", "take_profit": "🎯 Тейк-профіт (стратегія)", "manual_sl": "🛡 Manual SL", "manual_tp": "🎯 Manual TP-2", "breakeven_close": "⚖️ Беззбиток", "trailing_stop": "📈 Трейлінг-стоп", "time_stop": "⏱ Вихід за часом", "bot_sl": "🛡 Програмний стоп бота", "bot_tp_trail": "📈 Програмний трейл-TP бота", "pilot_target": "🎯 Автопілот: ціль досягнута", "exh_exit": "🎯 Відкат від вершини", "ai_trail_exit": "📈 Трейл прибутку ШІ", "ai_lock_exit": "🔒 Фіксація прибутку ШІ", "ai_exit": "🤖 Вихід ШІ", "ai_pro_exit": "🧠 Професійний вихід ШІ", "qm_time": "🔱 QM: вихід за часом", "spring_fired_exit": "💥 Пружина вистрілила", "sbr_exit": "🔔 Протилежний сигнал SBR", "sbr_trail_exit": "🔔 Трейл після сигналу SBR", "opposite_ob_exit": "🧱 Новий протилежний OB", "forecast_1h_exit": "🔮 Прогноз 1H проти", "forecast_4h_exit": "🔮 Прогноз 4H проти", "forecast_1h_confluence": "🔮 Прогноз 1H + розворот", "decision_exit": "🧠 Decision проти", "signal_exit_and": "🔗 Усі вердикти проти", "mm_flat_exit": "🧮 VSV LiQ: рівновага", "mm_against_exit": "🧮 VSV LiQ проти", "mm_below_min": "📉 VSV нижче порога", "fuel_flipped": "🔄 VSV розвернувся", "fuel_faded": "💨 VSV згас", "potential_reached": "🔥 Рух виснажився", "wait_verdict": "⏸ Вердикт WAIT", "btc_flip": "₿ Розворот банера BTC", "auto_gate_wait": "⏸ Пауза Auto-gate", "htf_flip": "📡 Розворот старшого TF", "reverse_smc": "🔄 Розворот структури", "ctr_reversal_after_peak": "🔄 Розворот після піку", "reverse_signal": "🔁 Протилежний сигнал (реверс)", "reverse_via_queue2": "🔁 Реверс через чергу", "mirror_close": "🪞 Дзеркало: бот закрив угоду", "external_close": "🌐 Закрито на біржі"};
-const CLOSE_REASON_DETAIL = {"manual": "Угоду закрила людина (кнопка «Закрити»)", "stop_loss": "Ціна дійшла до стратегічного стоп-лосу Trade Manager", "take_profit": "Ціна дійшла до стратегічного тейк-профіту Trade Manager", "manual_sl": "Ціна дійшла до рівня Manual SL", "manual_tp": "Ціна дійшла до рівня Manual TP-2 — закрито залишок угоди", "breakeven_close": "Ціна повернулась до входу — закрито без збитку", "trailing_stop": "Ціна відкотилась від піку угоди на відстань трейлу", "time_stop": "Угода не дала результату за відведений час", "bot_sl": "Спрацював програмний стоп-лос бота (відсоток від входу)", "bot_tp_trail": "Програмний трейлінг тейк-профіт бота: відкат від піку", "pilot_target": "Ціна дійшла до цілі автопілота на графіку", "exh_exit": "Після сплеску «Виснаження» в бік угоди ціна відкотилась від вершини — прибуток зафіксовано", "ai_trail_exit": "Ціна відкотилась від піку угоди на відстань трейлу ШІ (не гірше беззбитку)", "ai_lock_exit": "Після піку угоди ціна відкотилась до зафіксованої частки прибутку", "ai_exit": "ШІ побачив зворотні процеси: кілька незалежних свідчень проти угоди", "ai_pro_exit": "Стоп / ціль плану, розворот 15m / 1h, віддача прибутку або часовий стоп", "qm_time": "Угода Quasimodo не дала ≥ 0.5R за відведену кількість свічок", "spring_fired_exit": "Пружина монети вистрілила після входу", "sbr_exit": "Після входу з’явився протилежний сигнал VSV-SBR", "sbr_trail_exit": "Після протилежного сигналу SBR ціна не продовжила угоду — спрацював трейл від ціни сигналу", "opposite_ob_exit": "З’явився новий протилежний Order Block (новіший за той, що був на вході)", "forecast_1h_exit": "Прогноз 1H розвернувся проти угоди", "forecast_4h_exit": "Прогноз 4H розвернувся проти угоди", "forecast_1h_confluence": "Прогноз 1H проти угоди і структура молодшого TF розвернулась", "decision_exit": "Decision Center рекомендує протилежний напрямок", "signal_exit_and": "Усі увімкнені вердикти виходу одночасно проти угоди", "mm_flat_exit": "VSV LiQ втратив напрямок (⚖ рівновага)", "mm_against_exit": "VSV LiQ розвернувся проти угоди", "mm_below_min": "Сила VSV впала нижче порога утримання", "fuel_flipped": "VSV розвернувся в протилежний бік", "fuel_faded": "VSV втратив напрямок", "potential_reached": "Потенціал руху вичерпано", "wait_verdict": "Сеанс перейшов у WAIT", "btc_flip": "Банер ₿ BTCUSDT розвернувся проти угоди", "auto_gate_wait": "Auto-gate перейшов у WAIT (немає узгодження таймфреймів)", "htf_flip": "Тренд старшого таймфрейму розвернувся проти угоди", "reverse_smc": "Структура SMC розвернулась (CHoCH проти угоди)", "ctr_reversal_after_peak": "Розворот циклу CTR після піку угоди з підтвердженням", "reverse_signal": "Прийшов протилежний сигнал входу — угоду закрито для реверсу", "reverse_via_queue2": "Протилежний сигнал пройшов чергу — угоду закрито для реверсу", "mirror_close": "Бот закрив свою угоду — копію закрито так само", "external_close": "Позицію закрито поза ботом (на біржі)"};
+const CLOSE_REASON_LABEL = {"manual": "✋ Закрито вручну", "stop_loss": "🛡 Стоп-лос (стратегія)", "take_profit": "🎯 Тейк-профіт (стратегія)", "manual_sl": "🛡 Manual SL", "manual_tp": "🎯 Manual TP-2", "breakeven_close": "⚖️ Беззбиток", "trailing_stop": "📈 Трейлінг-стоп", "time_stop": "⏱ Вихід за часом", "xex_stop": "🛡 Тест-вихід: стоп", "xex_be": "⚖️ Тест-вихід: беззбиток", "xex_trail": "📈 Тест-вихід: трейл 15m", "xex_time": "⏱ Тест-вихід: 24 год", "xex_tp1": "🎯 Тест-вихід: 50 % на TP1", "bot_sl": "🛡 Програмний стоп бота", "bot_tp_trail": "📈 Програмний трейл-TP бота", "pilot_target": "🎯 Автопілот: ціль досягнута", "exh_exit": "🎯 Відкат від вершини", "ai_trail_exit": "📈 Трейл прибутку ШІ", "ai_lock_exit": "🔒 Фіксація прибутку ШІ", "ai_exit": "🤖 Вихід ШІ", "ai_pro_exit": "🧠 Професійний вихід ШІ", "qm_time": "🔱 QM: вихід за часом", "spring_fired_exit": "💥 Пружина вистрілила", "sbr_exit": "🔔 Протилежний сигнал SBR", "sbr_trail_exit": "🔔 Трейл після сигналу SBR", "opposite_ob_exit": "🧱 Новий протилежний OB", "forecast_1h_exit": "🔮 Прогноз 1H проти", "forecast_4h_exit": "🔮 Прогноз 4H проти", "forecast_1h_confluence": "🔮 Прогноз 1H + розворот", "decision_exit": "🧠 Decision проти", "signal_exit_and": "🔗 Усі вердикти проти", "mm_flat_exit": "🧮 VSV LiQ: рівновага", "mm_against_exit": "🧮 VSV LiQ проти", "mm_below_min": "📉 VSV нижче порога", "fuel_flipped": "🔄 VSV розвернувся", "fuel_faded": "💨 VSV згас", "potential_reached": "🔥 Рух виснажився", "wait_verdict": "⏸ Вердикт WAIT", "btc_flip": "₿ Розворот банера BTC", "auto_gate_wait": "⏸ Пауза Auto-gate", "htf_flip": "📡 Розворот старшого TF", "reverse_smc": "🔄 Розворот структури", "ctr_reversal_after_peak": "🔄 Розворот після піку", "reverse_signal": "🔁 Протилежний сигнал (реверс)", "reverse_via_queue2": "🔁 Реверс через чергу", "mirror_close": "🪞 Дзеркало: бот закрив угоду", "external_close": "🌐 Закрито на біржі"};
+const CLOSE_REASON_DETAIL = {"manual": "Угоду закрила людина (кнопка «Закрити»)", "stop_loss": "Ціна дійшла до стратегічного стоп-лосу Trade Manager", "take_profit": "Ціна дійшла до стратегічного тейк-профіту Trade Manager", "manual_sl": "Ціна дійшла до рівня Manual SL", "manual_tp": "Ціна дійшла до рівня Manual TP-2 — закрито залишок угоди", "breakeven_close": "Ціна повернулась до входу — закрито без збитку", "trailing_stop": "Ціна відкотилась від піку угоди на відстань трейлу", "time_stop": "Угода не дала результату за відведений час", "xex_stop": "Тестова угода: ціна дійшла до стопу (до беззбитку)", "xex_be": "Тестова угода: після +1R стоп стояв у беззбитку — ціна повернулась до входу", "xex_trail": "Тестова угода: після 50 % на TP1 решту закрив трейл під 6 закритими свічками 15m", "xex_time": "Тестова угода: минуло 24 год від входу — закрито за ціною", "xex_tp1": "Тестова угода: закрито 50 % позиції на +1.5R", "bot_sl": "Спрацював програмний стоп-лос бота (відсоток від входу)", "bot_tp_trail": "Програмний трейлінг тейк-профіт бота: відкат від піку", "pilot_target": "Ціна дійшла до цілі автопілота на графіку", "exh_exit": "Після сплеску «Виснаження» в бік угоди ціна відкотилась від вершини — прибуток зафіксовано", "ai_trail_exit": "Ціна відкотилась від піку угоди на відстань трейлу ШІ (не гірше беззбитку)", "ai_lock_exit": "Після піку угоди ціна відкотилась до зафіксованої частки прибутку", "ai_exit": "ШІ побачив зворотні процеси: кілька незалежних свідчень проти угоди", "ai_pro_exit": "Стоп / ціль плану, розворот 15m / 1h, віддача прибутку або часовий стоп", "qm_time": "Угода Quasimodo не дала ≥ 0.5R за відведену кількість свічок", "spring_fired_exit": "Пружина монети вистрілила після входу", "sbr_exit": "Після входу з’явився протилежний сигнал VSV-SBR", "sbr_trail_exit": "Після протилежного сигналу SBR ціна не продовжила угоду — спрацював трейл від ціни сигналу", "opposite_ob_exit": "З’явився новий протилежний Order Block (новіший за той, що був на вході)", "forecast_1h_exit": "Прогноз 1H розвернувся проти угоди", "forecast_4h_exit": "Прогноз 4H розвернувся проти угоди", "forecast_1h_confluence": "Прогноз 1H проти угоди і структура молодшого TF розвернулась", "decision_exit": "Decision Center рекомендує протилежний напрямок", "signal_exit_and": "Усі увімкнені вердикти виходу одночасно проти угоди", "mm_flat_exit": "VSV LiQ втратив напрямок (⚖ рівновага)", "mm_against_exit": "VSV LiQ розвернувся проти угоди", "mm_below_min": "Сила VSV впала нижче порога утримання", "fuel_flipped": "VSV розвернувся в протилежний бік", "fuel_faded": "VSV втратив напрямок", "potential_reached": "Потенціал руху вичерпано", "wait_verdict": "Сеанс перейшов у WAIT", "btc_flip": "Банер ₿ BTCUSDT розвернувся проти угоди", "auto_gate_wait": "Auto-gate перейшов у WAIT (немає узгодження таймфреймів)", "htf_flip": "Тренд старшого таймфрейму розвернувся проти угоди", "reverse_smc": "Структура SMC розвернулась (CHoCH проти угоди)", "ctr_reversal_after_peak": "Розворот циклу CTR після піку угоди з підтвердженням", "reverse_signal": "Прийшов протилежний сигнал входу — угоду закрито для реверсу", "reverse_via_queue2": "Протилежний сигнал пройшов чергу — угоду закрито для реверсу", "mirror_close": "Бот закрив свою угоду — копію закрито так само", "external_close": "Позицію закрито поза ботом (на біржі)"};
 function _crBos(r) { const m = /^bos_(\d+)_partial$/.exec(String(r || '')); return m ? m[1] : null; }
 function reasonLabel(r) {
     const n = _crBos(r);

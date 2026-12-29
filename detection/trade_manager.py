@@ -34,6 +34,12 @@ from typing import Dict, List, Optional, Tuple
 # 🏷️ Канонічні мітки «Сигнал → Двигун» (єдине джерело — detection/signal_labels).
 from detection.signal_labels import pretty_opened_by as _pretty_ob, signal_code_of as _ob_code
 
+_XSH_CACHE: Dict = {}      # 🧪 модуль тіні виходів (завантажується без пакета)
+
+
+def VARIANTS_TP1(xs, k: str) -> float:
+    return float(xs.VARIANTS[k]['tp1'])
+
 
 # ======== DB keys ========
 DB_KEY_TM_SETTINGS = 'tm_settings'
@@ -73,7 +79,7 @@ def _lite_trade(d: Dict) -> Dict:
     h = d.get('history') or []
     out = {k: v for k, v in d.items()
            if k not in ('history', '_last_log_at', 'research', 'research_summary',
-                        'professional_entry')}
+                        'professional_entry', 'xsh', 'xex')}
     out['hist_len'] = len(h)
     return out
 
@@ -1076,6 +1082,9 @@ DEFAULT_SETTINGS = {
     # плече (працює й без SL); `risk` — старий ризик-сайзинг від депозиту
     # (`paper_risk_pct` на SL), без SL → фолбек на `fixed`.
     'paper_sizing_mode': 'pct',      # 'pct' | 'fixed' | 'risk'
+    # 🧪 29.12: вихід ТЕСТОВИХ угод «БЗ → 50 % на TP1 → трейл під 6×15m»:
+    # 'R' — одиниця = ризик (БЗ +1R, 50 % на +1.5R) · 'P' — одиниця 1 % ціни · 'off'.
+    'paper_xexit': 'R',
     'paper_deposit': 1000.0,         # тестовий депозит, $
     'paper_margin_pct': 3.0,         # маржа на угоду, % депозиту (режим 'pct')
     'paper_margin_usd': 100.0,       # сума на угоду (маржа), $ (режим 'fixed')
@@ -2057,6 +2066,8 @@ class TradeManager:
                 self._settings['paper_fee_pct'] = 0.055
             if self._settings.get('paper_sizing_mode') not in ('pct', 'fixed', 'risk'):
                 self._settings['paper_sizing_mode'] = 'pct'
+            if self._settings.get('paper_xexit') not in ('R', 'P', 'off'):
+                self._settings['paper_xexit'] = 'R'
             self._settings['paper_margin_pct'] = paper_margin_pct_of(self._settings)
             try:
                 self._settings['paper_deposit'] = max(1.0, min(1e9, float(self._settings.get('paper_deposit', 1000.0) or 1000.0)))
@@ -2445,6 +2456,7 @@ class TradeManager:
             _fd = self._feed()
             if _fd is not None:
                 _ws = set(symbols) | set(shadow_symbols)
+                _ws |= set(TradeManager._xsh_orph_syms(self))
                 try:
                     _fd.watch(_ws, owner=self._owner_tag or 'bot')
                 except TypeError:
@@ -2469,6 +2481,13 @@ class TradeManager:
                 if self._errors <= 10:
                     print(f"[TM] Shadow monitor error {sym}: {e}")
                 self._errors += 1
+
+        # 🧪 29.12: тінь виходів — угоди, які бот уже закрив, ведемо далі за ціною.
+        try:
+            TradeManager._xsh_orph_tick(self)
+        except Exception as e:
+            if self._errors <= 10:
+                print(f"[TM] exit-shadow error: {e}")
 
         # Per-trade time-series log (optional).
         try:
@@ -2920,6 +2939,7 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, False, current_price)
+        TradeManager._xsh_tick(self, symbol, pos, current_price, False, _lo, _hi)
         if not _manual and not _ai and not _qm and not _sbk and self._sbr_trail_tick(symbol, pos, current_price, False, _lo, _hi):
             return
         # 📈 Трейл прибутку ШІ (07.12): тінь усіх варіантів + застосований мозком.
@@ -3622,6 +3642,20 @@ class TradeManager:
 
         # 📌 Manual — той самий гейт, що в реальній книзі (паперова ДЗЕРКАЛИТЬ).
         _manual = self._manual_locked(pos)
+        # 🧪 29.12: тестова угода — вихід «БЗ → 50 % на TP1 → трейл 15m» (решта автоматики — ні)
+        _xex = (not _manual) and TradeManager._xex_owned(self, pos)
+        if _xex:
+            _lo, _hi = self._px_range(symbol, True, current_price)
+            TradeManager._xsh_tick(self, symbol, pos, current_price, True, _lo, _hi)
+            if TradeManager._xex_tick(self, symbol, pos, current_price, _lo, _hi):
+                return
+            manual_reason = self._check_manual_sl_tp(pos, current_price, _lo, _hi)
+            if manual_reason:
+                _lvl = pos.get('manual_sl' if manual_reason == 'manual_sl' else 'manual_tp')
+                _kind = 'sl' if manual_reason == 'manual_sl' else 'tp'
+                self._close_shadow(symbol, paper_fill(pos['side'], _kind, _lvl, current_price),
+                                   reason=manual_reason)
+            return
         _ai = (not _manual) and self._ai_owned(pos)     # 🤖 угода ШІ — лише ШІ
         _qm = (not _manual) and (not _ai) and self._qm_owned(pos)
         _sbk = (not _manual) and (not _ai) and (not _qm) and self._sbk_owned(pos)   # 🌀 29.12   # 🔱 QM retest
@@ -3638,6 +3672,7 @@ class TradeManager:
         # 🎯 TP-1 — ЧАСТКОВА фіксація. Стоїть ПЕРЕД повним TP: інакше рівень
         # TP-2, який лежить далі, ніколи не дав би частковому спрацювати.
         _lo, _hi = self._px_range(symbol, True, current_price)
+        TradeManager._xsh_tick(self, symbol, pos, current_price, True, _lo, _hi)
         if not _manual and not _ai and not _qm and not _sbk and self._sbr_trail_tick(symbol, pos, current_price, True, _lo, _hi):
             return
         if _ai and self._ai_trail_tick(symbol, pos, current_price, True, _lo, _hi):
@@ -5603,6 +5638,281 @@ class TradeManager:
             st['peak_pct'] = round(pk, 4)
         return st
 
+    # ── 🧪 29.12: ВИХІД ТЕСТОВИХ УГОД «БЗ → 50 % на TP1 → трейл під 6×15m» ──
+    def _xex_owned(self, pos) -> bool:
+        """Паперова угода бота (не близнюк реальної, не 📌, не 👤 TM користувача)
+        при `paper_xexit` R / P: її веде ЛИШЕ це правило + Manual SL / TP-2."""
+        try:
+            if not isinstance(pos, dict) or self.owner_uid or pos.get('manual_mode'):
+                return False
+            if pos.get('twin_real') or pos.get('is_shadow') is False:
+                return False
+            if pos.get('xex_off'):
+                return False
+            mode = (getattr(self, '_settings', None) or {}).get('paper_xexit', 'R')
+            if mode not in ('R', 'P'):
+                return False
+            return pos is (getattr(self, '_shadow_positions', {}) or {}).get(
+                str(pos.get('symbol') or '').upper()) or bool(pos.get('xex'))
+        except Exception:
+            return False
+
+    def _xex_tick(self, symbol: str, pos: Dict, current_price, lo, hi) -> bool:
+        """Крок правила: беззбиток → закрити 50 % на TP1 → трейл під 6 закритими
+        15m (той самий розрахунок `exit_shadow`, що й тінь). Стоп угоди — Manual
+        SL (стоп бота за OB 15m); рух стопу пишеться в Manual SL (видно в таблиці).
+        → True, якщо угоду закрито."""
+        xs = TradeManager._xsh_mod()
+        mode = (self._settings or {}).get('paper_xexit', 'R')
+        k = 'R' if mode == 'R' else 'P'
+        now = time.time()
+        st = pos.get('xex')
+        if not isinstance(st, dict) or not st.get('v'):
+            t0 = float(pos.get('opened_at') or now)
+            stop = pos.get('manual_sl') or pos.get('sl_price')
+            if not stop and now - t0 < xs.STOP_WAIT_SEC:
+                return False
+            st = xs.new(pos.get('side'), pos.get('entry_price'), stop, t0,
+                        'sl' if stop else 'fallback', (pos.get('xsh_in') or {}).get('atr_pct'))
+            if not st:
+                pos['xex_off'] = True
+                return False
+            st['k'] = k
+            pos['xex'] = st
+            if st['stop_src'] == 'fallback':
+                self._xex_set_sl(symbol, pos, st['stop0'], 'стоп 2 % (стопу не було)')
+        v = st['v'].get(st.get('k') or k)
+        if not v:
+            return False
+        if not st.get('atr_pct') and (pos.get('xsh_in') or {}).get('atr_pct'):
+            st['atr_pct'] = pos['xsh_in']['atr_pct']
+        prev = dict(v)
+        xs.step(st, now, lo, hi, current_price)
+        e, d = st['e'], (1 if st['side'] == 'LONG' else -1)
+        if v['done']:
+            why = v.get('why') or 'stop'
+            code = {'stop': 'xex_stop', 'be': 'xex_be', 'trail': 'xex_trail', 'time': 'xex_time'}.get(why, 'xex_stop')
+            px = current_price if why == 'time' else paper_fill(st['side'], 'sl', v['stop'], current_price)
+            self._close_shadow(symbol, px, reason=code)
+            return True
+        if prev.get('part', 0) == 0 and v['part'] > 0:
+            tp1 = e + d * VARIANTS_TP1(xs, st.get('k') or k) * v['u']
+            try:
+                self._partial_close_shadow(symbol, 50.0, tp1, 'xex_tp1')
+            except Exception as ex:
+                print(f"[TM] xex partial {symbol}: {ex}")
+        if abs((v['stop'] - prev.get('stop', v['stop'])) / e) > 1e-9:
+            lbl = 'беззбиток' if (v['be'] and not v.get('trailed')) else 'трейл 15m'
+            self._xex_set_sl(symbol, pos, v['stop'], lbl)
+        return False
+
+    def _xex_set_sl(self, symbol: str, pos: Dict, level, label: str) -> None:
+        try:
+            self.update_manual_sl_tp(symbol, manual_sl=self._round_sltp_value(level), is_shadow=True,
+                                     origin='auto', origin_label=f'Тест-вихід · {label}', quiet=True)
+        except TypeError:
+            try:
+                self.update_manual_sl_tp(symbol, manual_sl=level, is_shadow=True, origin='auto')
+            except Exception:
+                pass
+        except Exception as ex:
+            print(f"[TM] xex SL {symbol}: {ex}")
+
+    # ── 🧪 29.12: ТІНЬ ВИХОДІВ «БЗ → 50 % на TP1 → трейл під 15m» + тінь входу ──
+    XSH_DB_KEY = 'exit_shadow_v1'
+    XSH_ORPH_SEC = 20          # угоди, закриті ботом: ціна раз на 20с
+    XSH_SAVE_SEC = 60
+
+    @staticmethod
+    def _xsh_mod():
+        m = _XSH_CACHE.get('m')
+        if m is None:
+            import importlib.util as _iu, os as _os
+            sp = _iu.spec_from_file_location(
+                'detection.exit_shadow', _os.path.join(_os.path.dirname(__file__), 'exit_shadow.py'))
+            m = _iu.module_from_spec(sp)
+            sp.loader.exec_module(m)
+            _XSH_CACHE['m'] = m
+        return m
+
+    def _xsh_store(self) -> Dict:
+        st = getattr(self, '_xsh', None)
+        if st is None:
+            st = {'journal': [], 'orph': {}, 'dirty': False, 'saved': 0.0, 'orph_at': 0.0}
+            try:
+                raw = self.db.get_setting(TradeManager.XSH_DB_KEY, None) if getattr(self, 'db', None) else None
+                if isinstance(raw, dict):
+                    st['journal'] = list(raw.get('journal') or [])[-TradeManager._xsh_mod().JOURNAL_MAX:]
+                    st['orph'] = {k: v for k, v in (raw.get('orph') or {}).items()
+                                  if isinstance(v, (list, tuple)) and len(v) == 2}
+            except Exception:
+                pass
+            self._xsh = st
+        return st
+
+    def _xsh_save(self, force: bool = False) -> None:
+        st = TradeManager._xsh_store(self)
+        now = time.time()
+        if not st.get('dirty') or (not force and now - st.get('saved', 0) < TradeManager.XSH_SAVE_SEC):
+            return
+        st['saved'] = now
+        st['dirty'] = False
+        try:
+            if getattr(self, 'db', None):
+                self.db.set_setting(TradeManager.XSH_DB_KEY, {
+                    'journal': st['journal'][-TradeManager._xsh_mod().JOURNAL_MAX:],
+                    'orph': st['orph']})
+        except Exception as e:
+            print(f"[TM] exit-shadow save error: {e}")
+
+    def _xsh_entry_kick(self, symbol: str, pos: Dict) -> None:
+        """Тінь ВХОДУ: чи був на вході OB 15m у бік угоди і ширина стопу за ним
+        відносно ATR 15m. Той самий детектор OB 15m, що стоп угод ШІ; бари — кеш
+        рушія ШІ (один запит на монету). У фоні — монітор не чекає мережі."""
+        if pos.get('xsh_in') is not None:
+            return
+        pos['xsh_in'] = {'pending': True}
+        side = pos.get('side')
+        try:
+            px = float(pos.get('entry_price') or 0)
+        except (TypeError, ValueError):
+            px = 0.0
+
+        def _run():
+            out = {}
+            try:
+                from detection import ai_signals as _A
+                eng = _A.get_ai_engine()
+                if eng is None or px <= 0:
+                    raise RuntimeError('рушій ШІ недоступний')
+                lvl, _lbl = eng._ai_ob_stop(symbol, side, px, tfs=('15m',))
+                rows = list(eng._pro_fetch_bars(symbol, '15m', time.time()) or [])
+                tr = []
+                for a, b in zip(rows, rows[1:]):
+                    h, l, pc = float(b.get('h') or 0), float(b.get('l') or 0), float(a.get('p') or 0)
+                    tr.append(max(h - l, abs(h - pc), abs(l - pc)))
+                atr = sum(tr[-14:]) / len(tr[-14:]) if tr else 0.0
+                atr_pct = atr / px * 100 if atr > 0 else None
+                ob_pct = abs(px - lvl) / px * 100 if lvl else None
+                out = {'ob15': lvl is not None, 'ob15_px': lvl, 'ob15_pct': ob_pct,
+                       'atr_pct': atr_pct,
+                       'stop_atr': (ob_pct / atr_pct) if (ob_pct and atr_pct) else None}
+                try:
+                    sl = float(pos.get('manual_sl') or pos.get('sl_price') or 0)
+                    if sl > 0 and atr_pct:
+                        out['sl_atr'] = abs(px - sl) / px * 100 / atr_pct
+                except (TypeError, ValueError):
+                    pass
+            except Exception as e:
+                out = {'err': str(e)[:120]}
+            pos['xsh_in'] = out
+            st = pos.get('xsh')
+            if isinstance(st, dict) and out.get('atr_pct') and not st.get('atr_pct'):
+                st['atr_pct'] = out['atr_pct']
+
+        threading.Thread(target=_run, daemon=True, name='xsh-in').start()
+
+    def _xsh_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool, lo, hi) -> None:
+        """Крок тіні виходів на КОЖНОМУ тіку монітора (обидві книги). Нічого не
+        закриває. Паперовий близнюк реальної угоди тінь не веде (дубль)."""
+        if self.owner_uid or not isinstance(pos, dict) or pos.get('twin_real'):
+            return
+        try:
+            xs = TradeManager._xsh_mod()
+            now = time.time()
+            if pos.get('xsh_in') is None:
+                TradeManager._xsh_entry_kick(self, symbol, pos)
+            st = pos.get('xsh')
+            if st is None:
+                t0 = float(pos.get('opened_at') or now)
+                stop, src = pos.get('manual_sl') or pos.get('sl_price'), 'sl'
+                if not stop:
+                    ob = (pos.get('xsh_in') or {}).get('ob15_px')
+                    if ob:
+                        stop, src = ob, 'ob15'
+                    elif now - t0 < xs.STOP_WAIT_SEC:
+                        return
+                st = xs.new(pos.get('side'), pos.get('entry_price'), stop, t0, src,
+                            (pos.get('xsh_in') or {}).get('atr_pct'))
+                pos['xsh'] = st if st else {'err': 'немає входу / боку'}
+                if not st:
+                    return
+            if st.get('err'):
+                return
+            xs.step(st, now, lo, hi, current_price)
+        except Exception as e:
+            if self._errors <= 10:
+                print(f"[TM] exit-shadow tick {symbol}: {e}")
+
+    def _xsh_close(self, closed: Dict, pos: Dict, is_paper: bool) -> None:
+        """Бот закрив угоду → факт у тінь; незавершені варіанти ведемо далі."""
+        if self.owner_uid or not isinstance(pos, dict):
+            return
+        st = pos.get('xsh')
+        if not isinstance(st, dict) or st.get('err') or not st.get('v'):
+            return
+        xs = TradeManager._xsh_mod()
+        try:
+            fact = float(closed.get('pnl_pct')) - xs.FEE_PCT
+        except (TypeError, ValueError):
+            return
+        meta = {'symbol': closed.get('symbol') or pos.get('symbol'),
+                'src': _ob_code(closed.get('opened_by') or pos.get('opened_by')) or 'other',
+                'opened_by': closed.get('opened_by') or pos.get('opened_by'),
+                'book': 'paper' if is_paper else 'real', 'fact': round(fact, 4),
+                'reason': closed.get('reason'), 't_close': closed.get('closed_at') or time.time(),
+                'entry_in': {k: v for k, v in (pos.get('xsh_in') or {}).items() if k != 'pending'}}
+        store = TradeManager._xsh_store(self)
+        if xs.finished(st):
+            store['journal'].append(xs.record(st, meta))
+            store['journal'] = store['journal'][-xs.JOURNAL_MAX:]
+        else:
+            store['orph'][f"{meta['symbol']}|{meta['book']}|{int(st['t0'])}"] = [st, meta]
+        store['dirty'] = True
+        TradeManager._xsh_save(self)
+
+    def _xsh_orph_syms(self) -> List[str]:
+        st = getattr(self, '_xsh', None)
+        return [v[1].get('symbol') for v in (st or {}).get('orph', {}).values() if v[1].get('symbol')]
+
+    def _xsh_orph_tick(self) -> None:
+        if self.owner_uid:
+            return
+        store = TradeManager._xsh_store(self)
+        now = time.time()
+        if store['orph'] and now - store.get('orph_at', 0) >= TradeManager.XSH_ORPH_SEC:
+            store['orph_at'] = now
+            xs = TradeManager._xsh_mod()
+            for k, (st, meta) in list(store['orph'].items()):
+                try:
+                    px = self._get_current_price(meta.get('symbol'))
+                except Exception:
+                    px = None
+                if px:
+                    xs.step(st, now, px, px, px)
+                if now - st['t0'] >= xs.HOLD_SEC + 600 and not xs.finished(st):
+                    xs.force_end(st, now, px)
+                if xs.finished(st):
+                    store['journal'].append(xs.record(st, meta))
+                    store['orph'].pop(k, None)
+                store['dirty'] = True
+            store['journal'] = store['journal'][-xs.JOURNAL_MAX:]
+        TradeManager._xsh_save(self)
+
+    def exit_shadow_stats(self) -> Dict:
+        xs = TradeManager._xsh_mod()
+        store = TradeManager._xsh_store(self)
+        out = xs.stats(store['journal'])
+        with self._lock:
+            live = sum(1 for p in list(self._positions.values()) + list(self._shadow_positions.values())
+                       if isinstance(p.get('xsh'), dict) and p['xsh'].get('v'))
+        out.update({'open': live, 'after_close': len(store['orph']),
+                    'names': {k: v['name'] for k, v in xs.VARIANTS.items()}})
+        return out
+
+    def exit_shadow_rows(self) -> List[Dict]:
+        return TradeManager._xsh_mod().export_rows(TradeManager._xsh_store(self)['journal'])
+
     def _ai_lock_tick(self, symbol: str, pos: Dict, current_price, is_shadow: bool,
                       lo=None, hi=None) -> bool:
         """🔒 Фіксація прибутку угоди ШІ (15.12, налаштування ШІ `profit_lock`).
@@ -7017,7 +7327,7 @@ class TradeManager:
         """Чужа автоматика (Opposite OB, 🧱-автомат, закриття Fuel Filter) угоду
         не чіпає: 📌 Manual АБО 🤖 угода ШІ АБО 🔱 угода QM (retest)."""
         return (self._manual_locked(pos) or self._ai_owned(pos) or self._qm_owned(pos)
-                or self._sbk_owned(pos))
+                or self._sbk_owned(pos) or TradeManager._xex_owned(self, pos))
 
     @staticmethod
     def _sbk_owned(pos) -> bool:
@@ -8648,6 +8958,10 @@ class TradeManager:
         Carries the pre-trade snapshot captured at open. Guarded so it can
         never disrupt the close flow. Only archives if the archive toggle is ON."""
         self._mirror_emit('close', closed, is_paper)
+        try:
+            TradeManager._xsh_close(self, closed, pos, is_paper)
+        except Exception as e:
+            print(f"[TM] exit-shadow close error: {e}")
         if not self.db:
             return
         # БЕЗУМОВНО (гейт по прихованому archive_trades прибрано) — «пиши ВСІ

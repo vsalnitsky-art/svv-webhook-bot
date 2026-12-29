@@ -140,7 +140,7 @@ def test_tm_escort_wired():
     assert src.count('_sbk = (not _manual) and (not _ai) and (not _qm) and self._sbk_owned(pos)') == 2
     assert src.count('if (_ai or _sbk) and self._ai_lock_tick') == 2
     assert src.count('if _sbk and self._sbk_time_tick') == 2
-    assert 'or self._sbk_owned(pos))' in src            # чужа автоматика не чіпає
+    assert 'or self._sbk_owned(pos) or TradeManager._xex_owned(self, pos))' in src            # чужа автоматика не чіпає
 
 
 def test_ui_and_routes():

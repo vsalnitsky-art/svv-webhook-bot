@@ -6692,6 +6692,37 @@ def register_api_routes(app):
             return _csv_resp(rows, cols, 'banners_at_open.csv')
         return jsonify({'ok': True, 'rows': rows})
 
+    @app.route('/api/tm/exit-shadow')
+    def api_tm_exit_shadow():
+        """🧪 29.12: тінь виходів «БЗ → 50 % на TP1 → трейл під 15m» проти факту
+        бота + тінь входу (OB 15m у бік / ширина стопу ×ATR). Лише читання."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        try:
+            return jsonify({'ok': True, 'stats': tm.exit_shadow_stats()})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)[:200]})
+
+    @app.route('/api/tm/exit-shadow-export')
+    def api_tm_exit_shadow_export():
+        """🧪 29.12: рядок на угоду: факт бота, результат кожного варіанта тіні,
+        OB 15m на вході і стоп ×ATR (?fmt=csv|json)."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        rows = tm.exit_shadow_rows()
+        if request.args.get('fmt') == 'csv':
+            cols = []
+            for d in rows:
+                for k in d:
+                    if k not in cols:
+                        cols.append(k)
+            return _csv_resp(rows, cols, 'exit_shadow.csv')
+        return jsonify({'ok': True, 'rows': rows})
+
     @app.route('/api/tm/stats')
     def api_tm_stats():
         """📊 Статистика закритих угод за період: ?from=<epoch>&to=<epoch>
