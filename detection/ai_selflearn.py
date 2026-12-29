@@ -598,6 +598,14 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
         dc.setdefault(f"{str(r.get('scen') or '?').upper()}|{al}", []).append(r)
         dc.setdefault(f'ALL|{al}', []).append(r)
     dc = {k: _grp(v) for k, v in dc.items()}
+    # 🧠 29.12: вердикт супермозку в момент точки — чи він правий
+    mv: Dict[str, List] = {}
+    for r in done:
+        v = r.get('mem_v')
+        if v:
+            mv.setdefault(f"{str(r.get('scen') or '?').upper()}|{v}", []).append(r)
+            mv.setdefault(f'ALL|{v}', []).append(r)
+    mv = {k: _grp(v) for k, v in mv.items()}
     # ⚡ 29.12: READINESS банера в момент точки + тінь правила «≥ 60 → не входимо»
     rd: Dict[str, List] = {}
     rg: Dict[str, List] = {}
@@ -638,7 +646,7 @@ def learn(entries: List[Dict], exits: List[Dict], dis_stats: Optional[Dict] = No
     if cands:
         best = max(cands)[1]
     return {'scen': scen, 'conf': conf, 'vob15': v1, 'exit': ex, 'dis': {'best': best, 'by': by},
-            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx, 'dec': dc,
+            'banner': bn, 'banner_ua': BANNER_UA, 'conflict': cf, 'vob5': v5, 'chase': ch, 'ctx': cx, 'dec': dc, 'mem': mv,
             'rdns': rd, 'rdns_gate': rg, 'rdns_shadow': RDNS_SHADOW,
             'rdns_window': list(RDNS_WINDOW),
             'ovob': ovob_stats(ovob),

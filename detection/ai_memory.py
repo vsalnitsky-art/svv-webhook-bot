@@ -40,15 +40,15 @@
 • k-NN: найближчі ✅/❌ випадки пам'яті — друга думка проти «ні» мозку еталонів;
 • ВИХІД: причина виходу, що в пам'яті частіше була «зарано» (окремо для угоди
   в плюсі і в мінусі), сама не закриває — чекаємо ще одного свідчення.
-⚠️ Розмір 1 ГБ (07.12, було 300 МБ) — це СТЕЛЯ ємності (MEM_MAX_MB), а не «набивка»: пам'ять
+⚠️ Розмір 4 ГБ (29.12; 07.12 — 1 ГБ, раніше 300 МБ) — це СТЕЛЯ ємності (MEM_MAX_MB), а не «набивка»: пам'ять
 росте лише реальними випадками з повним контекстом. Сміття не пишемо.
 """
 import json
 import math
 from typing import Dict, Iterable, List, Optional, Tuple
 
-MEM_TARGET_MB = 1024           # 07.12: база супер мозку — до 1 ГБ (було 300)
-MEM_MAX_MB = 1024              # стеля ємності: вище — прибираємо найменш показові
+MEM_TARGET_MB = 4096           # 29.12: база супермозку — до 4 ГБ (було 1 ГБ; диск сервера ~37 ГБ вільно)
+MEM_MAX_MB = 4096              # стеля ємності: вище — прибираємо найменш показові
 HORIZON_SEC = 8 * 3600         # результат точки входу (як 🎓 тінь)
 EXIT_HORIZON_SEC = 24 * 3600     # 21.12: як 🎓 тінь виходу (було 4 год)
 WIN_R = 1.5
@@ -65,13 +65,14 @@ EXIT_MIN_N = 20
 EXIT_EARLY_MAX = 0.5           # частка «зарано» ≥ → ця причина сама не закриває
 KNN_K = 30
 KNN_MIN_N = 60                 # стільки випадків того боку — і k-NN голосує
-KNN_POOL = 40000               # 07.12: було 8000 — k-NN векторизований (numpy, `knn_index`)
-LEARN_LIMIT = 300000           # 07.12: було 60 000 — навчання йде у фоновому потоці, без ознак
+KNN_POOL = 150000               # 07.12: було 8000 — k-NN векторизований (numpy, `knn_index`)
+LEARN_LIMIT = 600000           # 07.12: було 60 000 — навчання йде у фоновому потоці, без ознак
 # 07.12: 'reversal' прибрано — підтверджений розворот пам'ять не відкладає.
 EXIT_ADJUSTABLE = ('close', 'giveback', 'target', 'time', 'opp_vob', 'ai_exit')
 
 # причини відмови → клас воріт. Порядок важливий (перший збіг).
 _CLASSES = (
+    ('memory', ('🧠 супермозок',)),
     ('master', ('ШІ вимкнено головним',)),
     ('side_off', ('вимкнено в налаштуваннях ШІ',)),
     ('limit', ('— ліміт', 'ліміт ')),
@@ -105,8 +106,8 @@ OVERRIDABLE = ('etalon', 'retry', 'episode', 'rdy_flat', 'rdy_against', 'rdy_off
 # 27.12: 'banner' — з NEVER у OVERRIDABLE. Тінь 22.11–27.12: точки, які ворота
 # банерів ВІДСІКАЛИ (VSV Forecast проти угоди), дали +0.41R (75), а пропущені
 # (за банером) −0.27R (84). Тепер пам'ять знімає ці ворота, коли факти це доводять.
-NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst', 'decision')
-CLASS_UA = {'': '✅ точка без відмови', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
+NEVER = ('master', 'side_off', 'limit', 'brain', 'rr', 'charge', 'burst', 'decision', 'memory')
+CLASS_UA = {'': '✅ точка без відмови', 'memory': '🧠 супермозок проти', 'master': 'головний тумблер', 'side_off': 'напрямок вимкнено',
             'limit': 'ліміт угод', 'banner': '🧭 банери SMC Forecast / Готовність', 'brain': '🧠 мозок графіка', 'rr': '🛑 R < 1.3',
             'etalon': '🏆🧠 мозок еталонів', 'retry': 'повтор / спроби', 'episode': 'угода в епізоді вже була',
             'rdy_flat': '🧩 Готовність ⚖', 'rdy_against': '🧩 Готовність проти', 'rdy_off': '🧩 Готовність недоступна',
@@ -181,7 +182,8 @@ def case_from_entry(sl_rec: Dict, ctx: Optional[Dict] = None) -> Optional[Dict]:
                               dis_tf=sl_rec.get('dis_tf'), dis_state=sl_rec.get('dis_state'),
                               vob15=sl_rec.get('vob15'), btc4=sl_rec.get('btc4'), rdns=sl_rec.get('rdns'),
                               dec_side=sl_rec.get('dec_side'), dec_p=sl_rec.get('dec_p'),
-                              dec_al=sl_rec.get('dec_al'))),
+                              dec_al=sl_rec.get('dec_al'), mem_v=sl_rec.get('mem_v'),
+                              mem_p=sl_rec.get('mem_p'), mem_r=sl_rec.get('mem_r'))),
             'path': None}
 
 
@@ -637,6 +639,79 @@ def loss_close_ok(learned: Optional[Dict], verdict: str) -> Tuple[bool, str]:
     return False, ''
 
 
+# 🧠 29.12: СУПЕРМОЗОК — ГОЛОВНЕ РІШЕННЯ ВХОДУ (база еталонів лише накопичує).
+# k-NN по всій пам'яті; кожен випадок має ВАГУ: реальна угода ШІ важить більше
+# за тіньову точку, а угода з бази еталонів (відмінна / антибаза, з повним
+# записом) — найбільше. Так супермозок бере з бази еталонів максимум, але не
+# покладається на кілька її записів.
+ENTRY_W = 1.0
+TRADE_W = 3.0
+ETALON_W = 4.0
+MEM_SKIP_R = -0.10            # схожі випадки дають ≤ −0.1R …
+MEM_SKIP_P = 0.25             # … або ✅ ≤ 25% → супермозок каже «ні»
+MEM_MIN_REAL = 0              # (резерв) мінімум реальних угод серед сусідів
+
+
+def case_w(c: Dict) -> float:
+    """Вага випадку для k-NN. ЧИСТА."""
+    w = _f((c or {}).get('w'))
+    if w is not None and w > 0:
+        return w
+    return {'trade': TRADE_W, 'etalon': ETALON_W}.get((c or {}).get('kind'), ENTRY_W)
+
+
+def etalon_cases(good: List[Dict], anti: List[Dict]) -> List[Dict]:
+    """🏆 Записи бази еталонів / антибази → випадки пам'яті (kind 'etalon'). ЧИСТА."""
+    out = []
+    for base, res in ((good or [], 'win'), (anti or [], 'loss')):
+        for e in base:
+            if not isinstance(e, dict) or not e.get('feat') or not e.get('sym'):
+                continue
+            sd = str(e.get('side') or '').upper()
+            if sd not in ('LONG', 'SHORT'):
+                continue
+            out.append({'key': f"x|{e['sym']}|{int(_f(e.get('t')) or 0)}", 'kind': 'etalon',
+                        'symbol': e['sym'], 'side': sd, 'scen': e.get('scen') or '',
+                        't': _f(e.get('t')), 'done': True, 'res': res, 'r': _f(e.get('r')),
+                        'feat': dict(e['feat']), 'w': ETALON_W})
+    return out
+
+
+def pool_merge(entries: List[Dict], trades: List[Dict], etalons: List[Dict]) -> List[Dict]:
+    """Пул k-NN: тіньові точки + реальні угоди ШІ + еталони. Угода, яка є в базі
+    еталонів, береться ОДИН раз — як еталон (вища вага). ЧИСТА."""
+    ex = {(e.get('symbol'), int(_f(e.get('t')) or 0)) for e in etalons or []}
+    tr = [c for c in trades or [] if (c.get('symbol'), int(_f(c.get('t')) or 0)) not in ex]
+    ok = lambda c: c.get('res') and c.get('feat') and c.get('done', True)
+    rows = sorted((c for c in list(entries or []) + tr if ok(c)), key=lambda c: _f(c.get('t')) or 0)
+    # еталони — в КІНЦІ: зріз «найсвіжіших N» їх ніколи не відкидає
+    return rows + [c for c in etalons or [] if ok(c)]
+
+
+def brain_verdict(kn: Optional[Dict], s: Optional[Dict] = None) -> Dict:
+    """🧠 Вердикт СУПЕРМОЗКУ на вхід. ЧИСТА.
+    → {verdict take|skip|learning, reason, p_win, exp_r, n, n_real}."""
+    s = s or {}
+    kn = kn or {}
+    out = {'verdict': 'learning', 'reason': '', 'p_win': kn.get('p_win'),
+           'exp_r': kn.get('exp_r'), 'n': kn.get('n') or 0, 'n_real': kn.get('n_real')}
+    if not kn.get('ok'):
+        out['reason'] = (f"супермозок збирає досвід: схожих випадків цього боку {out['n']} "
+                         f"(потрібно ≥ {KNN_MIN_N}) — вирішують правила")
+        return out
+    sr = float(s.get('mem_skip_r', MEM_SKIP_R))
+    sp = float(s.get('mem_skip_p', MEM_SKIP_P))
+    p, r = float(kn.get('p_win') or 0), float(kn.get('exp_r') or 0)
+    tail = f" (схожих {KNN_K} з {out['n']}" + (f", з них реальних угод {kn.get('n_real')}" if kn.get('n_real') else '') + ')'
+    if r <= sr or p <= sp:
+        out['verdict'] = 'skip'
+        out['reason'] = f"схожі випадки: ✅ {round(p * 100)}% · очікувано {r:+.2f}R — вхід не вигідний" + tail
+    else:
+        out['verdict'] = 'take'
+        out['reason'] = f"схожі випадки: ✅ {round(p * 100)}% · очікувано {r:+.2f}R" + tail
+    return out
+
+
 def knn(feat: Dict, side: str, pool: List[Dict], k: int = KNN_K) -> Dict:
     """k найближчих результатів пам'яті того самого боку. ЧИСТА.
     → {n, p_win, exp_r, ok (голос є)}."""
@@ -657,8 +732,9 @@ def knn(feat: Dict, side: str, pool: List[Dict], k: int = KNN_K) -> Dict:
         return out
     ds.sort(key=lambda x: x[0])
     near = ds[:k]
-    ws = [max(0.02, 1.0 - min(1.0, d)) for d, _ in near]
+    ws = [max(0.02, 1.0 - min(1.0, d)) * case_w(c) for d, c in near]
     W = sum(ws)
+    out['n_real'] = sum(1 for _, c in near if c.get('kind') in ('trade', 'etalon'))
     out['p_win'] = round(sum(w for w, (_, c) in zip(ws, near) if c['res'] == 'win') / W, 3)
     out['exp_r'] = round(sum(w * float(c.get('r') or 0) for w, (_, c) in zip(ws, near)) / W, 3)
     out['ok'] = True
@@ -688,7 +764,9 @@ def knn_index(pool: List[Dict]) -> Dict:
                 if v is not None:
                     M[i, j] = v
         out[sd] = {'keys': keys, 'M': M, 'win': np.array([c['res'] == 'win' for c in rows]),
-                   'r': np.array([float(_f(c.get('r')) or 0.0) for c in rows]), 'n': len(rows)}
+                   'r': np.array([float(_f(c.get('r')) or 0.0) for c in rows]), 'n': len(rows),
+                   'w': np.array([case_w(c) for c in rows]),
+                   'real': np.array([c.get('kind') in ('trade', 'etalon') for c in rows])}
     return out
 
 
@@ -714,7 +792,11 @@ def knn_fast(feat: Dict, side: str, index: Dict, k: int = KNN_K) -> Optional[Dic
     # стабільне сортування — та сама черговість, що в `knn` (свіжіші при рівній відстані — пізніше)
     near = np.argsort(d, kind='stable')[:k]
     ws = np.maximum(0.02, 1.0 - np.minimum(1.0, d[near]))
+    if 'w' in ix:
+        ws = ws * ix['w'][near]
     W = ws.sum()
+    if 'real' in ix:
+        out['n_real'] = int(ix['real'][near].sum())
     out['p_win'] = round(float((ws * ix['win'][near]).sum() / W), 3)
     out['exp_r'] = round(float((ws * ix['r'][near]).sum() / W), 3)
     out['ok'] = True

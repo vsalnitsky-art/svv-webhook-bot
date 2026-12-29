@@ -203,7 +203,10 @@ AI_DEFAULTS = {
     'etalon_enabled': True,    # 🏆 база еталонів відмінних угод (самопоповнення)
     'etalon_min_r': 1.5,       # «відмінна» = результат ≥ N R від стопа плану
     'etalon_min_sim': 0.35,    # мозок еталонів: найближчий досвід не далі за цю схожість
-    'etalon_min_p': 0.6,       # мозок еталонів: частка «відмінних» серед схожих входів ≥
+    'etalon_min_p': 0.6,
+    'mem_gate': True,          # 🧠 29.12: супермозок — головне рішення входу (схожі випадки пам'яті)
+    'mem_skip_r': -0.10,       # схожі дають ≤ N R …
+    'mem_skip_p': 0.25,        # … або ✅ ≤ частки → «ні»       # мозок еталонів: частка «відмінних» серед схожих входів ≥
     'cleanup_enabled': True,   # 🧹 автоочистка таблиць навчання
     # 🎓 Самонавчання по всіх напрямках (24.11): тіньовий результат кожного
     # рішення (вхід · вихід · TF розряду) → ваги сценаріїв, віртуальний досвід
@@ -377,7 +380,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
     s = dict(AI_DEFAULTS)
     r = raw if isinstance(raw, dict) else {}
     for k in ('enabled', 'exit_enabled', 'allow_long', 'allow_short', 'learning_enabled',
-              'etalon_enabled', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
+              'etalon_enabled', 'mem_gate', 'cleanup_enabled', 'sl_enabled', 'discharge_confirm',
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
@@ -434,7 +437,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('max_per_30m', 1, 50, int), ('flip_cooldown_min', 0, 1440, int),
                             ('hold_pot', 0, 100, float), ('sl_fallback_pct', 0.2, 20.0, float),
                             ('etalon_min_r', 0.5, 10.0, float), ('etalon_min_sim', 0.0, 1.0, float),
-                            ('etalon_min_p', 0.3, 0.95, float), ('sl_min_pct', 0.0, 10.0, float),
+                            ('etalon_min_p', 0.3, 0.95, float), ('mem_skip_r', -2.0, 1.0, float),
+                            ('mem_skip_p', 0.0, 0.9, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
                             ('risk_ref_pct', 0.5, 10.0, float), ('liq_share', 0.3, 0.95, float),
                             ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
@@ -849,7 +853,7 @@ def ctx_block(scen_key: str, ctx: Optional[Dict], s: Dict) -> str:
 def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy=None,
                            discharge=None, scen_key='', learned=None, knn_ok=False,
                            banner=None, btc_move=None, loss_t=None, open_sides=None,
-                           btc_cl=None, ctx=None, dec=None) -> tuple:
+                           btc_cl=None, ctx=None, dec=None, mem=None) -> tuple:
     """🧠 Ворота входу з урахуванням ПАМ'ЯТІ (06.12). ЧИСТА (крім імпорту модуля).
     Кожна відмова отримує клас; клас, який за фактичними результатами відсікав
     КРАЩІ точки, ніж ті, що проходили, знімається (і перевіряються наступні
@@ -862,15 +866,13 @@ def ai_entry_block_learned(ep, side, s, brain, eb, open_n, opens, last, now, rdy
         why = ai_entry_block(ep, side, s, brain, eb, open_n, opens, last, now, rdy=rdy,
                              discharge=discharge, scen_key=scen_key, skip=skip, banner=banner,
                              btc_move=btc_move, loss_t=loss_t, open_sides=open_sides,
-                             btc_cl=btc_cl, ctx=ctx, dec=dec)
+                             btc_cl=btc_cl, ctx=ctx, dec=dec, mem=mem)
         if not why:
             return '', notes
         cls = m.block_class(why)
         if cls in skip:
             return why, notes
         ok, note = m.gate_override(learned, cls, side)
-        if not ok and cls == 'etalon' and knn_ok:
-            ok, note = True, "🧠 пам'ять: k-NN схожих випадків за вхід — перекриває «ні» мозку еталонів"
         if not ok:
             return why, notes
         skip.add(cls)
@@ -883,7 +885,7 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
                    last: Optional[tuple], now: float, rdy: Optional[Dict] = None,
                    discharge: Optional[Dict] = None, scen_key: str = '',
                    skip=(), banner: Optional[Dict] = None, btc_move=None, loss_t=None,
-                   open_sides=None, btc_cl=None, ctx=None, dec=None) -> str:
+                   open_sides=None, btc_cl=None, ctx=None, dec=None, mem=None) -> str:
     """ЧОМУ готова точка входу НЕ стала угодою (22.11) — '' = відкриваємо. ЧИСТА.
     Те саме правило, що в `_try_signal`: показ у таблиці / огляді / тумблері
     пояснює кожен «тихий» пропуск, а не лише ті, що доходять до біржі."""
@@ -942,9 +944,10 @@ def ai_entry_block(ep: Optional[Dict], side: str, s: Dict, brain: Optional[Dict]
     why = ai_limits_block(sd, s, open_n, opens, last, now)
     if why and not ('flip' in skip and _mem().block_class(why) == 'flip'):
         return why
-    if (s.get('etalon_enabled') and eb and eb.get('mature') and eb.get('verdict') != 'take'
-            and 'etalon' not in skip):
-        return '🏆🧠 мозок еталонів: ' + (eb.get('reason') or 'ні')
+    # 🧠 29.12: ГОЛОВНЕ рішення — СУПЕРМОЗОК (схожі випадки всієї пам'яті, де
+    # угоди з бази еталонів мають найбільшу вагу). База еталонів права «ні» не має.
+    if s.get('mem_gate', True) and mem and mem.get('verdict') == 'skip':
+        return '🧠 супермозок: ' + (mem.get('reason') or 'ні')
     return ''
 
 
@@ -2525,8 +2528,7 @@ def ai_heartbeat_text(view: Dict, s: Dict, etalon: Dict, open_n: int = 0,
             continue
         if sc.get('ready') and not (r.get('brain') or {}).get('ok', True):
             brain_no += 1
-        eb = r.get('etalon') or {}
-        if sc.get('ready') and eb.get('mature') and eb.get('verdict') == 'skip':
+        if sc.get('ready') and (r.get('mem') or {}).get('verdict') == 'skip':
             et_no += 1
         if sc.get('done') and not sc.get('broken') and not sc.get('stale'):
             forming.append((sc.get('done', 0) / max(1, sc.get('total') or 1),
@@ -2543,11 +2545,9 @@ def ai_heartbeat_text(view: Dict, s: Dict, etalon: Dict, open_n: int = 0,
     if brain_no:
         parts.append(f'🧠 мозок графіка відсіяв {brain_no}')
     if et_no:
-        parts.append(f'🏆🧠 мозок еталонів відсіяв {et_no}')
+        parts.append(f'🧠 супермозок відсіяв {et_no}')
     et = etalon or {}
-    parts.append('🏆🧠 мозок еталонів ' + ('вирішує' if et.get('mature') else
-                 f"вчиться 🏆 {et.get('n', 0)}/{et.get('need_good', ETALON_MATURE_GOOD)} · "
-                 f"❌ {et.get('anti_n', 0)}/{et.get('need_anti', ETALON_MATURE_ANTI)}"))
+    parts.append(f"🏆 база еталонів (накопичує): {et.get('n', 0)} відмінних · {et.get('anti_n', 0)} невдалих")
     scen = ', '.join((s or {}).get('scenarios') or ['E2'])
     if (s or {}).get('enabled'):
         parts.append(f'угоди ШІ: відкрито {open_n} (за 30 хв {opens_30m}) · сценарії {scen}')
@@ -2565,9 +2565,9 @@ def ai_rank(view: Dict, sim: Optional[float]) -> float:
     prog = (sc.get('done') or 0) / max(1, sc.get('total') or 1)
     conf = float(((view or {}).get('brain') or {}).get('confidence') or 0) / 100.0
     ready = 1.0 if view.get('ready') else 0.0
-    eb = (view or {}).get('etalon') or {}
-    if eb.get('mature') and eb.get('p_good') is not None:
-        return round(100 * (0.5 * float(eb['p_good']) + 0.3 * ready + 0.1 * prog + 0.1 * conf), 1)
+    mv = (view or {}).get('mem') or {}
+    if mv.get('verdict') in ('take', 'skip') and mv.get('p_win') is not None:
+        return round(100 * (0.5 * float(mv['p_win']) + 0.3 * ready + 0.1 * prog + 0.1 * conf), 1)
     return round(100 * (0.45 * ready + 0.2 * prog + 0.2 * conf + 0.15 * (sim if sim is not None else 0.5)), 1)
 
 
@@ -4858,14 +4858,10 @@ class AiEngine:
                 view[S]['knn'] = kn or None
                 view[S]['scen_note'] = _snote or None
                 view[S]['conflict'] = conflict or None
-                if view[S]['etalon'].get('mature') and view[S]['etalon'].get('verdict') != 'take':
-                    # 🏆🧠 головний мозок сказав «ні» — 🧠 пам'ять може перекрити
-                    _ovr = self._mem_on(s) and (
-                        _mem().gate_override(self._mem_learned, 'etalon', best['side'])[0]
-                        or _mem().knn_good(kn))
-                    view[S]['etalon_ovr'] = bool(_ovr)      # 07.12: показ «🧠 перекрито пам'яттю»
-                    if not _ovr:
-                        view[S]['ready'] = False
+                # 🧠 29.12: головне рішення — супермозок; база еталонів лише голос
+                view[S]['mem'] = _mem().brain_verdict(kn, s) if self._mem_on(s) else None
+                if (view[S]['mem'] or {}).get('verdict') == 'skip' and s.get('mem_gate', True):
+                    view[S]['ready'] = False
                 _skey = (best.get('scenario') or {}).get('key') or ''
                 ds = None
                 if _skey == 'E2':
@@ -5557,7 +5553,8 @@ class AiEngine:
                                                ('mature', 'verdict', 'p_good', 'exp_r', 'tp_r', 'reason')},
                                     'plan_final': plan or None,
                                     'memory': {'notes': [t_ for _, t_ in (mem_notes or [])],
-                                               'knn': kn or None},
+                                               'knn': kn or None,
+                                               'verdict': _mem().brain_verdict(kn, s)},
                                     'discharge': discharge, 'rdy': rdy, 'banner': banner,
                                     'vob5': v5, 'thesis': thesis_slim(thesis),
                                     'src': ('scan' if (src or (ep or {}).get('src')) == 'scan' else 'wl'),
@@ -6050,11 +6047,18 @@ class AiEngine:
                 self._trail_mem = _at.stats(_at.from_memory(cases)) if _at is not None else {}
             except Exception:
                 pass
-            pool = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
-                    and c.get('res') and c.get('feat')][-m.KNN_POOL * 2:]
+            ents = [c for c in cases if c.get('kind') == 'entry' and c.get('done')
+                    and c.get('res') and c.get('feat')]
+            trs = [c for c in cases if c.get('kind') == 'trade' and c.get('res') and c.get('feat')]
+            if hasattr(m, 'pool_merge'):     # 🧠 29.12: + реальні угоди + еталони (з вагою)
+                pool = m.pool_merge(ents, trs, m.etalon_cases(self._etalon, self._anti))[-m.KNN_POOL * 2:]
+            else:
+                pool = ents[-m.KNN_POOL * 2:]
             del cases
             ix = m.knn_index(pool) if hasattr(m, 'knn_index') else {}
-            self._mem_learned, self._mem_pool, self._mem_index = learned, pool, ix
+            # 29.12: з індексом numpy повний пул у памʼяті не тримаємо (лише запас
+            # для старого k-NN без numpy) — так пул 150 тис. не їсть RAM сервера
+            self._mem_learned, self._mem_pool, self._mem_index = learned, (pool[-2000:] if ix else pool), ix
             self._mem_sz = self.db.ai_memory_size() if hasattr(self.db, 'ai_memory_size') else self._mem_sz
         except Exception as e:
             self._stat['last_err'] = f"🧠 навчання пам'яті: {e}"[:200]
@@ -6171,12 +6175,14 @@ class AiEngine:
             return ai_entry_block(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                   rdy=rdy, discharge=discharge, scen_key=scen_key,
                                   banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                  btc_cl=bc, ctx=cx, dec=dc), []
+                                  btc_cl=bc, ctx=cx, dec=dc,
+                                  mem=_mem().brain_verdict(kn, s)), []
         return ai_entry_block_learned(ep, side, s, brain, eb, open_n, self._ai_opens, last, now,
                                       rdy=rdy, discharge=discharge, scen_key=scen_key,
                                       learned=self._mem_learned, knn_ok=_mem().knn_good(kn),
                                       banner=banner, btc_move=bm, loss_t=lt, open_sides=osd,
-                                      btc_cl=bc, ctx=cx, dec=dc)
+                                      btc_cl=bc, ctx=cx, dec=dc,
+                                      mem=_mem().brain_verdict(kn, s))
 
     DEC_TTL = 90.0
 
@@ -6346,6 +6352,11 @@ class AiEngine:
                                  (bc or {}).get('conf_raw', (bc or {}).get('confidence')),
                                  dis=ds, block=block, banner=banner, conflict=conflict)
         if r is not None:
+            try:                   # 🧠 29.12: вердикт супермозку в момент точки (аналітика)
+                _mv = _mem().brain_verdict(self._knn(feat, x['side']), self.ai_settings())
+                r['mem_v'], r['mem_p'], r['mem_r'] = _mv['verdict'], _mv['p_win'], _mv['exp_r']
+            except Exception:
+                pass
             try:                   # 🏃 15.12: рух BTC за 4 год у момент точки (аналітика)
                 r['btc4'] = self.btc_move(now)
             except Exception:

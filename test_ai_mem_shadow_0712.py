@@ -30,8 +30,8 @@ M = _load('detection.ai_memory', 'detection/ai_memory.py')
 
 
 def test_capacity_1gb():
-    assert M.MEM_TARGET_MB == 1024 and M.MEM_MAX_MB == 1024
-    assert M.LEARN_LIMIT >= 300000 and M.KNN_POOL >= 40000
+    assert M.MEM_TARGET_MB == 4096 and M.MEM_MAX_MB == 4096   # 29.12: 1 ГБ → 4 ГБ
+    assert M.LEARN_LIMIT >= 600000 and M.KNN_POOL >= 150000
 
 
 def test_shadow_cases():

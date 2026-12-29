@@ -95,9 +95,10 @@ def test_etalon_plan_target_from_experience():
 
 
 def test_rank_is_led_by_the_etalon_brain_when_mature():
-    v = {'ready': False, 'pick': {}, 'brain': {}, 'etalon': {'mature': True, 'p_good': 1.0}}
-    v2 = dict(v, etalon={'mature': True, 'p_good': 0.0})
-    _check(A.ai_rank(v, None) > A.ai_rank(v2, None) + 40, 'мозок еталонів — головна складова рангу')
+    # 29.12: головна складова рангу — СУПЕРМОЗОК (схожі випадки всієї пам'яті)
+    v = {'ready': False, 'pick': {}, 'brain': {}, 'mem': {'verdict': 'take', 'p_win': 1.0}}
+    v2 = dict(v, mem={'verdict': 'skip', 'p_win': 0.0})
+    _check(A.ai_rank(v, None) > A.ai_rank(v2, None) + 40, 'супермозок — головна складова рангу')
 
 
 def test_record_carries_all_useful_info():

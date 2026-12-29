@@ -5253,6 +5253,7 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label title="Пробій E2 — скільки ознак «проти старшого руху» з 3 дозволено (пробій має йти за рухом)">пробій ≤ <input type="number" id="aip-ctx-brk" min="0" max="3" step="1" style="width:40px" onchange="aipSave()"></label>
             <label title="⏳ Контекст не підходить → точку входу не викидаємо, а чекаємо, поки він стане сприятливим (перевірка кожен такт). Точку знято, якщо час вийшов, ціна дійшла до стопу, втекла на N R у бік угоди без нас або сценарій зламано"><input type="checkbox" id="aip-ctx-wait" onchange="aipSave()"> ⏳ чекати контекст до <input type="number" id="aip-ctx-wait-min" min="10" max="1440" step="10" style="width:52px" onchange="aipSave()"> хв · не женемось далі <input type="number" id="aip-ctx-wait-run" min="0.2" max="5" step="0.1" style="width:44px" onchange="aipSave()"> R</label>
             <label title="🧠 Банер рішення (Decision Center) по монеті сильно ПРОТИ угоди — вхід ШІ не відкриваємо. Кейс ZEC 28.12: банер LONG 72% «сильний», а ШІ відкрив SHORT. Пам'ять ці ворота не знімає"><input type="checkbox" id="aip-dec-gate" onchange="aipSave()"> 🧠 не входити проти Decision ≥ <input type="number" id="aip-dec-min" min="50" max="100" step="1" style="width:44px" onchange="aipSave()"> %</label>
+            <label title="🧠 СУПЕРМОЗОК — головне рішення входу (29.12): точка порівнюється з УСІЄЮ пам'яттю — тіньовими точками, реальними угодами ШІ (вага ×3) і записами бази еталонів (вага ×4). Схожі випадки (30 найближчих) дають очікувано ≤ N R або ✅ ≤ частки → вхід не відкриваємо. Поки схожих випадків цього боку < 60 — вирішують правила. База еталонів лише накопичує досвід, права «ні» не має"><input type="checkbox" id="aip-mem-gate" onchange="aipSave()"> 🧠 супермозок вирішує: «ні», коли схожі ≤ <input type="number" id="aip-mem-r" min="-2" max="1" step="0.05" style="width:52px" onchange="aipSave()"> R або ✅ ≤ <input type="number" id="aip-mem-p" min="0" max="90" step="1" style="width:44px" onchange="aipSave()"> %</label>
             <label title="🧠 ТЕЗА → ПІДТВЕРДЖЕННЯ (27.12): готовий вхід — лише гіпотеза. Угода відкривається, коли ринок її підтвердив: відкат проти угоди (≥ N % ризику) БЕЗ дотику стопу і повернення закриттям 5m за свічку, що дала екстремум відкату. Стоп зачеплено до входу → угоди немає; ціна втекла без відкату → не женемось. «авто» — мозок сам вирішує за тінню (≥30 тез): чекати підтвердження чи входити одразу.">🧠 вхід після підтвердження <select id="aip-thesis" onchange="aipSave()"><option value="auto">авто (мозок вирішує)</option><option value="on">завжди</option><option value="off">вимкнено</option></select></label>
             <label title="Наскільки глибокий має бути відкат проти угоди, % ризику (відстані до стопу)">відкат ≥ <input type="number" id="aip-thesis-pull" min="5" max="90" step="5" style="width:48px" onchange="aipSave()"> % ризику</label>
             <label title="Ціна пішла в бік угоди на N R без відкату — не женемось за нею">втекла на <input type="number" id="aip-thesis-run" min="0.3" max="5" step="0.1" style="width:48px" onchange="aipSave()"> R</label>
@@ -7728,7 +7729,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 70); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); ck('aip-mem-gate', a.mem_gate !== false); vl('aip-mem-r', a.mem_skip_r != null ? a.mem_skip_r : -0.1); vl('aip-mem-p', Math.round((a.mem_skip_p != null ? a.mem_skip_p : 0.25) * 100)); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 70); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'off');
@@ -7906,7 +7907,7 @@ function _aipSelfLearnHTML(L) {
     return `<div>${head}</div>`
         + (bnt ? `<div title="Усі готові точки входу (і відсічені воротами) за положенням відносно банерів у момент точки: тінь 8 год, ✅ = +1.5R раніше −1R. Так видно, чи ворота за банерами рятують від поганих входів, чи ріжуть хороші.">🧭 банери: ${bnt}</div>` : '<div style="color:#6b7280">🧭 банери: даних ще немає — кожна готова точка пишеться в тінь разом зі станом банерів</div>')
         + cft
-        + _aipCtxHTML(L.ctx) + _aipDecHTML(L.dec)
+        + _aipCtxHTML(L.ctx) + _aipDecHTML(L.dec) + _aipMemVHTML(L.mem)
         + _aipChaseHTML(L.chase)
         + _aipRdnsHTML(L.rdns, L.rdns_gate, L.rdns_shadow, L.rdns_window)
         + _aipVob5HTML(L.vob5)
@@ -7917,6 +7918,22 @@ function _aipSelfLearnHTML(L) {
 }
 // 🧭 Контекст до сигналу (27.12): тип сценарію × к-сть ознак «проти старшого руху»
 // 🧠 Банер рішення в момент точки входу × сценарій (29.12): чи дає Decision перевагу E1–E4
+// 🧠 29.12: вердикт супермозку в момент кожної точки — чи він правий
+function _aipMemVHTML(d) {
+    d = d || {};
+    const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
+    if (!Object.keys(d).length) return '<div style="color:#6b7280">🧠 супермозок у точці входу: даних ще немає — пишеться з 29.12 у кожну готову точку (тінь 8 год)</div>';
+    const row = k => [['take', '✓ бере'], ['skip', '✗ ні'], ['learning', '⏳ збирає']].map(([a, nm]) => `${nm} ${gl(d[k + '|' + a])}`).join(' · ');
+    return `<div title="Вердикт супермозку (схожі випадки всієї пам'яті) у момент КОЖНОЇ готової точки входу, і тієї, що він відсік. Тінь 8 год, ✅ = +1.5R раніше −1R. Якщо «✗ ні» дає більше R, ніж «✓ бере», — пороги супермозку треба переглянути.">`
+        + ['ALL', 'E1', 'E2'].map(k => `🧠 супермозок · ${k === 'ALL' ? 'усі' : k}: ${row(k)}`).join('<br>') + `</div>`;
+}
+function _aiMemCell(m) {
+    if (!m || !m.verdict) return '';
+    if (m.verdict === 'learning') return '';
+    const ok = m.verdict === 'take';
+    const tip = ('🧠 Супермозок: ' + (m.reason || '')).replace(/"/g, '&quot;');
+    return `<div title="${tip}" style="font-size:10px;color:${ok ? '#4ade80' : '#f87171'};font-weight:700">${AI_BRAND_IMG} 🧠 ${ok ? 'бере' : 'ні'} ${m.p_win != null ? Math.round(m.p_win * 100) + '%' : ''}${m.exp_r != null ? ` <span style="font-weight:400;color:#94a3b8">· ${m.exp_r > 0 ? '+' : ''}${m.exp_r}R</span>` : ''}</div>`;
+}
 function _aipDecHTML(d) {
     d = d || {};
     const gl = x => x ? `${x.wr}% · <b style="color:${x.exp_r > 0 ? '#4ade80' : (x.exp_r < 0 ? '#f87171' : '#cbd5e1')}">${x.exp_r}R</b> (${x.n})` : '—';
@@ -8060,7 +8077,7 @@ async function aipSave() {
         vob5_confirm: !!(g('aip-vob5') || {}).checked,
         dir_vob5: !!(g('aip-dir-vob5') || {}).checked,
         vob5_wait_min: parseInt((g('aip-vob5-wait') || {}).value, 10) || 30,
-        thesis_mode: (g('aip-thesis') || {}).value || 'off', ctx_gate: !!(g('aip-ctx') || {}).checked, ctx_rev_min: n('aip-ctx-rev', 2), ctx_brk_max: n('aip-ctx-brk', 1), ctx_wait: !!(g('aip-ctx-wait') || {}).checked, dec_gate: !!(g('aip-dec-gate') || {}).checked, dec_against_min: n('aip-dec-min', 70), ctx_wait_min: n('aip-ctx-wait-min', 240), ctx_wait_run_r: n('aip-ctx-wait-run', 1.0), thesis_pull_pct: n('aip-thesis-pull', 25),
+        thesis_mode: (g('aip-thesis') || {}).value || 'off', ctx_gate: !!(g('aip-ctx') || {}).checked, ctx_rev_min: n('aip-ctx-rev', 2), ctx_brk_max: n('aip-ctx-brk', 1), ctx_wait: !!(g('aip-ctx-wait') || {}).checked, dec_gate: !!(g('aip-dec-gate') || {}).checked, mem_gate: !!(g('aip-mem-gate') || {}).checked, mem_skip_r: n('aip-mem-r', -0.1), mem_skip_p: n('aip-mem-p', 25) / 100, dec_against_min: n('aip-dec-min', 70), ctx_wait_min: n('aip-ctx-wait-min', 240), ctx_wait_run_r: n('aip-ctx-wait-run', 1.0), thesis_pull_pct: n('aip-thesis-pull', 25),
         thesis_runaway_r: n('aip-thesis-run', 1), thesis_wait_min: n('aip-thesis-wait', 120),
         profit_trail: (g('aip-trail') || {}).value || 'learn', trail_variant: ((g('aip-trail-var') || {}).value || '1/0.5').trim(), profit_lock: !!(g('aip-lock') || {}).checked, lock_arm_pct: n('aip-lock-arm', 1.0), lock_keep: n('aip-lock-keep', 0.5), struct_sl_buf_pct: n('aip-struct-buf', 0.1), discharge_confirm: !!(g('aip-dis-on') || {}).checked,
         discharge_bars: n('aip-dis-bars', 1), false_start_exit: !!(g('aip-fs-exit') || {}).checked,
@@ -8148,7 +8165,7 @@ async function aiLoad() {
             return `<tr><td><div class="ai-2l"><div class="ai-ell">${typeof tvSym === 'function' ? tvSym(c.symbol) : c.symbol}</div>`
                 + `<div class="ai-sub">${c.src === 'scan' ? '🔭 скан' : '🌀 WATCHLIST'} · заряд <b style="color:#e2e8f0">${c.charge != null ? Math.round(c.charge) : '—'}</b></div></div></td>`
                 + `<td>${_aiScenCell(c.long, c.best === 'LONG')}</td><td>${_aiScenCell(c.short, c.best === 'SHORT')}</td>`
-                + `<td><div class="ai-2l">${_aiDecision(c)}${_aiDisLine(c)}${proHTML}${_aiEtalonCell(c.etalon, c.etalon_ovr)}</div></td>`
+                + `<td><div class="ai-2l">${_aiDecision(c)}${_aiDisLine(c)}${proHTML}${_aiMemCell(c.mem)}</div></td>`
                 + `<td>${_aiSignalCell(c.signal)}</td>`
                 + `<td style="font-family:monospace">${_aiAge(c.episode_age)}</td></tr>`;
         }).join('');
