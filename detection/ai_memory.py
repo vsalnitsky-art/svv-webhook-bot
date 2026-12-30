@@ -735,6 +735,16 @@ def unique_cases(cases: List[Dict]) -> List[Dict]:
     return out
 
 
+def _hist_feat(rec: Dict, feat: Dict, side: str, scen: str) -> Dict:
+    """📥 30.12: ознаки історичної точки = ознаки входу + КОНТЕКСТ (тренд 4H, EMA200,
+    BTC 4 год, сценарій) — ті самі, що в живих точок, тож k-NN їх порівнює без штрафу."""
+    out = {k: v for k, v in (feat or {}).items() if _f(v) is not None}
+    if rec.get('ctx_n') is not None or rec.get('btc4') is not None:
+        out.update(ctx_feat(side, scen, ctx_n=rec.get('ctx_n'), ctx_parts=rec.get('ctx_parts'),
+                            btc4=rec.get('btc4')))
+    return out
+
+
 def hist_case(rec: Dict) -> Optional[Dict]:
     """📥 29.12: точка входу з історичного прогону свічок бірж → випадок пам'яті
     `entry` з джерелом `hist` (вага HIST_W). Результат — те саме правило тіні, що
@@ -750,7 +760,7 @@ def hist_case(rec: Dict) -> Optional[Dict]:
             'symbol': S, 'side': sd, 'scen': scen, 'verdict': '', 't': t, 'done': True,
             'res': rec['sh_res'], 'r': _f(rec.get('sh_r')), 'mfe': _f(rec.get('sh_mfe')),
             'mae': _f(rec.get('sh_mae')), 'conf': None, 'block': '', 'block_cls': '',
-            'feat': {k: v for k, v in feat.items() if _f(v) is not None},
+            'feat': _hist_feat(rec, feat, sd, scen),
             'ctx': _slim({k: rec.get(k) for k in HIST_KEEP if rec.get(k) is not None}),
             'path': None}
 
@@ -1065,7 +1075,8 @@ TRADE_W = 3.0
 ETALON_W = 4.0
 HIST_W = 0.5            # 29.12: історичний випадок (прогін свічок бірж) — голос слабший за живу тінь
 HIST_SRC = 'hist'
-HIST_KEEP = ('px', 'charge', 'lean', 'risk', 'ob_risk', 'oi4', 'fund', 'btc24', 'ex', 'flow_raw')
+HIST_KEEP = ('px', 'charge', 'lean', 'risk', 'ob_risk', 'oi4', 'fund', 'btc24', 'ex', 'flow_raw',
+             'ctx_n', 'ctx_parts', 'btc4')
 MEM_SKIP_R = -0.10            # схожі випадки дають ≤ −0.1R …
 MEM_SKIP_P = 0.25             # … або ✅ ≤ 25% → ШІ каже «ні»
 MEM_MIN_REAL = 0              # (резерв) мінімум реальних угод серед сусідів

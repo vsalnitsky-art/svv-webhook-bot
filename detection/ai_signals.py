@@ -3328,6 +3328,34 @@ def _cal_part(cal, part):
     return cal
 
 
+ANOM_CAL_HIST = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             'storage', 'anom_calib_hist.json')   # 📥 30.12: рік аномалій з історії бірж
+ANOM_CAL_HIST_W = 0.5            # історичний рядок важить половину живого
+
+
+def anom_hist_stats(path: str = None) -> List[Dict]:
+    """📥 30.12: статистика ⚠ аномалій за рік історії бірж (той самий формат, що
+    `vol_anomaly.stats`). Немає / битий файл → []."""
+    try:
+        with open(path or ANOM_CAL_HIST, encoding='utf-8') as f:
+            d = json.load(f)
+        return [r for r in (d.get('stats') or []) if isinstance(r, dict)]
+    except Exception:
+        return []
+
+
+def cal_blend(live: List[Dict], hist: List[Dict], w: float = ANOM_CAL_HIST_W) -> List[Dict]:
+    """Живі рядки статистики + історичні з вагою `w` (лічильники × w). ЧИСТА."""
+    out = [dict(r) for r in (live or []) if isinstance(r, dict)]
+    for r in hist or []:
+        x = dict(r)
+        for k in ('n', 'done', 'decided', 'hint_n'):
+            if x.get(k) is not None:
+                x[k] = int(float(x[k]) * w)
+        out.append(x)
+    return out
+
+
 def calibration(stats: List[Dict]) -> Dict:
     """🎓 Ваги з ДОСЛІДЖЕНЬ «⚠ Аномалії обсягу» (`vol_anomaly.stats`):
     • entry[kind] і entry[kind|tf] — частка «ціна через 4 свічки пішла в бік
@@ -4682,7 +4710,7 @@ class AiEngine:
         try:
             from detection.vol_anomaly import stats
             rows = self.db.get_vol_anomalies(since=now - CAL_DAYS * 86400, limit=50000) or []
-            self._cal = calibration(stats(rows))
+            self._cal = calibration(cal_blend(stats(rows), anom_hist_stats()))
         except Exception as e:
             self._stat['last_err'] = f'калібровка: {e}'[:200]
 

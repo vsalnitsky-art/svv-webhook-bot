@@ -1,0 +1,203 @@
+{
+"meta": {
+"built_at": 1798664619,
+"src": "binance 5m subbar colour, 90 days, 136 coins",
+"note": "hint accuracy ~50%: no edge"
+},
+"stats": [
+{
+"kind": "absorb",
+"tf": "15m",
+"n": 19504,
+"done": 19504,
+"reversal_pct": 51.2,
+"decided": 12978,
+"hint_pct": 48.2,
+"hint_n": 14908,
+"avg4": -0.034,
+"avg8": -0.037
+},
+{
+"kind": "absorb",
+"tf": "1h",
+"n": 1911,
+"done": 1911,
+"reversal_pct": 52.3,
+"decided": 1525,
+"hint_pct": 49.8,
+"hint_n": 1663,
+"avg4": 0.03,
+"avg8": -0.06
+},
+{
+"kind": "climax",
+"tf": "15m",
+"n": 70102,
+"done": 70102,
+"reversal_pct": 52.4,
+"decided": 53055,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": -0.026,
+"avg8": -0.055
+},
+{
+"kind": "climax",
+"tf": "1h",
+"n": 16710,
+"done": 16710,
+"reversal_pct": 56.9,
+"decided": 14869,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": 0.037,
+"avg8": 0.101
+},
+{
+"kind": "side",
+"tf": "15m",
+"n": 102421,
+"done": 102421,
+"reversal_pct": 51.2,
+"decided": 70092,
+"hint_pct": 48.9,
+"hint_n": 78682,
+"avg4": 0.019,
+"avg8": 0.025
+},
+{
+"kind": "side",
+"tf": "1h",
+"n": 11586,
+"done": 11586,
+"reversal_pct": 51.6,
+"decided": 9654,
+"hint_pct": 50.3,
+"hint_n": 10218,
+"avg4": 0.099,
+"avg8": 0.157
+},
+{
+"kind": "spike",
+"tf": "15m",
+"n": 33772,
+"done": 33772,
+"reversal_pct": 50.7,
+"decided": 24046,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": -0.035,
+"avg8": -0.05
+},
+{
+"kind": "spike",
+"tf": "1h",
+"n": 15049,
+"done": 15049,
+"reversal_pct": 54.7,
+"decided": 12833,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": -0.092,
+"avg8": -0.072
+}
+],
+"stats_taker_365d": [
+{
+"kind": "absorb",
+"tf": "15m",
+"n": 18371,
+"done": 18371,
+"reversal_pct": 53.0,
+"decided": 10523,
+"hint_pct": 47.5,
+"hint_n": 12877,
+"avg4": -0.02,
+"avg8": -0.013
+},
+{
+"kind": "absorb",
+"tf": "1h",
+"n": 1594,
+"done": 1594,
+"reversal_pct": 49.7,
+"decided": 1175,
+"hint_pct": 51.1,
+"hint_n": 1317,
+"avg4": 0.059,
+"avg8": -0.02
+},
+{
+"kind": "climax",
+"tf": "15m",
+"n": 154925,
+"done": 154925,
+"reversal_pct": 54.3,
+"decided": 113751,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": 0.027,
+"avg8": 0.027
+},
+{
+"kind": "climax",
+"tf": "1h",
+"n": 69008,
+"done": 69008,
+"reversal_pct": 54.7,
+"decided": 60537,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": 0.08,
+"avg8": 0.154
+},
+{
+"kind": "side",
+"tf": "15m",
+"n": 21573,
+"done": 21573,
+"reversal_pct": 52.6,
+"decided": 11600,
+"hint_pct": 49.9,
+"hint_n": 14438,
+"avg4": 0.005,
+"avg8": 0.01
+},
+{
+"kind": "side",
+"tf": "1h",
+"n": 714,
+"done": 714,
+"reversal_pct": 50.6,
+"decided": 534,
+"hint_pct": 46.3,
+"hint_n": 594,
+"avg4": -0.116,
+"avg8": -0.013
+},
+{
+"kind": "spike",
+"tf": "15m",
+"n": 163540,
+"done": 163540,
+"reversal_pct": 53.0,
+"decided": 113055,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": -0.006,
+"avg8": 0.013
+},
+{
+"kind": "spike",
+"tf": "1h",
+"n": 88327,
+"done": 88327,
+"reversal_pct": 53.8,
+"decided": 74004,
+"hint_pct": null,
+"hint_n": 0,
+"avg4": 0.039,
+"avg8": 0.07
+}
+]
+}
