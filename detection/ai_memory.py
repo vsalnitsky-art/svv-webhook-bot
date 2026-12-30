@@ -858,13 +858,73 @@ def learn(cases: List[Dict]) -> Dict:
     for c in cases or []:
         if c.get('kind') == 'stop' and c.get('done'):
             stops[c.get('res') or '?'] = stops.get(c.get('res') or '?', 0) + 1
+    sweeps = sweep_learn(cases)
     kinds = {}
     for c in cases or []:
         kinds[c.get('kind') or '?'] = kinds.get(c.get('kind') or '?', 0) + 1
-    return {'base': base, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
+    return {'base': base, 'sweeps': sweeps, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
             'scen': scen, 'exits': exits, 'n': len(cases or []), 'kinds': kinds,
             'dis': dis, 'stops': stops, 'lead': lead_stats(cases),
             'done': len(entries)}
+
+
+SWEEP_MIN_N = 30
+
+
+def sweep_bucket(depth_atr) -> str:
+    """Глибина виносу за стоп у ATR 15m: d0 < 0.5 · d1 < 1.5 · d2 далі."""
+    d = _f(depth_atr)
+    if d is None:
+        return 'd?'
+    return 'd0' if d < 0.5 else ('d1' if d < 1.5 else 'd2')
+
+
+def sweep_learn(cases: List[Dict]) -> Dict:
+    """🪤 30.12: винос стопу — що дав повторний вхід після повернення за рівень, за
+    глибиною виносу (жива тінь + історія бірж). ЧИСТА → {bucket: {n, win, avg, w}}."""
+    out: Dict[str, Dict] = {}
+    for c in cases or []:
+        if c.get('kind') != 'sweep' or not c.get('done'):
+            continue
+        m1 = ((c.get('ctx') or {}).get('m1') or {})
+        if m1.get('state') not in ('win', 'loss', 'time'):
+            continue
+        r = _f(m1.get('pnl'))
+        if r is None:
+            continue
+        w = case_w(c)
+        cb = 'cb' if m1.get('closed_beyond') else 'wk'
+        for k in (cb + '|' + sweep_bucket(m1.get('depth_atr')), cb, 'all'):
+            d = out.setdefault(k, {'n': 0, 'w': 0.0, 'sw': 0.0, 'wins': 0.0})
+            d['n'] += 1
+            d['w'] += w
+            d['sw'] += w * r
+            d['wins'] += w * (1.0 if r > 0 else 0.0)
+    for d in out.values():
+        d['avg'] = round(d['sw'] / d['w'], 3) if d['w'] else None
+        d['win'] = round(100.0 * d['wins'] / d['w'], 1) if d['w'] else None
+        d.pop('sw', None)
+        d.pop('wins', None)
+        d['w'] = round(d['w'], 1)
+    return out
+
+
+def sweep_ok(learned: Optional[Dict], depth_atr, closed_beyond: bool = True) -> Tuple[bool, str]:
+    """Чи варто повторно входити після виносу такої глибини (E4 власних угод).
+    Спершу досвід тієї самої групи (закриття за рівнем / ґніт + глибина), далі лише
+    за закриттям. Досвіду < SWEEP_MIN_N → так (вирішує правило); середній ≤ 0 → ні."""
+    sw = (learned or {}).get('sweeps') or {}
+    cb = 'cb' if closed_beyond else 'wk'
+    b = cb + '|' + sweep_bucket(depth_atr)
+    if (sw.get(b) or {}).get('n', 0) < SWEEP_MIN_N:
+        b = cb
+    st = sw.get(b) if (sw.get(b) or {}).get('n', 0) >= SWEEP_MIN_N else None
+    if not st:
+        return True, ''
+    if (st.get('avg') or 0) <= 0:
+        return False, (f"🧠 досвід: повторний вхід після виносу {b} давав "
+                       f"{st.get('avg')}% (у плюсі {st.get('win')}%, n {st.get('n')})")
+    return True, f"🧠 досвід: {st.get('avg')}% · у плюсі {st.get('win')}% (n {st.get('n')})"
 
 
 def gate_override(learned: Optional[Dict], cls: str, side: str) -> Tuple[bool, str]:
@@ -1156,5 +1216,6 @@ def memory_view(learned: Optional[Dict], size_bytes: int, rows: int) -> Dict:
             'exits_neg': [dict(v, key=k.split('|')[0]) for k, v in sorted((L.get('exits') or {}).items())
                           if k.endswith('|neg')],
             'dis': L.get('dis') or {}, 'stops': L.get('stops') or {},
+            'sweeps': L.get('sweeps') or {},
             'lead': L.get('lead') or {},
             'at': L.get('at')}

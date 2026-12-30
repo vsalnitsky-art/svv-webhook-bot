@@ -145,6 +145,13 @@ AI_DEFAULTS = {
     'risk_sizing': True,
     'risk_ref_pct': 2.0,
     'liq_share': 0.8,
+    # 🪤 30.12 СТОП ЗА ЛІКВІДНІСТЮ: рівень OB → за найближчий свінг біля нього
+    # (там стоять чужі стопи) і ще на `stop_liq_atr` × ATR 15m (`stop_sweep.liq_stop`).
+    'stop_liq': True,
+    'stop_liq_atr': 0.3,
+    # 🪤 30.12 E4 КОНТРОЛЮЄ ВЛАСНІ УГОДИ: угоду бота вибило виносом стопу, а закриття
+    # 15m повернулось за рівень (≤ 3 свічки) → ШІ входить знову (E4, стоп під виносом).
+    'e4_own': True,
     # 📐 КОНТРОЛЬ R:R (14.12, деф. ВИМК): увімкнено → вхід лише при R після комісій
     # ≥ ai_brain.MIN_NET_RR (1.3); вимкнено → R лише рахується і записується.
     'rr_gate': False,
@@ -399,7 +406,8 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'false_start_exit', 'exh_exit', 'self_learning', 'brain_mode',
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
-              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate', 'flip_dec_guard'):
+              'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate', 'flip_dec_guard',
+              'stop_liq', 'e4_own'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -458,6 +466,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
                             ('mem_skip_p', 0.0, 0.9, float), ('sl_min_pct', 0.0, 10.0, float),
                             ('sl_max_pct', 0.0, 20.0, float), ('min_conf', 0, 100, int),
                             ('risk_ref_pct', 0.5, 10.0, float), ('liq_share', 0.3, 0.95, float),
+                            ('stop_liq_atr', 0.0, 2.0, float),
                             ('discharge_bars', 1, 4, int), ('discharge_bars_15m', 1, 8, int),
                             ('struct_sl_buf_pct', 0.0, 2.0, float), ('vob5_wait_min', 10, 480, int),
                             ('chase_btc_pct', 0.0, 20.0, float), ('loss_cooldown_min', 0, 1440, int),
@@ -5167,7 +5176,20 @@ class AiEngine:
                 self._stat['last_err'] = f'SL з OB {S} {tf}: {e}'[:200]
                 continue
             if hit:
-                return hit[0], f'OB {tf}'
+                lvl, lbl = hit[0], f'OB {tf}'
+                try:
+                    s_ = self.settings()
+                except Exception:
+                    s_ = {}
+                if s_.get('stop_liq', True) and float(s_.get('stop_liq_atr', 0.3) or 0) > 0:
+                    try:
+                        lq = _sib('stop_sweep').liq_stop(side, lvl, price, rows,
+                                                         float(s_.get('stop_liq_atr', 0.3)))
+                        if lq.get('level') and lq['level'] != lvl:
+                            lvl, lbl = lq['level'], lbl + ' · за ліквідністю'
+                    except Exception as e:
+                        self._stat['last_err'] = f'SL за ліквідністю {S}: {e}'[:200]
+                return lvl, lbl
         return None, ''
 
     def _vob5_check(self, S: str, side: str, sc_res: Dict, now: float, s: Dict) -> Dict:
@@ -5568,6 +5590,70 @@ class AiEngine:
                                                   'risk_pct', 'imm', 'conf', 'why')}
                            for r in self._thesis_j[-20:]][::-1],
                 'active': self._thesis_on(self.ai_settings())}
+
+    def own_spring(self, ev: Dict, meta: Optional[Dict] = None) -> Dict:
+        """🪤 30.12 E4 «Spring власної угоди»: угоду бота вибило виносом стопу, а
+        закриття 15m повернулось за рівень стопу (`stop_sweep.reclaim_event`) → ШІ
+        входить знову в той самий бік. Стоп — під мінімумом виносу − 0.1·ATR, ціль —
+        початкова ціль угоди (або 2R). Технічні умови ШІ (головний тумблер, бік,
+        ліміт угод, монета вільна) діють; ворота сценаріїв — ні (повернення за рівень
+        і є підтвердження). Розмір — як у звичайної угоди ШІ (від стопу)."""
+        s = self.settings()
+        S = str((ev or {}).get('symbol') or '').upper()
+        side = str((ev or {}).get('side') or '').upper()
+        if not s.get('e4_own', True):
+            return {'ok': False, 'reason': 'E4 для власних угод вимкнено'}
+        if not s.get('enabled'):
+            return {'ok': False, 'reason': 'ШІ вимкнено'}
+        if side not in ('LONG', 'SHORT') or not S:
+            return {'ok': False, 'reason': 'невірні параметри'}
+        if not s.get('allow_long' if side == 'LONG' else 'allow_short', True):
+            return {'ok': False, 'reason': f'{side} для ШІ вимкнено'}
+        tm = self._tm_get()
+        if tm is None:
+            return {'ok': False, 'reason': 'Trade Manager недоступний'}
+        try:
+            if hasattr(tm, 'has_open_position') and tm.has_open_position(S):
+                return {'ok': False, 'reason': 'по монеті вже є угода'}
+            if len(tm.ai_open_positions()) >= int(s.get('max_open') or 5):
+                return {'ok': False, 'reason': 'ліміт угод ШІ'}
+        except Exception:
+            pass
+        e, st, tg = _f(ev.get('entry')), _f(ev.get('stop')), _f(ev.get('target'))
+        if not e or not st or not tg:
+            return {'ok': False, 'reason': 'немає рівнів'}
+        try:                               # 🧠 досвід виносів (жива тінь + історія бірж)
+            ok_, why_ = _mem().sweep_ok(self._mem_learned, ev.get('depth_atr'),
+                                        bool(ev.get('closed_beyond', True)))
+        except Exception:
+            ok_, why_ = True, ''
+        if not ok_:
+            self._ai_log(S, 'rejected', f"🪤 E4 {side}: повторний вхід не відкрито — {why_}", side=side)
+            return {'ok': False, 'reason': why_}
+        risk = abs(e - st) / e * 100.0
+        plan = {'stop': st, 'target': tg, 'risk_pct': round(risk, 4),
+                'reward_pct': round(abs(tg - e) / e * 100.0, 4),
+                'stop_label': f"E4 · під виносом ({ev.get('depth_atr')}×ATR)", 'stop_src': 'sweep'}
+        txt = (f"🪤 E4 «Spring власної угоди» {side}: угоду вибило виносом стопу, закриття 15m "
+               f"повернулось за рівень · вхід {e} · стоп {st} (−{risk:.2f}%) · ціль {tg}"
+               f" · попередня: {(meta or {}).get('opened_by') or (meta or {}).get('src') or '—'}")
+        self._ai_log(S, 'signal', txt, side=side, ai_scenario='E4', ai_plan=plan)
+        try:
+            res = tm.ai_open(S, side, plan=plan, book=s.get('book') or 'auto',
+                             sl_fallback_pct=s.get('sl_fallback_pct'), scenario='E4',
+                             scenario_name='🪤 Spring власної угоди',
+                             risk=({'ref_pct': s.get('risk_ref_pct', 2.0),
+                                    'liq_share': s.get('liq_share', 0.8)}
+                                   if s.get('risk_sizing') else None),
+                             entry={'own_spring': dict(ev), 'prev': dict(meta or {}), 'plan_final': plan})
+        except Exception as ex:
+            res = {'ok': False, 'reason': f'помилка відкриття: {ex}'}
+        if not (res or {}).get('ok'):
+            self._ai_log(S, 'rejected', f"🪤 E4 {side}: угоду НЕ відкрито — {(res or {}).get('reason')}",
+                         side=side)
+        else:
+            self._stat['e4_own'] = int(self._stat.get('e4_own') or 0) + 1
+        return res or {'ok': False}
 
     def _open_ai(self, S, ctx, ep, now, px_override=None, thesis=None):
         """🤖 Відкриття угоди ШІ за зібраним контекстом (одразу або після
@@ -6169,6 +6255,18 @@ class AiEngine:
                 srcs.append((kind, rows))
             except Exception:
                 continue
+        try:                                   # 🪤 30.12: тінь виносу стопу
+            md = _sys.modules.get('detection.trade_manager')
+            tmo = md.get_trade_manager() if md is not None else None
+            if tmo is not None and hasattr(tmo, '_swp_store'):
+                swm = _sib('stop_sweep')
+                for r in list(tmo._swp_store().get('journal') or []):
+                    c = swm.memory_case(r)
+                    if c and c['key'] not in sent:
+                        sent.add(c['key'])
+                        self._mem_put(c)
+        except Exception:
+            pass
         try:
             sd = _sys.modules.get('detection.spring_dirstat')
             if sd is not None:

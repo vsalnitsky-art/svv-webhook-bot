@@ -5261,6 +5261,8 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
             <label class="sm-checkbox" title="🛑 SL за структурою (07.12, деф. УВІМК): стоп ставиться на КОЖНУ угоду ШІ за тим, чим підтверджено розряд. «📦 VOB 15m у бік розряду» → за дальньою межею зони блоку VOB 15m (LONG — під низом, SHORT — над верхом) + буфер; «1H закриття» та інші → за OB 1H → 15m → 5m + буфер. Далі межі «не ближче / не далі». Стоп виконує бот (на біржу не виставляється). Паралельно — тінь стопів нижче."><input type="checkbox" id="aip-struct-sl" onchange="aipSave()"> 🛑 SL за структурою</label>
             <label class="sm-checkbox" title="🛑 23.12: SL угоди ШІ — ЛИШЕ останній OB 15m у бік угоди (LONG — бичачий під ціною, SHORT — ведмежий над ціною) + буфер. Немає такого OB або він далі за «не далі N %» → угоду НЕ відкриваємо. Жодних 5m / VOB / % / зсувів «не ближче». Нагляд: у відкритій угоді ШІ стоп бота з іншого джерела бот замінює рівнем OB 15m; ручний рівень і беззбиток не чіпає. Увімкнено — перекриває «SL за структурою» і «SL з»."><input type="checkbox" id="aip-sl-ob15" onchange="aipSave()"> 🛑 SL лише OB 15m</label>
             <label class="sm-checkbox" title="⚖ 28.12: розмір угоди ШІ під широкий стоп (тестова і реальна книга). Стоп — за OB 15m без стелі «не далі N %». Розмір — ваш звичайний (налаштування книги: % депозиту і плече). Стоп до вказаного % — повний розмір; ширший — частка депозиту зменшується пропорційно, тож збиток на стопі такий самий, як у звичайної угоди. Плече знижується, щоб стоп стояв не далі вказаної частки шляху до ліквідації; навіть 1× небезпечне → угоду не відкриваємо."><input type="checkbox" id="aip-risk-on" onchange="aipSave()"> ⚖ розмір під широкий стоп</label>
+            <label class="sm-checkbox" title="🪤 30.12: стоп не НА ліквідності, а ЗА нею. Рівень OB зсувається за найближчий свінг біля нього (там стоять чужі стопи) і ще на N × ATR 15m. Діє на стоп угод ШІ, «Пробою з накопичення» і авто-SL бота. Розмір угоди рахується від стопу, тож збиток на стопі не росте."><input type="checkbox" id="aip-stop-liq" onchange="aipSave()"> 🪤 стоп за ліквідністю +<input type="number" id="aip-stop-liq-atr" min="0" max="2" step="0.1" style="width:46px" onchange="aipSave()">×ATR</label>
+            <label class="sm-checkbox" title="🪤 30.12: E4 «Spring» контролює ВЛАСНІ угоди бота. Угоду вибило стопом, а закриття 15m повернулось за рівень стопу (у свічці стопу або двох наступних) → ШІ входить знову в той самий бік, стоп під мінімумом виносу, ціль — початкова ціль угоди. Технічні умови ШІ діють (головний тумблер, бік, ліміт угод, монета вільна)."><input type="checkbox" id="aip-e4-own" onchange="aipSave()"> 🪤 E4 для власних угод</label>
             <label class="sm-checkbox" title="До якого стопу угода ШІ відкривається повним розміром. Ширший стоп — розмір зменшується пропорційно (стоп 4% при 2% — удвічі менший).">повний розмір при стопі ≤ <input type="number" id="aip-risk-pct" min="0.5" max="10" step="0.1" style="width:52px" onchange="aipSave()"> %</label>
             <label class="sm-checkbox" title="Стоп мусить стояти не далі цієї частки шляху до ціни ліквідації (0.8 = 80%). Інакше плече угоди знижується.">стоп ≤ <input type="number" id="aip-liq-share" min="0.3" max="0.95" step="0.05" style="width:52px" onchange="aipSave()"> шляху до ліквідації</label>
             <label title="Буфер за зоною VOB 15m, % ціни. Для OB діє буфер з налаштувань Черги-3.">буфер VOB <input type="number" id="aip-struct-buf" min="0" max="2" step="0.05" style="width:52px" onchange="aipSave()"> %</label>
@@ -6270,6 +6272,12 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
                 <a href="#" onclick="window.open('/api/tm/exit-shadow-export?fmt=csv');return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
                 <span id="xsh-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
             <div id="xsh-body"><div id="xsh-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
+
+            <!-- 🪤 30.12: тінь виносу стопу -->
+            <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="tm-acc-t" onclick="togglePanel('swp')" title="ЛИШЕ ТІНЬ: кожна угода бота, закрита стопом. ① Повторний вхід — закриття 15m повернулось за рівень стопу (у свічці стопу або двох наступних) → вхід, стоп під мінімумом виносу. ② Стоп за закриттям 15m із запасом 0.3·ATR — чи пережила б угода винос. «Винос» — ціна повернулась і дійшла до цілі; «злам» — повернення немає або повторний вхід теж вибило. Результати йдуть у пам'ять ШІ. Клік — згорнути / розгорнути."><span class="tm-acc-car" id="swp-caret">▼</span>🪤 Винос стопу (тінь)</span>
+                <a href="#" onclick="window.open('/api/tm/stop-sweep-export?fmt=csv');return false" style="font-size:0.68rem;font-weight:normal">⬇ CSV</a>
+                <span id="swp-sum" style="font-size:0.66rem;font-weight:normal;color:#6b7280"></span></h3>
+            <div id="swp-body"><div id="swp-content" style="font-size:0.72rem;color:#9ca3af">Завантаження…</div></div>
 
             <!-- 🛡 29.12: Охорона рахунку + відбір стратегій — ЛИШЕ ТІНЬ -->
             <h3 style="font-size:0.85rem;color:#aaa;margin:12px 0 4px 0;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="tm-acc-t" onclick="togglePanel('guard')" title="ЛИШЕ ТІНЬ: закриті угоди книги переграються в порядку відкриття, і для кожної видно, чи пропустила б її охорона рахунку (денний ліміт збитку, пауза після серії збитків, не більше 3 відкритих і 2 нових за годину угод в один бік, вимкнення стратегії з від’ємним результатом). Нічого не блокує і не відкриває. Клік — згорнути / розгорнути."><span class="tm-acc-car" id="guard-caret">▼</span>🛡 Охорона рахунку (тінь)</span>
@@ -7788,7 +7796,7 @@ function aipApply(d) {
         vl('aip-min-charge', a.min_charge); vl('aip-book', a.book); vl('aip-max-open', a.max_open);
         vl('aip-max-30', a.max_per_30m); vl('aip-flip', a.flip_cooldown_min); vl('aip-slfb', a.sl_fallback_pct);
         vl('aip-exit-mode', a.exit_mode); vl('aip-hold', a.hold_pot); vl('aip-et-r', a.etalon_min_r);
-        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); ck('aip-mem-gate', a.mem_gate !== false); vl('aip-lead', a.brain_lead || 'auto'); ck('aip-flip-guard', a.flip_dec_guard !== false); vl('aip-mem-r', a.mem_skip_r != null ? a.mem_skip_r : -0.1); vl('aip-mem-p', Math.round((a.mem_skip_p != null ? a.mem_skip_p : 0.25) * 100)); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 65); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
+        ck('aip-struct-sl', a.struct_sl !== false); ck('aip-sl-ob15', a.sl_ob15_only !== false); ck('aip-risk-on', a.risk_sizing !== false); ck('aip-stop-liq', a.stop_liq !== false); vl('aip-stop-liq-atr', a.stop_liq_atr != null ? a.stop_liq_atr : 0.3); ck('aip-e4-own', a.e4_own !== false); vl('aip-risk-pct', a.risk_ref_pct != null ? a.risk_ref_pct : 2.0); vl('aip-liq-share', a.liq_share != null ? a.liq_share : 0.8); ck('aip-loss-hard', a.loss_hard_only !== false); ck('aip-loss-sl', !!a.loss_sl_only); { const _lh = document.getElementById('aip-loss-hard'); if (_lh) { _lh.disabled = !!a.loss_sl_only; if (_lh.parentNode) _lh.parentNode.style.opacity = a.loss_sl_only ? '0.5' : ''; } } ck('aip-rr-gate', !!a.rr_gate); ck('aip-vob5', a.vob5_confirm !== false); ck('aip-dir-vob5', a.dir_vob5 !== false); vl('aip-vob5-wait', a.vob5_wait_min != null ? a.vob5_wait_min : 30); vl('aip-thesis', a.thesis_mode || 'off'); ck('aip-ctx', a.ctx_gate !== false); vl('aip-ctx-rev', a.ctx_rev_min != null ? a.ctx_rev_min : 2); vl('aip-ctx-brk', a.ctx_brk_max != null ? a.ctx_brk_max : 1); ck('aip-ctx-wait', a.ctx_wait !== false); ck('aip-dec-gate', a.dec_gate !== false); ck('aip-mem-gate', a.mem_gate !== false); vl('aip-lead', a.brain_lead || 'auto'); ck('aip-flip-guard', a.flip_dec_guard !== false); vl('aip-mem-r', a.mem_skip_r != null ? a.mem_skip_r : -0.1); vl('aip-mem-p', Math.round((a.mem_skip_p != null ? a.mem_skip_p : 0.25) * 100)); vl('aip-dec-min', a.dec_against_min != null ? a.dec_against_min : 65); vl('aip-ctx-wait-min', a.ctx_wait_min != null ? a.ctx_wait_min : 240); vl('aip-ctx-wait-run', a.ctx_wait_run_r != null ? a.ctx_wait_run_r : 1.0); vl('aip-thesis-pull', a.thesis_pull_pct != null ? a.thesis_pull_pct : 25); vl('aip-thesis-run', a.thesis_runaway_r != null ? a.thesis_runaway_r : 1); vl('aip-thesis-wait', a.thesis_wait_min != null ? a.thesis_wait_min : 120); vl('aip-trail', a.profit_trail || 'learn'); vl('aip-trail-var', a.trail_variant || '1/0.5'); ck('aip-lock', a.profit_lock !== false); vl('aip-lock-arm', a.lock_arm_pct != null ? a.lock_arm_pct : 1.0); vl('aip-lock-keep', a.lock_keep != null ? a.lock_keep : 0.5); vl('aip-struct-buf', a.struct_sl_buf_pct != null ? a.struct_sl_buf_pct : 0.1);
         ck('aip-sl-on', a.sl_enabled); ck('aip-dis-on', a.discharge_confirm !== false); ck('aip-fs-exit', a.false_start_exit !== false); ck('aip-exh-exit', a.exh_exit !== false); ck('aip-real-wl', a.real_from_wl !== false); ck('aip-real-scan', a.real_from_scan !== false);
         vl('aip-dis-bars', a.discharge_bars); vl('aip-dis-bars15', a.discharge_bars_15m);
         vl('aip-dis-tf', a.discharge_tf || '1h'); vl('aip-rdy', a.rdy_filter || 'off'); vl('aip-banner', a.banner_filter || 'off');
@@ -8143,7 +8151,7 @@ async function aipSave() {
         book: (g('aip-book') || {}).value || 'auto', max_open: n('aip-max-open', 5),
         max_per_30m: n('aip-max-30', 3), flip_cooldown_min: n('aip-flip', 180), hold_pot: n('aip-hold', 40),
         sl_fallback_pct: n('aip-slfb', 2), sl_source: (g('aip-sl-src') || {}).value || 'ob',
-        sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked, sl_ob15_only: !!(g('aip-sl-ob15') || {}).checked, risk_sizing: !!(g('aip-risk-on') || {}).checked, risk_ref_pct: parseFloat((g('aip-risk-pct') || {}).value) || 2.0, liq_share: parseFloat((g('aip-liq-share') || {}).value) || 0.8,
+        sl_enabled: !!(g('aip-sl-on') || {}).checked, struct_sl: !!(g('aip-struct-sl') || {}).checked, sl_ob15_only: !!(g('aip-sl-ob15') || {}).checked, risk_sizing: !!(g('aip-risk-on') || {}).checked, stop_liq: !!(g('aip-stop-liq') || {}).checked, stop_liq_atr: (v => isNaN(v) ? 0.3 : v)(parseFloat((g('aip-stop-liq-atr') || {}).value)), e4_own: !!(g('aip-e4-own') || {}).checked, risk_ref_pct: parseFloat((g('aip-risk-pct') || {}).value) || 2.0, liq_share: parseFloat((g('aip-liq-share') || {}).value) || 0.8,
         loss_hard_only: !!(g('aip-loss-hard') || {}).checked,
         loss_sl_only: !!(g('aip-loss-sl') || {}).checked,
         rr_gate: !!(g('aip-rr-gate') || {}).checked,
@@ -8400,6 +8408,8 @@ async function pumpSave() {
 setInterval(() => { if (!document.hidden && !_qCollapsed('pump')) pumpLoad(); }, 20000);
 setTimeout(pumpLoad, 1500);
 const _EXPORTS = [
+ {g: '💼 Угоди', t: '🪤 Винос стопу (тінь)', p: [], f: {csv: b => '/api/tm/stop-sweep-export?fmt=csv', json: b => '/api/tm/stop-sweep-export'},
+  d: 'Рядок на кожну угоду бота, закриту стопом: факт, повторний вхід після повернення за рівень (ціна, стоп під виносом, результат), стоп за закриттям 15m із запасом 0.3·ATR (вижила / вибило), глибина виносу в ATR, рух після стопу, чи відкрив ШІ E4. Дані — з 30.12.'},
  {g: '💼 Угоди', t: '🧪 Тінь виходів і входу', p: [], f: {csv: b => '/api/tm/exit-shadow-export?fmt=csv', json: b => '/api/tm/exit-shadow-export'},
   d: 'Рядок на кожну угоду бота: фактичний результат і що дали б виходи «беззбиток → 50 % на TP1 → трейл під 6 закритими 15m» (одиниця R від стопу або 1 % ціни); на вході — чи був OB 15m у бік угоди і ширина стопу за ним у ATR 15m. Дані — з угод, відкритих після 29.12.'},
  {g: '💼 Угоди', t: '🧭 Банери на відкритті угод', p: ['days', 'book'], f: {csv: b => '/api/tm/banner-export?fmt=csv&days=' + b.days + '&book=' + b.book, json: b => '/api/tm/banner-export?days=' + b.days + '&book=' + b.book},
@@ -8678,6 +8688,38 @@ async function xshLoad(force) {
 }
 setInterval(() => xshLoad(false), 20000);
 
+// 🪤 30.12: тінь виносу стопу
+let _swpAt = 0;
+function _swpAgg(a) { return !a || !a.n ? '—' : `${a.n} · сер. ${a.avg > 0 ? '+' : ''}${a.avg}% · у плюсі ${a.win}%`; }
+function swpRender(st) {
+    const el = document.getElementById('swp-content');
+    if (!el) return;
+    const v = st.verdicts || {};
+    el.innerHTML = `<div style="display:flex;gap:16px;flex-wrap:wrap;margin:4px 0">
+        <span>Угод, закритих стопом: <b>${st.n || 0}</b> (ще рахується ${st.open || 0})</span>
+        <span>Факт: <b>${_swpAgg(st.fact)}</b></span>
+        <span>① Повторний вхід: <b>${_swpAgg(st.reentry)}</b> · повернення не було ${st.no_reclaim || 0}</span>
+        <span>② Стоп за закриттям 15m +0.3·ATR: <b>${_swpAgg(st.close_stop)}</b> · вижила ${st.survived || 0}</span>
+        <span>🪤 винос ${v.sweep || 0} · злам ${v['break'] || 0} · без руху ${v.flat || 0}</span>
+        <span>E4 ШІ: ${st.e4 || 0}</span></div>`;
+    const sum = document.getElementById('swp-sum');
+    if (sum) sum.textContent = `· ${st.n || 0} угод · винос ${v.sweep || 0} / злам ${v['break'] || 0}`;
+}
+async function swpLoad(force) {
+    const body = document.getElementById('swp-body');
+    if (!body || body.style.display === 'none' || document.hidden) return;
+    if (!force && Date.now() - _swpAt < 60000) return;
+    _swpAt = Date.now();
+    try {
+        const r = await fetch('/api/tm/stop-sweep');
+        const j = await r.json();
+        if (!j.ok) { document.getElementById('swp-content').textContent = '⚠ ' + (j.reason || 'немає даних'); return; }
+        swpRender(j.stats);
+    } catch (e) { const el = document.getElementById('swp-content'); if (el) el.textContent = '⚠ немає звʼязку з сервером'; }
+}
+setInterval(() => swpLoad(false), 30000);
+setTimeout(() => swpLoad(true), 2400);
+
 // 🛡 29.12: Охорона рахунку — лише тінь (переграш закритих угод книги)
 let _guardAt = 0;
 function _gUsd(v) { return v == null ? '—' : ((v >= 0 ? '+$' : '−$') + Math.abs(v).toFixed(2)); }
@@ -8740,6 +8782,7 @@ function togglePanel(pid) {
     if (open && pid === 'aip') { try { aiLoad(); } catch (e) {} }
     if (open && pid === 'bnst') { try { bnstLoad(true); } catch (e) {} }
     if (open && pid === 'xsh') { try { xshLoad(true); } catch (e) {} }
+    if (open && pid === 'swp') { try { swpLoad(true); } catch (e) {} }
     if (open && pid === 'guard') { try { guardLoad(true); } catch (e) {} }
     if (open && (pid === 'q4' || pid === 'mm' || pid === 'mmn' || pid === 'mmc' || pid === 'mmf' || pid === 'mmp' || pid === 'mmd' || pid === 'mmr' || pid === 'mms')) {
         try { loadFuelFilterStatus(); } catch (e) {}
@@ -8766,7 +8809,7 @@ function _qCollapsed(qid) {
 }
 // Секції з гармошкою: Черги 1-4, 🎯 POC-сетап, 💰 Funding, 💼 Trade Manager,
 // 🧪 Test Mode. Стан кожної памʼятається окремо (UI-налаштування, не дані).
-const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'xsh', 'guard', 'tmclosed', 'testmode', 'tmpclosed'];
+const _PANEL_IDS = ['exports', 'aip', 'qm', 'vanom', 'spr', 'xspr', 'tmgen', 'levels', 'autosl', 'mm', 'mmlist', 'mmn', 'mmnlist', 'mmc', 'mmclist', 'mmf', 'mmflist', 'mmp', 'mmplist', 'mmd', 'mmdlist', 'mmr', 'mmrlist', 'mms', 'mmslist', 'lh', 'q1', 'q2', 'q3', 'q4', 'poc', 'pump', 'fund', 'tm', 'bnst', 'xsh', 'swp', 'guard', 'tmclosed', 'testmode', 'tmpclosed'];
 // Секції, ЗГОРНУТІ ЗА ЗАМОВЧУВАННЯМ (доки користувач сам не розгорне): список
 // монет VSV-монітора — вимога 18.09. Для решти дефолт лишається «розгорнуто»,
 // тобто збережений вибір користувача завжди сильніший за цей список.

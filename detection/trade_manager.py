@@ -2584,6 +2584,21 @@ class TradeManager:
         except Exception as e:
             if self._errors <= 10:
                 print(f"[TM] exit-shadow error: {e}")
+        # 🪤 30.12: тінь виносу стопу (у фоні — монітор не чекає мережі)
+        try:
+            _sws = TradeManager._swp_store(self)
+            if (time.time() - _sws.get('tick_at', 0) >= TradeManager.SWP_TICK_SEC
+                    and not getattr(self, '_swp_busy', False)):
+                def _swr(tm=self):
+                    try:
+                        TradeManager._swp_tick(tm)
+                    finally:
+                        tm._swp_busy = False
+                self._swp_busy = True
+                threading.Thread(target=_swr, name='stop-sweep', daemon=True).start()
+        except Exception as e:
+            if self._errors <= 10:
+                print(f"[TM] stop-sweep error: {e}")
 
         # Per-trade time-series log (optional).
         try:
@@ -3330,6 +3345,27 @@ class TradeManager:
 
         return None
 
+    def _liq_deepen(self, symbol, side, level, price, label, bars=None):
+        """Стоп за ліквідністю (`stop_sweep.liq_stop`): налаштування ШІ `stop_liq` /
+        `stop_liq_atr` — один перемикач на всі авто-SL. → (рівень, підпис)."""
+        try:
+            from detection import ai_signals
+            s_ = ai_signals.ai_settings_now()
+        except Exception:
+            s_ = {'stop_liq': True, 'stop_liq_atr': 0.3}
+        k = float(s_.get('stop_liq_atr', 0.3) or 0)
+        if not s_.get('stop_liq', True) or k <= 0:
+            return level, label
+        if bars is None:
+            from detection.market_data import get_market_data
+            bars = get_market_data().fetch_klines(symbol, limit=80, interval='15m') or []
+            bars = [b for b in bars if (float(b.get('t') or 0) / (1000.0 if float(b.get('t') or 0) > 1e11 else 1.0))
+                    + 900 <= time.time()]
+        lq = TradeManager._swp_mod().liq_stop(side, level, price, list(bars), k)
+        if lq.get('level') and lq['level'] != level:
+            return lq['level'], f"{label} · за ліквідністю"
+        return level, label
+
     def _auto_ob_manual_sl(self, symbol: str, pos: Dict, current_price: float) -> None:
         """Auto-manage this position's Manual SL from the nearest «Require OB
         Match» Order Block (FF setting `q2_auto_ob_sl`). Runs every tick BEFORE
@@ -3633,6 +3669,15 @@ class TradeManager:
         if cand is None:
             _diag('; '.join(skipped) or 'не вдалося визначити рівень')
             return
+
+        # 🪤 30.12 СТОП ЗА ЛІКВІДНІСТЮ: рівень блоку → за найближчий свінг біля нього
+        # і ще на k·ATR 15m (той самий `stop_sweep.liq_stop`, що в угод ШІ). Гарантія
+        # «% від входу» — без змін.
+        if '%' not in str(label):
+            try:
+                cand, label = self._liq_deepen(symbol, side, cand, current_price, label)
+            except Exception as e:
+                print(f"[TM] liq stop {symbol}: {e}")
 
         # Стеля відстані (0 = вимкнено): дуже далекий блок робить ризик угоди
         # непорівнянним з рештою — підтягуємо рівень до стелі.
@@ -5839,6 +5884,124 @@ class TradeManager:
             _XSH_CACHE['m'] = m
         return m
 
+    # ── 🪤 30.12: ВИНОС СТОПУ — тінь повторного входу і стопу за закриттям 15m ──
+    SWP_DB_KEY = 'stop_sweep_v1'
+    SWP_TICK_SEC = 60
+
+    @staticmethod
+    def _swp_mod():
+        m = _XSH_CACHE.get('swp')
+        if m is None:
+            import importlib.util as _iu, os as _os
+            sp = _iu.spec_from_file_location(
+                'detection.stop_sweep', _os.path.join(_os.path.dirname(__file__), 'stop_sweep.py'))
+            m = _iu.module_from_spec(sp)
+            sp.loader.exec_module(m)
+            _XSH_CACHE['swp'] = m
+        return m
+
+    def _swp_store(self) -> Dict:
+        st = getattr(self, '_swp', None)
+        if st is None:
+            st = {'journal': [], 'dirty': False, 'tick_at': 0.0}
+            try:
+                raw = self.db.get_setting(TradeManager.SWP_DB_KEY, None) if getattr(self, 'db', None) else None
+                if isinstance(raw, dict):
+                    st['journal'] = list(raw.get('journal') or [])[-TradeManager._swp_mod().JOURNAL_MAX:]
+            except Exception:
+                pass
+            self._swp = st
+        return st
+
+    def _swp_save(self) -> None:
+        st = TradeManager._swp_store(self)
+        if not st.get('dirty'):
+            return
+        st['dirty'] = False
+        try:
+            if getattr(self, 'db', None):
+                self.db.set_setting(TradeManager.SWP_DB_KEY, {
+                    'journal': st['journal'][-TradeManager._swp_mod().JOURNAL_MAX:]})
+        except Exception as e:
+            print(f"[TM] stop-sweep save error: {e}")
+
+    def _swp_close(self, closed: Dict, pos: Dict, is_paper: bool) -> None:
+        """Угоду бота закрив стоп → запис тіні виносу (паперовий близнюк — ні)."""
+        if self.owner_uid or not isinstance(pos, dict) or pos.get('twin_real'):
+            return
+        sw = TradeManager._swp_mod()
+        if not sw.is_stop_close(closed):
+            return
+        stop = pos.get('manual_sl') or pos.get('sl_price') or closed.get('exit_price')
+        lo = closed.get('lv_open') or pos.get('lv_open') or {}
+        tgt = pos.get('manual_tp') or pos.get('tp_price') or lo.get('tp2') or lo.get('tp1')
+        try:
+            fact = float(closed.get('pnl_pct')) - sw.FEE_PCT
+        except (TypeError, ValueError):
+            fact = None
+        rec = sw.new(closed.get('symbol') or pos.get('symbol'), closed.get('side') or pos.get('side'),
+                     closed.get('entry_price') or pos.get('entry_price'), stop,
+                     closed.get('exit_price'), closed.get('closed_at') or time.time(), tgt,
+                     {'book': 'paper' if is_paper else 'real', 'fact': fact,
+                      'reason': closed.get('reason'),
+                      'src': _ob_code(closed.get('opened_by') or pos.get('opened_by')) or 'other',
+                      'opened_by': closed.get('opened_by') or pos.get('opened_by'),
+                      'ai': bool(self._ai_owned(pos))})
+        if not rec:
+            return
+        store = TradeManager._swp_store(self)
+        store['journal'].append(rec)
+        store['journal'] = store['journal'][-sw.JOURNAL_MAX:]
+        store['dirty'] = True
+        TradeManager._swp_save(self)
+
+    def _swp_tick(self, now: Optional[float] = None, fetch=None) -> None:
+        """Раз на хвилину: відкриті записи, де закрилась нова 15m-свічка → 15m-свічки
+        монети (один запит), перерахунок; свіжий повторний вхід → E4 ШІ."""
+        if self.owner_uid:
+            return
+        now = now or time.time()
+        store = TradeManager._swp_store(self)
+        if now - store.get('tick_at', 0) < TradeManager.SWP_TICK_SEC:
+            return
+        store['tick_at'] = now
+        sw = TradeManager._swp_mod()
+        bar_end = int(now // sw.TF_SEC) * sw.TF_SEC
+        for rec in store['journal']:
+            if rec.get('done') or float(rec.get('checked') or 0) >= bar_end:
+                continue
+            try:
+                if fetch is not None:
+                    kl = fetch(rec['symbol'])
+                else:
+                    from detection.market_data import get_market_data
+                    kl = get_market_data().fetch_klines(rec['symbol'], limit=150, interval='15m')
+                if not kl:
+                    continue
+                sw.evaluate(rec, list(kl), now)
+                store['dirty'] = True
+            except Exception as e:
+                if self._errors <= 10:
+                    print(f"[TM] stop-sweep {rec.get('symbol')}: {e}")
+                continue
+            ev = sw.reclaim_event(rec, now)
+            if ev:
+                rec['e4'] = {'t': now, 'res': None}
+                try:
+                    from detection import ai_signals
+                    eng = ai_signals.get_ai_engine() if hasattr(ai_signals, 'get_ai_engine') else None
+                    r = eng.own_spring(ev, rec.get('meta') or {}) if eng is not None and hasattr(eng, 'own_spring') else None
+                except Exception as e:
+                    r = {'ok': False, 'reason': f'{type(e).__name__}: {e}'}
+                rec['e4']['res'] = r
+        TradeManager._swp_save(self)
+
+    def stop_sweep_stats(self) -> Dict:
+        return TradeManager._swp_mod().stats(TradeManager._swp_store(self)['journal'])
+
+    def stop_sweep_rows(self) -> List[Dict]:
+        return TradeManager._swp_mod().export_rows(TradeManager._swp_store(self)['journal'])
+
     def _xsh_store(self) -> Dict:
         st = getattr(self, '_xsh', None)
         if st is None:
@@ -7599,7 +7762,8 @@ class TradeManager:
             return False
         if pos.get('sl_breakeven') or pos.get('manual_sl_src') == TradeManager.SRC_USER:
             return True
-        return 'OB 15m' in str(pos.get('manual_sl_by') or '')
+        by = str(pos.get('manual_sl_by') or '')
+        return 'OB 15m' in by or 'під виносом' in by       # 🪤 30.12: E4 — стоп під виносом
 
     def _ai_sl_ob15_guard(self, symbol, pos, current_price, is_shadow, ai_signals) -> None:
         """🛑 23.12 (вимога): «щоб в угоді SL був саме визначений із останнього OB
@@ -9075,6 +9239,10 @@ class TradeManager:
             TradeManager._xsh_close(self, closed, pos, is_paper)
         except Exception as e:
             print(f"[TM] exit-shadow close error: {e}")
+        try:
+            TradeManager._swp_close(self, closed, pos, is_paper)
+        except Exception as e:
+            print(f"[TM] stop-sweep close error: {e}")
         if not self.db:
             return
         # БЕЗУМОВНО (гейт по прихованому archive_trades прибрано) — «пиши ВСІ

@@ -6767,6 +6767,36 @@ def register_api_routes(app):
         except Exception as e:
             return jsonify({'ok': False, 'reason': str(e)[:200]})
 
+    @app.route('/api/tm/stop-sweep')
+    def api_tm_stop_sweep():
+        """🪤 30.12: тінь виносу стопу — повторний вхід після повернення за рівень і
+        стоп за закриттям 15m з запасом 0.3·ATR для кожної угоди, закритої стопом."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        try:
+            return jsonify({'ok': True, 'stats': tm.stop_sweep_stats()})
+        except Exception as e:
+            return jsonify({'ok': False, 'reason': str(e)[:200]})
+
+    @app.route('/api/tm/stop-sweep-export')
+    def api_tm_stop_sweep_export():
+        """🪤 30.12: рядок на кожну угоду, закриту стопом (?fmt=csv|json)."""
+        from detection.trade_manager import get_trade_manager
+        tm = get_trade_manager()
+        if not tm:
+            return jsonify({'ok': False, 'reason': 'Trade Manager недоступний'})
+        rows = tm.stop_sweep_rows()
+        if request.args.get('fmt') == 'csv':
+            cols = []
+            for d in rows:
+                for k in d:
+                    if k not in cols:
+                        cols.append(k)
+            return _csv_resp(rows, cols, 'stop_sweep.csv')
+        return jsonify({'ok': True, 'rows': rows})
+
     @app.route('/api/tm/guard-shadow')
     def api_tm_guard_shadow():
         """🛡 29.12: «Охорона рахунку» + відбір стратегій — ЛИШЕ ТІНЬ: переграш
