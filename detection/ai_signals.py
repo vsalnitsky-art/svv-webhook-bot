@@ -152,6 +152,7 @@ AI_DEFAULTS = {
     # 🪤 30.12 E4 КОНТРОЛЮЄ ВЛАСНІ УГОДИ: угоду бота вибило виносом стопу, а закриття
     # 15m повернулось за рівень (≤ 3 свічки) → ШІ входить знову (E4, стоп під виносом).
     'e4_own': True,
+    'stop_learn': True,   # 🛑 30.12: мінімум стопу + ранній беззбиток за досвідом пам'яті
     # 📐 КОНТРОЛЬ R:R (14.12, деф. ВИМК): увімкнено → вхід лише при R після комісій
     # ≥ ai_brain.MIN_NET_RR (1.3); вимкнено → R лише рахується і записується.
     'rr_gate': False,
@@ -407,7 +408,7 @@ def ai_settings_norm(raw: Optional[Dict]) -> Dict:
               'brain_all_scenarios', 'real_from_wl', 'real_from_scan', 'struct_sl',
               'loss_hard_only', 'loss_sl_only', 'vob5_confirm', 'rr_gate', 'dir_vob5',
               'sl_ob15_only', 'ctx_gate', 'risk_sizing', 'ctx_wait', 'dec_gate', 'flip_dec_guard',
-              'stop_liq', 'e4_own'):
+              'stop_liq', 'e4_own', 'stop_learn'):
         if k in r:
             s[k] = bool(r[k])
     if r.get('exit_mode') in ('confirmed', 'all'):
@@ -595,7 +596,7 @@ LOCK_FEE_PCT = 0.12      # беззбиток + комісії входу/вих
 
 
 def profit_lock_step(side, entry, prev, cur, lo=None, hi=None,
-                     arm_pct=0.8, keep=0.5, fee_pct=LOCK_FEE_PCT):
+                     arm_pct=0.8, keep=0.5, fee_pct=LOCK_FEE_PCT, be_at=None):
     """🔒 ЧИСТА: крок фіксації прибутку угоди ШІ у % ціни (15.12).
     Пік — сприятливий екстремум тіку; озброєння, коли пік ≥ arm_pct; стоп =
     max(fee_pct, пік × keep). Стоп перевіряється НЕсприятливим екстремумом тіку
@@ -624,8 +625,10 @@ def profit_lock_step(side, entry, prev, cur, lo=None, hi=None,
                'peak_pct': float(st.get('peak_pct') or 0)}
     peak = max(float(st.get('peak_pct') or 0), fav, _pct(px))
     st['peak_pct'] = round(peak, 4)
-    if peak >= float(arm_pct):
-        stop = max(float(fee_pct), peak * float(keep))
+    be = _f(be_at)
+    if peak >= float(arm_pct) or (be is not None and be > 0 and peak >= be):
+        # 30.12: `be_at` — ранній беззбиток (стоп на вхід + комісії) до озброєння фіксації
+        stop = max(float(fee_pct), peak * float(keep)) if peak >= float(arm_pct) else float(fee_pct)
         st['stop_pct'] = round(max(float(st.get('stop_pct') or -99), stop), 4)
         if not st.get('armed'):
             st['armed'] = True
@@ -1103,7 +1106,7 @@ def ob15_plan(side: str, price, plan: Optional[Dict], ob_stop, s: Optional[Dict]
     if hi > 0 and dist > hi:
         return None, f'🛑 OB 15m далі за стелю стопу: −{dist:.2f}% > {hi}% — угоду не відкриваємо'
     p = ai_stop_for(sd, px, plan, lvl, OB15_LABEL + ' + буфер',
-                    dict(s, sl_source='ob', sl_min_pct=0, sl_max_pct=0))
+                    dict(s, sl_source='ob', sl_min_pct=float(s.get('stopx_min') or 0), sl_max_pct=0))
     p['stop_src'] = 'ob15'
     return p, ''
 
@@ -5304,7 +5307,19 @@ class AiEngine:
         sst = None
         if ob15:
             # 🛑 23.12: SL — ЛИШЕ останній OB 15m, жодних інших варіантів
-            plan0, why = ob15_plan(side, px0, brain.get('plan') or {}, ob_stop, s)
+            sxp = None
+            if s.get('stop_learn', True) and ob_stop:
+                # 🛑 30.12: ШІ обирає мінімум стопу і ранній беззбиток за досвідом
+                try:
+                    sxp = _mem().stopx_pick(getattr(self, '_mem_learned', None) or {},
+                                            abs(px0 - float(ob_stop)) / px0 * 100.0)
+                except Exception:
+                    sxp = None
+            plan0, why = ob15_plan(side, px0, brain.get('plan') or {}, ob_stop,
+                                   dict(s, stopx_min=(sxp or {}).get('min_pct') or 0))
+            if plan0 is not None and sxp:
+                plan0['stopx'] = sxp
+                plan0['be_at'] = sxp.get('be_at')
             if plan0 is None:
                 self._ai_block_note(S, side, why, now)
                 self._ai_block_ev(ep, side, why, now)

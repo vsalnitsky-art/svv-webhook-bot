@@ -859,16 +859,81 @@ def learn(cases: List[Dict]) -> Dict:
         if c.get('kind') == 'stop' and c.get('done'):
             stops[c.get('res') or '?'] = stops.get(c.get('res') or '?', 0) + 1
     sweeps = sweep_learn(cases)
+    stopx = stopx_learn(cases)
     kinds = {}
     for c in cases or []:
         kinds[c.get('kind') or '?'] = kinds.get(c.get('kind') or '?', 0) + 1
-    return {'base': base, 'sweeps': sweeps, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
+    return {'base': base, 'sweeps': sweeps, 'stopx': stopx, 'thr': round(thr, 3), 'gates': gates, 'gates_side': gates_side,
             'scen': scen, 'exits': exits, 'n': len(cases or []), 'kinds': kinds,
             'dis': dis, 'stops': stops, 'lead': lead_stats(cases),
             'done': len(entries)}
 
 
 SWEEP_MIN_N = 30
+
+# 🛑 30.12: стоп × вихід. Історія бірж (17 640 входів, 3% депозиту ризику, проковзування
+# 0.05% на вихід): тісний стоп OB 15m — найгірше, мінімальна відстань + ранній беззбиток —
+# найкраще в усіх кварталах. Політика = «мінімум стопу % | беззбиток на +N %».
+STOPX_MIN_N = 200
+STOPX_STOPS = {'ob': 0.0, 'ob_min3': 3.0, 'ob_min4': 4.0, 'ob_min5': 5.0, 'ob_min6': 6.0}
+STOPX_EXITS = {'lock': None, 'be02': 0.2, 'be03': 0.3, 'be05': 0.5}
+STOPX_DEFAULT = ('ob_min4', 'be02')
+
+
+def stopx_bucket(rk) -> str:
+    """Відстань стопу OB 15m від входу: s0 < 1.5% · s1 < 2.5% · s2 < 4% · s3 далі."""
+    r = _f(rk)
+    if r is None:
+        return 's?'
+    return 's0' if r < 1.5 else ('s1' if r < 2.5 else ('s2' if r < 4.0 else 's3'))
+
+
+def stopx_learn(cases: List[Dict]) -> Dict:
+    """ЧИСТА: {bucket: {policy: {n, avg}}} — результат кожної політики стопу (% депозиту
+    на угоду при 3% ризику, з проковзуванням) на випадках `stopx`."""
+    acc: Dict[str, Dict[str, list]] = {}
+    for c in cases or []:
+        if c.get('kind') != 'stopx' or not c.get('done'):
+            continue
+        ctx = c.get('ctx') or {}
+        dep = ctx.get('dep') or {}
+        w = case_w(c)
+        for b in (stopx_bucket(ctx.get('rk')), 'all'):
+            d = acc.setdefault(b, {})
+            for k, v in dep.items():
+                st, _, ex = str(k).partition('|')
+                if st not in STOPX_STOPS or ex not in STOPX_EXITS:
+                    continue
+                v = _f(v)
+                if v is None:
+                    continue
+                a = d.setdefault(k, [0, 0.0, 0.0])
+                a[0] += 1
+                a[1] += w
+                a[2] += w * v
+    out: Dict[str, Dict] = {}
+    for b, d in acc.items():
+        out[b] = {k: {'n': a[0], 'avg': round(a[2] / a[1], 4) if a[1] else None} for k, a in d.items()}
+    return out
+
+
+def stopx_pick(learned: Optional[Dict], rk) -> Dict:
+    """ЧИСТА: політика стопу для угоди з відстанню OB 15m `rk` %.
+    Спершу група відстані (≥ STOPX_MIN_N), інакше всі, інакше STOPX_DEFAULT.
+    → {name, min_pct, be_at, bucket, n, avg, src}."""
+    sx = (learned or {}).get('stopx') or {}
+    b = stopx_bucket(rk)
+    for g in (b, 'all'):
+        pol = {k: v for k, v in (sx.get(g) or {}).items()
+               if (v or {}).get('n', 0) >= STOPX_MIN_N and v.get('avg') is not None}
+        if pol:
+            k = max(pol, key=lambda z: pol[z]['avg'])
+            st, _, ex = k.partition('|')
+            return {'name': k, 'min_pct': STOPX_STOPS[st], 'be_at': STOPX_EXITS[ex], 'bucket': g,
+                    'n': pol[k]['n'], 'avg': pol[k]['avg'], 'src': 'memory'}
+    st, ex = STOPX_DEFAULT
+    return {'name': st + '|' + ex, 'min_pct': STOPX_STOPS[st], 'be_at': STOPX_EXITS[ex],
+            'bucket': b, 'n': 0, 'avg': None, 'src': 'default'}
 
 
 def sweep_bucket(depth_atr) -> str:
@@ -1217,5 +1282,6 @@ def memory_view(learned: Optional[Dict], size_bytes: int, rows: int) -> Dict:
                           if k.endswith('|neg')],
             'dis': L.get('dis') or {}, 'stops': L.get('stops') or {},
             'sweeps': L.get('sweeps') or {},
+            'stopx': L.get('stopx') or {},
             'lead': L.get('lead') or {},
             'at': L.get('at')}

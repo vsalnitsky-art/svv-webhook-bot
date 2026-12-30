@@ -369,6 +369,10 @@ TIMEFRAME_LABELS = {
 }
 
 DB_KEY_WATCHLIST = 'smc_watchlist'
+# ➕ 30.12: монети, стабільно в плюсі на архіві бірж (обидві половини року).
+WL_SEED_3012 = ('BTWUSDT', 'USELESSUSDT', 'MONUSDT', 'GRASSUSDT', 'BATUSDT',
+                'CAPUSDT', 'XTZUSDT', 'UBUSDT', 'FFUSDT')
+WL_SEED_KEY = 'smc_wl_seed_3012'
 DB_KEY_WATCHLIST_SOURCES = 'smc_watchlist_sources'
 # Per-coin metadata for the Tickr auto-pipeline: {symbol: {ts, score}}.
 # Only tickr-sourced coins carry meta (added_ts for the 24h TTL, plus the
@@ -2372,6 +2376,34 @@ class SMCScanner:
     # Lifecycle
     # ========================================
     
+    def _wl_seed_run(self):
+        """➕ 30.12: разово додає монети, що стабільно в плюсі на архіві бірж.
+
+        Лише ті, яких ще немає, і лише поки є місце (`MAX_WATCHLIST`);
+        кожна проходить звичайну перевірку `add_symbol` (свічки на біржі).
+        Позначка в БД — повторно не додаємо, вибір людини поважається
+        (прибрану монету бот не поверне)."""
+        try:
+            if self.db.get_setting(WL_SEED_KEY, False):
+                return
+        except Exception:
+            return
+        done = []
+        for sym in WL_SEED_3012:
+            try:
+                r = self.add_symbol(sym, source='manual')
+                if r.get('ok'):
+                    done.append(sym)
+                else:
+                    print(f"[SMC] ➕ {sym}: {r.get('reason')}")
+            except Exception as e:
+                print(f"[SMC] ➕ {sym}: {e}")
+        try:
+            self.db.set_setting(WL_SEED_KEY, {'t': time.time(), 'added': done})
+        except Exception:
+            pass
+        print(f"[SMC] ➕ Watchlist: додано {len(done)} — {', '.join(done)}")
+
     def start(self):
         if self._running:
             return
@@ -2381,6 +2413,11 @@ class SMCScanner:
         self._running = True
         self._thread = threading.Thread(target=self._loop, daemon=True, name="SMCScanner")
         self._thread.start()
+        try:
+            threading.Thread(target=self._wl_seed_run, daemon=True,
+                             name='smc-wl-seed').start()
+        except Exception:
+            pass
         print(f"[SMC] ✅ Started: timeframe={self.get_timeframe()}, "
               f"interval={self._settings['interval_secs']}s, "
               f"watchlist={len(self._watchlist)}, "

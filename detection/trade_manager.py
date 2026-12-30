@@ -6204,7 +6204,9 @@ class TradeManager:
         try:
             st, hit = ai_signals.profit_lock_step(
                 side, pos.get('entry_price'), prev, current_price, lo, hi,
-                ai_s.get('lock_arm_pct', 1.0), ai_s.get('lock_keep', 0.5))
+                ai_s.get('lock_arm_pct', 1.0), ai_s.get('lock_keep', 0.5),
+                be_at=((pos.get('ai_plan') or {}).get('be_at')
+                       if isinstance(pos.get('ai_plan'), dict) else None))
         except Exception as e:
             h['err'] = f'{type(e).__name__}: {e}'[:160]
             return False
