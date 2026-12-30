@@ -1760,6 +1760,42 @@ def stock_guard(symbol, book, need_open=True):
             return f'{symbol}: немає котирування ({m.quote_err(symbol) or m.SRC})'
     return ''
 
+def lv_open_note(pos, now=None):
+    """📌 ЧИСТА (30.12): ПЕРШІ рівні угоди — ті, з якими її відкрито / вперше
+    поставлено (SL · TP-1 · TP-2). Пізніший трейл, беззбиток чи ручна зміна їх
+    не перезаписують — графік угоди на інфосайті малює саме їх.
+    → True, коли щось додано (змінений запис позиції)."""
+    if not isinstance(pos, dict):
+        return False
+    lv = pos.get('lv_open')
+    if not isinstance(lv, dict):
+        lv = {}
+    ch = False
+
+    def _num(*keys):
+        for k in keys:
+            try:
+                v = float(pos.get(k) or 0)
+            except (TypeError, ValueError):
+                v = 0.0
+            if v > 0:
+                return v
+        return None
+    for key, srcs in (('sl', ('manual_sl', 'sl_price')),
+                      ('tp1', ('manual_tp1',)),
+                      ('tp2', ('manual_tp', 'tp_price'))):
+        if lv.get(key):
+            continue
+        v = _num(*srcs)
+        if v is not None:
+            lv[key] = v
+            lv[key + '_t'] = float(now if now is not None else time.time())
+            ch = True
+    if ch:
+        pos['lv_open'] = lv
+    return ch
+
+
 class TradeManager:
 
     # 👤 Власник екземпляра (вимога 24.11: «Trade Manager має працювати окремо
@@ -2910,6 +2946,10 @@ class TradeManager:
             pos = self._positions.get(symbol)
         if not pos:
             return
+        try:                         # 📌 30.12: перші рівні угоди (для графіка)
+            lv_open_note(pos)
+        except Exception:
+            pass
         # 📨 Відкладене «▶️ ВІДКРИТО» — чекало стопа від Fuel Filter.
         try:
             self._flush_open_notice(pos, is_test=False)
@@ -3644,6 +3684,10 @@ class TradeManager:
             pos = self._shadow_positions.get(symbol)
         if not pos:
             return
+        try:                         # 📌 30.12: перші рівні угоди (для графіка)
+            lv_open_note(pos)
+        except Exception:
+            pass
         # 📨 Відкладене «▶️ ВІДКРИТО» — чекало стопа від Fuel Filter.
         try:
             self._flush_open_notice(pos, is_test=True)
@@ -8994,7 +9038,7 @@ class TradeManager:
             'decision': {k: es.get(k) for k in ('verdict', 'recommended', 'prob_long',
                                                  'prob_short', 'headline')} if es else None,
             'ctr_open': pos.get('ctr_open'), 'ff_kind': pos.get('ff_kind'),
-            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'rdy_open': pos.get('rdy_open'), 'banners_open': pos.get('banners_open'), 'lv_open': pos.get('lv_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ob4h_open': pos.get('ob4h_open'), 'manual_sl': pos.get('manual_sl'),
             'manual_tp': pos.get('manual_tp'), 'manual_tp1': pos.get('manual_tp1'),
             'manual_sl_hist': pos.get('manual_sl_hist'), 'leverage': pos.get('leverage'),
@@ -9380,7 +9424,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'lv_open': pos.get('lv_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -10291,7 +10335,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=False),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'lv_open': pos.get('lv_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # All Manual SL/TP levels that applied during the trade (+ final) —
             # shown in the trade-history modal.
@@ -10994,7 +11038,7 @@ class TradeManager:
             'peak_pnl_pct': self._peak_pnl(symbol, round(pnl_pct, 4), is_shadow=True),
             'exit_decision': self._decision_snapshot(symbol),
             'ctr_open': pos.get('ctr_open'), 'rdy_open': pos.get('rdy_open'),
-            'banners_open': pos.get('banners_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
+            'banners_open': pos.get('banners_open'), 'lv_open': pos.get('lv_open'), 'ai_src': pos.get('ai_src'), 'qm': pos.get('qm'), 'qm_trail_at': pos.get('qm_trail_at'),
             'ctr_close': self._ctr_snapshot(symbol),
             # 🧪 Risk-sizing snapshot (at open) + net $ result (with commissions).
             'paper_sizing': _psz,

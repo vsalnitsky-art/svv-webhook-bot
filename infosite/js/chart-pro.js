@@ -25,7 +25,9 @@
       var o = prevO == null ? (d.open + d.close) / 2 : (prevO + prevC) / 2;
       var h = Math.max(d.high, o, c);
       var l = Math.min(d.low, o, c);
-      out.push({ time: d.time, open: o, high: h, low: l, close: c });
+      var hb = { time: d.time, open: o, high: h, low: l, close: c };
+      if (d.color) { hb.color = d.color; hb.wickColor = d.wickColor || d.color; hb.borderColor = d.borderColor || d.color; }   // 📌 30.12: свічки угоди
+      out.push(hb);
       prevO = o; prevC = c;
     }
     return out;
@@ -314,12 +316,14 @@
       '<div class="pos-line entry"><div class="pos-label">Відкр. поз.</div></div>' +
       '<div class="pos-line profit"><div class="pos-label">Ціль</div></div>' +
       '<div class="pos-line loss"><div class="pos-label">Стоп</div></div>' +
+      '<div class="pos-line tp1" style="display:none"><div class="pos-label">TP-1</div></div>' +
       '<div class="pos-resize" title="Змінити ширину"></div>' +
       '<div class="pos-resize pos-resize-l" title="Змінити ширину"></div>' +
       '<button class="pos-del" title="Видалити">×</button>' +
       '<div class="pos-warn" style="display:none"></div>';
     
     posLayer.appendChild(wrap);
+    if (opt && opt.tag === "trade") wrap.classList.add("pos-trade");   // 📌 30.12: угода — лише перегляд
 
     var tpPct = type === "long" ? 0.05 : -0.05;
     var slPct = type === "long" ? -0.02 : 0.02;
@@ -335,6 +339,9 @@
       tag: opt && opt.tag || null,
       style: opt && opt.style ? opt.style : null,
       visibility: opt && opt.visibility ? opt.visibility : null,
+      tp1: opt && opt.tp1 != null ? Number(opt.tp1) : null,          // 📌 30.12: рівень TP-1 угоди
+      names: opt && opt.names ? opt.names : null,
+      noStop: !!(opt && opt.noStop), noTarget: !!(opt && opt.noTarget),
       time2: opt && opt.time2 != null ? opt.time2 : posTimeAt(IW, (window.VSV_TIME ? window.VSV_TIME.x(IW, time) : clickX) + 250),
       dom: {
         wrap: wrap,
@@ -343,6 +350,7 @@
         lineEntry: wrap.querySelector(".pos-line.entry"),
         lineTarget: wrap.querySelector(".pos-line.profit"),
         lineStop: wrap.querySelector(".pos-line.loss"),
+        lineTp1: wrap.querySelector(".pos-line.tp1"),
         labelEntry: wrap.querySelector(".pos-line.entry .pos-label"),
         labelTarget: wrap.querySelector(".pos-line.profit .pos-label"),
         labelStop: wrap.querySelector(".pos-line.loss .pos-label"),
@@ -416,6 +424,7 @@
        що drag-лінії зупиняють подію раніше за bubbling до контейнера. */
     wrap.addEventListener("pointerdown", function(e) {
       if (e.target && e.target.closest && e.target.closest(".pos-del")) return;
+      if (pos.tag === "trade") return;   // 📌 30.12: угода з історії — вікно відкриття не відкриваємо
       selectPosition(pos);
     }, true);
 
@@ -595,6 +604,26 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
+      /* 📌 30.12: об'єкт угоди — назви рівнів угоди, TP-1, «не виставлено» */
+      if (pos.names) {
+        var nm = pos.names;
+        pos.dom.labelEntry.innerHTML = '<span>' + (nm.entry || "Вхід") + '</span>: ' + fmtBar(pos.entry, IW) +
+          (pos.noStop || pos.noTarget ? "" : '<br><span style="font-size:10px;opacity:0.8">Ризик/Прибуток: ' + rr.toFixed(2) + '</span>');
+        pos.dom.labelTarget.innerHTML = pos.noTarget ? '<span>' + (nm.target || "TP") + '</span>: <span>не виставлено</span>' :
+          '<span>' + (nm.target || "TP") + '</span>: ' + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
+        pos.dom.labelStop.innerHTML = pos.noStop ? '<span>' + (nm.stop || "SL") + '</span>: <span>не виставлено</span>' :
+          '<span>' + (nm.stop || "SL") + '</span>: ' + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
+      }
+      if (pos.dom.lineTp1) {
+        var yT1 = pos.tp1 != null ? IW.series.priceToCoordinate(pos.tp1) : null;
+        if (yT1 == null) pos.dom.lineTp1.style.display = "none";
+        else {
+          pos.dom.lineTp1.style.display = "";
+          pos.dom.lineTp1.style.top = (yT1 - pTop) + "px";
+          var t1Pct = Math.abs((pos.tp1 - pos.entry) / pos.entry) * 100;
+          pos.dom.lineTp1.querySelector(".pos-label").innerHTML = "TP-1: " + fmtBar(pos.tp1, IW) + " (" + t1Pct.toFixed(2) + "%)";
+        }
+      }
       /* попередження — над об'єктом; немає місця зверху → під ним */
       if (pos.dom.warn) pos.dom.warn.classList.toggle("below", pTop < 34);
     });
@@ -692,6 +721,7 @@
           var h = Math.max(bar.high, o, c);
           var l = Math.min(bar.low, o, c);
           var ha = { time: bar.time, open: o, high: h, low: l, close: c };
+          if (bar.color) { ha.color = bar.color; ha.wickColor = bar.wickColor || bar.color; ha.borderColor = bar.borderColor || bar.color; }
           if (!same) PRO.prevHA = PRO.lastHA;
           PRO.lastHA = ha;
           return origUpdate(ha);

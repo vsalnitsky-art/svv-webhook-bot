@@ -1859,7 +1859,7 @@ def user_info(prefs, uni, dfl=None):
             # 👁 які блоки сигналів показувати на інфосайті (вимога 07.12)
             'sig_show': sig_show_norm(info.get('sig_show')),
             # 💰 23.12: дубль таблиці Funding-моніторингу на головній (деф. вимк.)
-            'fund_show': bool(info.get('fund_show', False)),
+            'fund_show': (None if info.get('fund_show') is None else bool(info.get('fund_show'))),   # 30.12: None = не вибирав (адміну — показ)
             # 💰 23.12: монети, які користувач прибрав із неї для себе
             'fund_hide': fund_hide_norm(info.get('fund_hide')),
             # 💰 27.12: свій поріг зі ЗНАКОМ (деф. −1 %) + тумблер (деф. увімк.)
@@ -2778,6 +2778,83 @@ def real_source(perms, is_admin) -> str:
     if is_admin:
         return 'bot'
     return 'own' if (p.get('term_real') or p.get('trade_real')) else ''
+
+
+TRADE_MAP_LIMIT = 30      # 📌 30.12: скільки закритих угод монети показати на графіку
+
+
+def _tm_num(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f == f and f > 0 else None
+
+
+def trade_map_row(c, book, is_open=False, price=None):
+    """📌 ЧИСТА (30.12): угода → об'єкт графіка. Рівні — ПЕРШІ, з якими угоду
+    відкрито (`lv_open`), інакше останні з запису (старі угоди)."""
+    lv = c.get('lv_open') if isinstance(c.get('lv_open'), dict) else {}
+    side = str(c.get('side') or c.get('direction') or '').upper()
+    if side not in ('LONG', 'SHORT'):
+        return None
+    entry = _tm_num(c.get('entry_price'))
+    t0 = _tsf(c.get('opened_at'))
+    if entry is None or t0 is None:
+        return None
+    parts = c.get('paper_parts') or c.get('real_parts') or []
+    tp1_t = None
+    for x in parts if isinstance(parts, list) else []:
+        tt = _tsf((x or {}).get('t'))
+        if tt is not None:
+            tp1_t = tt if tp1_t is None else min(tp1_t, tt)
+    row = {'book': book, 'side': side, 'entry': entry, 'opened_at': t0,
+           'sl': _tm_num(lv.get('sl')) or _tm_num(c.get('manual_sl')) or _tm_num(c.get('sl_price')),
+           'tp1': _tm_num(lv.get('tp1')) or _tm_num(c.get('manual_tp1')),
+           'tp2': _tm_num(lv.get('tp2')) or _tm_num(c.get('manual_tp')) or _tm_num(c.get('tp_price')),
+           'lv_first': bool(lv), 'tp1_t': tp1_t, 'opened_by': c.get('opened_by') or '',
+           'open': bool(is_open)}
+    if is_open:
+        row['price'] = _tm_num(price) or _tm_num(c.get('current_price'))
+        row['tp1_done'] = bool(c.get('tp1_done'))
+    else:
+        row['closed_at'] = _tsf(c.get('closed_at'))
+        row['exit'] = _tm_num(c.get('exit_price'))
+        row['pnl_pct'] = c.get('pnl_pct')
+        row['reason'] = c.get('reason') or ''
+        if row['closed_at'] is None or row['exit'] is None:
+            return None
+    return row
+
+
+def trade_map_rows(closed, positions, symbol, book, prices=None, limit=TRADE_MAP_LIMIT):
+    """📌 ЧИСТА (30.12): угоди ОДНІЄЇ монети книги → рядки графіка
+    (відкриті + останні `limit` закритих, найновіші першими)."""
+    S = str(symbol or '').upper()
+    out = []
+    for p in positions or ():
+        if str((p or {}).get('symbol') or '').upper() != S:
+            continue
+        r = trade_map_row(p, book, True, (prices or {}).get(S))
+        if r:
+            out.append(r)
+    cl = [c for c in closed or () if str((c or {}).get('symbol') or '').upper() == S]
+    cl.sort(key=lambda c: _tsf(c.get('closed_at')) or 0, reverse=True)
+    for c in cl[:int(limit)]:
+        r = trade_map_row(c, book)
+        if r:
+            out.append(r)
+    return out
+
+
+def fund_show_of(info, is_admin):
+    """💰 ЧИСТА (30.12): чи показувати таблицю Funding на головній. Вибір
+    людини (`fund_show`) сильніший; не вибирав — адміністратору ПОКАЗУЄМО
+    (він веде бота), користувачу — ні."""
+    v = (info or {}).get('fund_show')
+    if v is None:
+        return bool(is_admin)
+    return bool(v)
 
 
 def paper_source(perms, is_admin, want_own):
@@ -5239,6 +5316,73 @@ def register_info_portal(app):
 
     register_shared_routes(app, _me, _perms, _no)
 
+    def _trade_books(u):
+        """📌 30.12: книги, угоди яких користувач має право бачити на графіку.
+        Адміністратор — книги бота; користувач — свої TM (тестовий / реальний),
+        або перегляд тестової книги бота з правом «P&L тестових угод бота»."""
+        p = _perms(u)
+        adm = bool(getattr(u, 'is_admin', False))
+        out = []
+        bot = None
+        try:
+            from detection.trade_manager import get_trade_manager
+            bot = get_trade_manager()
+        except Exception:
+            bot = None
+        own = None
+        if not adm:
+            try:
+                from detection import user_tm
+                own = user_tm.get(u.id)
+            except Exception:
+                own = None
+        if adm:
+            if bot is not None and p.get('sec_paper', True):
+                out.append(('paper', bot))
+            if bot is not None:
+                out.append(('real', bot))
+            return out
+        if p.get('term_paper') and own is not None:
+            out.append(('paper', own))
+        elif p.get('sec_paper') and bot is not None:
+            out.append(('paper', bot))
+        if real_source(p, False) == 'own' and own is not None and getattr(own, 'bybit', None) is not None:
+            out.append(('real', own))
+        return out
+
+    @app.route('/api/info/trade-map')
+    def api_info_trade_map():
+        """📌 30.12: угоди монети (відкриті + закриті) для графіка: об'єкт
+        LONG / SHORT з рівнями відкриття, період угоди. Лише читання."""
+        u = _me()
+        if u is None:
+            return jsonify({'ok': False, 'error': 'auth'}), 401
+        sym = str(request.args.get('symbol') or '').upper().strip()
+        if not sym or len(sym) > 30:
+            return jsonify({'ok': False, 'error': 'symbol'})
+        rows = []
+        for book, tm in _trade_books(u):
+            try:
+                with tm._lock:
+                    src = tm._positions if book == 'real' else tm._shadow_positions
+                    pos = [dict(v, symbol=v.get('symbol') or k) for k, v in src.items()
+                           if str(k).upper() == sym]
+                cl = tm.closed_all(shadow=(book != 'real'))
+                px = None
+                if pos:
+                    try:
+                        px = tm._get_current_price(sym, cache_only=True)
+                    except TypeError:
+                        px = None
+                    except Exception:
+                        px = None
+                rows += trade_map_rows(cl, pos, sym, book, {sym: px})
+            except Exception:
+                continue
+        r = jsonify({'ok': True, 'symbol': sym, 'trades': rows, 'ts': time.time()})
+        r.headers['Cache-Control'] = 'no-store'
+        return r
+
     @app.route('/api/info/vsv-analysis')
     def api_info_vsv_analysis():
         """🧠 Аналіз монети VSV SIGNALS (лише читання; права — як у сигналів)."""
@@ -5296,6 +5440,7 @@ def register_info_portal(app):
             anom_subs_invalidate()
             vsv_setup_subs_invalidate()
             qm_tg_subs_invalidate()
+        cur = dict(cur, fund_show=fund_show_of(prefs.get('info'), bool(getattr(u, 'is_admin', False))))
         return jsonify({'ok': not err, 'error': err, 'max': IWL_MAX, 'universe_n': len(uni),
                         'tg_linked': bool(getattr(u, 'telegram_chat_id', None)),
                         'sbr_tfs': list(SBR_SUB_TFS), **cur,

@@ -3306,7 +3306,7 @@
     var bar = { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close };
     if (b.time === last.time) { last.open = b.open; last.high = b.high; last.low = b.low; last.close = b.close; if (b.volume != null) last.volume = b.volume; }
     else o.push({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume || 0 });
-    try { IW.series.update(bar); } catch (e) { return; }
+    try { IW.series.update(trmTintBar(bar)); } catch (e) { return; }
     volLive();
     var now = Date.now();
     if (now - liveUiAt >= 1000) { liveUiAt = now; try { renderHead(true); renderQuotes(); } catch (e) {} }
@@ -3806,14 +3806,15 @@
     var incremental = !fit && IW.chartKey === key && IW.lastT != null && o.length;
     if (incremental) { for (var q = o.length - 1; q >= Math.max(0, o.length - 6); q--) { if (o[q].time === IW.lastT) { j = q; break; } } }
     var keptRange = incremental && j < 0 ? IW.chart.timeScale().getVisibleLogicalRange() : null;
+    var ot = trmTint(o);   // 📌 30.12: свічки на час угоди — зелено-червоні
     try {
-      if (j >= 0) { for (var u = j; u < o.length; u++) IW.series.update(o[u]); }
-      else IW.series.setData(o);
-    } catch (e) { IW.series.setData(o); }
+      if (j >= 0) { for (var u = j; u < ot.length; u++) IW.series.update(ot[u]); }
+      else IW.series.setData(ot);
+    } catch (e) { IW.series.setData(ot); }
     if (keptRange) IW.chart.timeScale().setVisibleLogicalRange(keptRange);
     IW.lastT = o.length ? o[o.length - 1].time : null;
     liveSet(c); volApply(c);
-    var st = structOf(c); if (!IW.show_struct) st.lines = []; IW.series.setMarkers(st.marks);
+    var st = structOf(c); if (!IW.show_struct) st.lines = []; IW.structMarks = st.marks; IW.series.setMarkers(trmMarksMerge(st.marks, o));
     var lv = [];
     if (IW.show_poc && c.poc && c.poc.poc) lv.push({ price: Number(c.poc.poc), title: "POC", color: "#f5f5f5" });
     if (c.shl && IW.show_shl) ["high", "low"].forEach(function (k) { var v = c.shl[k]; if (v && v.price > 0) lv.push({ price: Number(v.price), title: (v.label || "") + " " + (c.shl.tf || ""), color: k === "high" ? "#f87171" : "#4ade80" }); });
@@ -6121,6 +6122,131 @@
     };
     FM.raf = requestAnimationFrame(step);
   }
+
+  /* ══ 📌 30.12: УГОДИ МОНЕТИ НА ГРАФІКУ ══════════════════════════════════
+     Монета з відкритими або закритими угодами (тестова / реальна книга, які
+     користувач має право бачити) → об'єкт LONG / SHORT з рівнями ВІДКРИТТЯ
+     (SL · TP-1 · TP-2), свічки від входу до виходу — зелені, поки угода в
+     плюсі, червоні — в мінусі, і маленькі позначки входу / TP-1 / виходу. */
+  var TRM = { sym: "", rows: [], sig: "", at: 0, busy: false };
+  var TRM_UP = "#00e676", TRM_DN = "#ff1744";
+  /* ЧИСТА: вікна угод [t0, t1] у часі свічок графіка → {side, entry}. */
+  function trmWindows(rows, ohlc) {
+    var out = [];
+    if (!rows || !rows.length || !ohlc || !ohlc.length) return out;
+    var tfs = ohlc.length > 1 ? (ohlc[1].time - ohlc[0].time) : 60, last = ohlc[ohlc.length - 1].time;
+    rows.forEach(function (r) {
+      if (!r || !r.entry || !r.opened_at) return;
+      var a = Math.floor(r.opened_at / tfs) * tfs;
+      var b = r.open ? last + tfs : Number(r.closed_at || 0);
+      if (!b || b < a) return;
+      out.push({ a: a, b: b, long: r.side === "LONG", entry: Number(r.entry) });
+    });
+    return out;
+  }
+  /* ЧИСТА: колір свічки угоди — за закриттям свічки відносно входу */
+  function trmColorOf(bar, wins) {
+    for (var i = 0; i < wins.length; i++) {
+      var w = wins[i];
+      if (bar.time < w.a || bar.time > w.b) continue;
+      var up = w.long ? bar.close >= w.entry : bar.close <= w.entry;
+      return up ? TRM_UP : TRM_DN;
+    }
+    return null;
+  }
+  function trmTint(o) {
+    if (!TRM.rows.length || TRM.sym !== curSym() || !o || !o.length) return o;
+    var wins = trmWindows(TRM.rows, o); if (!wins.length) return o;
+    return o.map(function (b) {
+      var col = trmColorOf(b, wins); if (!col) return b;
+      return { time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, color: col, wickColor: col, borderColor: col };
+    });
+  }
+  function trmTintBar(bar) {
+    var c = IW.coin; if (!TRM.rows.length || TRM.sym !== curSym() || !c || !c.ohlc) return bar;
+    var col = trmColorOf(bar, trmWindows(TRM.rows, c.ohlc));
+    return col ? Object.assign({}, bar, { color: col, wickColor: col, borderColor: col }) : bar;
+  }
+  function trmPct(v) { return v == null || !isFinite(v) ? "" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%"; }
+  /* ЧИСТА: позначки серії — вхід, TP-1, вихід (на свічках графіка) */
+  function trmMarks(rows, ohlc) {
+    var out = [];
+    if (!rows || !rows.length || !ohlc || !ohlc.length) return out;
+    var first = ohlc[0].time;
+    rows.forEach(function (r) {
+      var lg = r.side === "LONG", t0 = Number(r.opened_at);
+      if (t0 >= first) out.push({ time: snapSec(t0, ohlc), position: lg ? "belowBar" : "aboveBar", color: lg ? TRM_UP : TRM_DN,
+        shape: lg ? "arrowUp" : "arrowDown", text: (lg ? "LONG" : "SHORT") + (r.book === "real" ? " · REAL" : ""), size: 0.6 });
+      if (r.tp1_t && r.tp1_t >= first) out.push({ time: snapSec(r.tp1_t, ohlc), position: lg ? "aboveBar" : "belowBar", color: "#ffd54f", shape: "square", text: "TP-1", size: 0.5 });
+      if (!r.open && r.closed_at && r.closed_at >= first) {
+        var pnl = Number(r.pnl_pct);
+        out.push({ time: snapSec(r.closed_at, ohlc), position: lg ? "aboveBar" : "belowBar", color: pnl >= 0 ? TRM_UP : TRM_DN,
+          shape: "circle", text: "✕ " + trmPct(pnl), size: 0.6 });
+      }
+    });
+    return out;
+  }
+  function trmMarksMerge(base, ohlc) {
+    var add = TRM.sym === curSym() ? trmMarks(TRM.rows, ohlc) : [];
+    var all = (base || []).concat(add);
+    all.sort(function (a, b) { return a.time - b.time; });
+    return all;
+  }
+  function trmPos(r, ohlc) {
+    var lg = r.side === "LONG", e = Number(r.entry);
+    var tfs = ohlc && ohlc.length > 1 ? ohlc[1].time - ohlc[0].time : 3600;
+    var t2 = r.open ? (ohlc && ohlc.length ? ohlc[ohlc.length - 1].time : r.opened_at) + tfs * 6 : Number(r.closed_at);
+    if (t2 - r.opened_at < tfs * 3) t2 = r.opened_at + tfs * 3;
+    var tgt = r.tp2 || r.tp1, sl = r.sl;
+    return { type: lg ? "long" : "short", entry: e,
+      target: tgt || e * (lg ? 1.0001 : 0.9999), stop: sl || e * (lg ? 0.9999 : 1.0001),
+      noTarget: !tgt, noStop: !sl, tp1: r.tp2 && r.tp1 ? r.tp1 : null,
+      names: { entry: (lg ? "LONG" : "SHORT") + (r.book === "real" ? " · реальна" : " · тестова") + " · вхід", target: r.tp2 ? "TP-2" : "TP-1", stop: "SL" },
+      time: r.opened_at, time2: t2, tag: "trade", symbol: TRM.sym, style: { showLabels: true } };
+  }
+  function trmClear() {
+    var VP = window.VSV_PRO; if (VP && VP.removeTag) VP.removeTag("trade");
+    var had = TRM.rows.length;
+    TRM.rows = []; TRM.sig = "";
+    if (had) trmRepaint();
+  }
+  function trmRepaint() {
+    var c = IW.coin; if (!IW.series || !c || !c.ohlc || !c.ohlc.length) return;
+    var vr = null; try { vr = IW.chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
+    try { IW.series.setData(trmTint(c.ohlc)); IW.lastT = c.ohlc[c.ohlc.length - 1].time; } catch (e) {}
+    try { IW.series.setMarkers(trmMarksMerge(IW.structMarks || [], c.ohlc)); } catch (e) {}
+    if (vr) { try { IW.chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
+  }
+  function trmDraw() {
+    var c = IW.coin, VP = window.VSV_PRO;
+    if (!c || !c.ohlc || !c.ohlc.length || c.symbol !== TRM.sym) return;
+    var sig = JSON.stringify([TRM.rows.map(function (r) { return [r.opened_at, r.closed_at, r.sl, r.tp1, r.tp2, r.tp1_t]; }), c.tf, c.ohlc[0].time]);
+    if (sig === TRM.sig) return;
+    TRM.sig = sig;
+    if (VP && VP.removeTag) VP.removeTag("trade");
+    if (VP && VP.place) TRM.rows.forEach(function (r) { VP.place(trmPos(r, c.ohlc)); });
+    trmRepaint();
+  }
+  function trmLoad() {
+    var sym = curSym();
+    if (!sym || TRM.busy || !pOk("sec_terminal") || isStock(sym)) { if (!sym || sym !== TRM.sym) trmClear(); return; }
+    if (sym !== TRM.sym) { trmClear(); TRM.sym = sym; }
+    TRM.busy = true; TRM.at = Date.now();
+    api("/api/info/trade-map?symbol=" + encodeURIComponent(sym)).then(function (d) {
+      TRM.busy = false;
+      if (!d || !d.ok || curSym() !== sym) return;
+      var rows = d.trades || [];
+      if (!rows.length) { if (TRM.rows.length) trmClear(); TRM.sym = sym; return; }
+      TRM.rows = rows; trmDraw();
+    }).catch(function () { TRM.busy = false; });
+  }
+  setInterval(function () {
+    if (document.hidden) return;
+    var sym = curSym();
+    if (sym !== TRM.sym) { trmLoad(); return; }
+    if (IW.coin && IW.coin.symbol === TRM.sym && TRM.rows.length) trmDraw();
+    if (Date.now() - TRM.at > (TRM.rows.some(function (r) { return r.open; }) ? 20000 : 60000)) trmLoad();
+  }, 2000);
   setInterval(function () { if (FM.sym && curSym() !== FM.sym) fmClear(); }, 2000);
   setInterval(function () { if (FM.sym && !document.hidden) fmLoad(); }, 30000);
 

@@ -106,7 +106,7 @@ def test_info_portal_rows_filter_and_prefs():
     assert [r['symbol'] for r in ip.fund_filter(out, ['AAAUSDT'])] == ['BBBUSDT']
     assert ip.fund_hide_norm(['aaa', 'AAAUSDT', 'x!', 'bbbusdt']) == ['AAAUSDT', 'BBBUSDT']
     info = ip.user_info({}, [])
-    assert info['fund_show'] is False and info['fund_hide'] == []           # деф. вимк.
+    assert not info['fund_show'] and info['fund_hide'] == []           # деф. вимк. (None = не вибирав, 30.12)
     cur, _ = ip.apply_change(info, {'fund_show': True, 'fund_hide': {'symbol': 'aaausdt', 'on': True}}, [])
     assert cur['fund_show'] is True and cur['fund_hide'] == ['AAAUSDT']
     cur, _ = ip.apply_change(cur, {'fund_hide': {'symbol': 'AAAUSDT', 'on': False}}, [])
@@ -124,7 +124,7 @@ def test_info_portal_rows_filter_and_prefs():
 def test_cabinet_toggle_and_site_card():
     ap, au = _SRC('web', 'admin_pages.py'), _SRC('web', 'auth.py')
     assert 'id="nfw"' in ap and 'savefw()' in ap and "'/api/me/watchlist',{fund_show:b.checked}" in ap
-    assert "'fund_show': bool(((_prefs.get('info') or {}).get('fund_show')) or False)" in au
+    assert "'fund_show': (bool(u.is_admin) if (_prefs.get('info') or {}).get('fund_show') is None" in au
     html, js = _SRC('infosite', 'index.html'), _SRC('infosite', 'js', 'app.js')
     assert 'id="fnd-card"' in html and 'id="fnd-body"' in html
     assert 'function loadFund' in js and '"/api/info/funding"' in js and 'fund_hide: { symbol: S, on: true }' in js

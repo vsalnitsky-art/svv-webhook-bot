@@ -2366,7 +2366,8 @@ def register_auth_routes(app):
             # 🎢 23.12: Фаза імпульсу → Telegram особисто (деф. вимк.)
             'ntf_pump': bool(_prefs.get('notify_pump')),
             # 💰 23.12: дубль таблиці Funding-моніторингу на головній інфосайту (деф. вимк.)
-            'fund_show': bool(((_prefs.get('info') or {}).get('fund_show')) or False),
+            'fund_show': (bool(u.is_admin) if (_prefs.get('info') or {}).get('fund_show') is None
+                          else bool((_prefs.get('info') or {}).get('fund_show'))),   # 30.12: адміну деф. показ
             'fund_ok': bool(u.is_admin or _pm.get('sec_signals')),
             'trade': bool(u.is_admin or _pm.get('trade_paper') or _pm.get('trade_real')
                           or _pm.get('term_paper') or _pm.get('term_real')),

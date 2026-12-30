@@ -3069,3 +3069,7 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 #trade-head .ut-head-extra:empty{display:none}
 #trade-head .ut-head-extra .pp-note{font-size:11px;font-weight:400;white-space:nowrap}
 #trade-head .ut-head-extra .pp-eye{font-size:11px;min-height:30px;white-space:nowrap}
+/* 📌 30.12: угода монети на графіку — об'єкт лише для перегляду + рівень TP-1 */
+.pos-line.tp1{pointer-events:none;cursor:default}.pos-line.tp1:after{background:transparent;border-top:1px dashed #ffd54f;height:0}
+.pos-line.tp1 .pos-label{border-color:#ffd54f;color:#ffd54f}
+.pos-trade .pos-del,.pos-trade .pos-resize{display:none}.pos-trade .pos-line{pointer-events:none;cursor:default}.pos-trade .pos-label{pointer-events:none}

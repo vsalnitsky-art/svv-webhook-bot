@@ -537,7 +537,7 @@ def test_mm_babl_colour_and_tv_like_chart():
     _check('kineticScroll: { mouse: true' in js or 'kineticScroll:{mouse:true' in js, 'інерція миші як у TradingView')
     _check('function tvPanInit' in js and 'autoScale: false' in js and 'id = "iw-auto"' in js,
            'вертикальний рух → вільний рух, кнопка A')
-    _check('IW.series.update(o[u])' in js, 'оновлення хвостом, без setData посеред руху')
+    _check('IW.series.update(ot[u])' in js, 'оновлення хвостом, без setData посеред руху')   # 30.12: ot = свічки з кольором угоди
     print('✓ МММ-бабло на назві монети · графік як у TradingView')
 
 
