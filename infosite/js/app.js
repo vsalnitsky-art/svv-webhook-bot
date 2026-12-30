@@ -6128,8 +6128,12 @@
      користувач має право бачити) → об'єкт LONG / SHORT з рівнями ВІДКРИТТЯ
      (SL · TP-1 · TP-2), свічки від входу до виходу — зелені, поки угода в
      плюсі, червоні — в мінусі, і маленькі позначки входу / TP-1 / виходу. */
-  var TRM = { sym: "", rows: [], sig: "", at: 0, busy: false };
-  var TRM_UP = "#00e676", TRM_DN = "#ff1744";
+  var TRM = { sym: "", rows: [], sig: "", at: 0, busy: false, raf: 0 };
+  var TRM_UP = "#00bb7f", TRM_DN = "#fb2c36";   /* 30.12: біржові кольори свічок (як «Стандартні свічки») */
+  function trmCols() {
+    var dark = (document.documentElement.getAttribute("data-theme") || "dark") === "dark";
+    return dark ? { up: "#00bb7f", dn: "#fb2c36" } : { up: "#26a69a", dn: "#ef5350" };
+  }
   /* ЧИСТА: вікна угод [t0, t1] у часі свічок графіка → {side, entry}. */
   function trmWindows(rows, ohlc) {
     var out = [];
@@ -6149,8 +6153,8 @@
     for (var i = 0; i < wins.length; i++) {
       var w = wins[i];
       if (bar.time < w.a || bar.time > w.b) continue;
-      var up = w.long ? bar.close >= w.entry : bar.close <= w.entry;
-      return up ? TRM_UP : TRM_DN;
+      var up = w.long ? bar.close >= w.entry : bar.close <= w.entry, k = trmCols();
+      return up ? k.up : k.dn;
     }
     return null;
   }
@@ -6168,36 +6172,58 @@
     return col ? Object.assign({}, bar, { color: col, wickColor: col, borderColor: col }) : bar;
   }
   function trmPct(v) { return v == null || !isFinite(v) ? "" : (v >= 0 ? "+" : "") + Number(v).toFixed(2) + "%"; }
-  /* ЧИСТА: позначки серії — вхід, TP-1, вихід (на свічках графіка) */
+  /* ЧИСТА: позначки угоди (30.12) — вхід ПІД свічкою, TP-1 і вихід — НАД свічкою.
+     Малюються HTML-шаром (крапка одним кольором, відсоток — кольором результату). */
+  function trmBarOf(t, ohlc) {
+    var s0 = snapSec(t, ohlc);
+    for (var i = ohlc.length - 1; i >= 0; i--) if (ohlc[i].time === s0) return ohlc[i];
+    return null;
+  }
   function trmMarks(rows, ohlc) {
     var out = [];
     if (!rows || !rows.length || !ohlc || !ohlc.length) return out;
     var first = ohlc[0].time;
     rows.forEach(function (r) {
-      var lg = r.side === "LONG", t0 = Number(r.opened_at);
-      if (t0 >= first) out.push({ time: snapSec(t0, ohlc), position: lg ? "belowBar" : "aboveBar", color: lg ? TRM_UP : TRM_DN,
-        shape: lg ? "arrowUp" : "arrowDown", text: (lg ? "LONG" : "SHORT") + (r.book === "real" ? " · REAL" : ""), size: 0.6 });
-      if (r.tp1_t && r.tp1_t >= first) out.push({ time: snapSec(r.tp1_t, ohlc), position: lg ? "aboveBar" : "belowBar", color: "#ffd54f", shape: "square", text: "TP-1", size: 0.5 });
-      if (!r.open && r.closed_at && r.closed_at >= first) {
+      var lg = r.side === "LONG", t0 = Number(r.opened_at), b;
+      if (t0 >= first && (b = trmBarOf(t0, ohlc))) out.push({ time: b.time, price: b.low, at: "below", kind: "entry", side: lg ? "up" : "dn",
+        text: (lg ? "▲ LONG" : "▼ SHORT") + (r.book === "real" ? " · REAL" : "") });
+      if (r.tp1_t && r.tp1_t >= first && (b = trmBarOf(r.tp1_t, ohlc))) out.push({ time: b.time, price: b.high, at: "above", kind: "fix", side: "", text: "TP-1" });
+      if (!r.open && r.closed_at && r.closed_at >= first && (b = trmBarOf(r.closed_at, ohlc))) {
         var pnl = Number(r.pnl_pct);
-        out.push({ time: snapSec(r.closed_at, ohlc), position: lg ? "aboveBar" : "belowBar", color: pnl >= 0 ? TRM_UP : TRM_DN,
-          shape: "circle", text: "✕ " + trmPct(pnl), size: 0.6 });
+        out.push({ time: b.time, price: b.high, at: "above", kind: "exit", side: pnl >= 0 ? "up" : "dn", text: trmPct(pnl) });
       }
     });
     return out;
   }
-  function trmMarksMerge(base, ohlc) {
-    var add = TRM.sym === curSym() ? trmMarks(TRM.rows, ohlc) : [];
-    var all = (base || []).concat(add);
-    all.sort(function (a, b) { return a.time - b.time; });
-    return all;
+  function trmMarksMerge(base, ohlc) { return (base || []).slice(); }   /* позначки угод — HTML-шар, не маркери серії */
+  function trmLblLoop() {
+    if (TRM.raf) return;
+    var step = function () {
+      TRM.raf = 0;
+      var box = document.getElementById("iw-box"), lay = box && box.querySelector(".trm-lbls"), c = IW.coin;
+      if (!box || !TRM.rows.length || TRM.sym !== curSym() || !c || !c.ohlc || !IW.series) { if (lay) lay.remove(); return; }
+      if (!lay) { lay = document.createElement("div"); lay.className = "trm-lbls"; lay.setAttribute("data-i18n-ignore", ""); box.appendChild(lay); }
+      var W = box.clientWidth - ((window.VSV_LIQ_W && window.VSV_LIQ_W()) || 0), html = "";
+      trmMarks(TRM.rows, c.ohlc).forEach(function (m) {
+        var x = null, y = null;
+        try { x = IW.chart.timeScale().timeToCoordinate(m.time); y = IW.series.priceToCoordinate(m.price); } catch (e) {}
+        if (x == null || y == null || x < 0 || x > W) return;
+        var col = m.side === "up" ? "#00e676" : (m.side === "dn" ? "#ff1744" : "#ffd54f");   /* яскраві підписи; крапки фіксацій — жовті */
+        html += '<div class="trm-m ' + m.kind + ' ' + m.at + '" style="left:' + Math.round(x) + 'px;top:' + Math.round(y) + 'px">' +
+          (m.kind === "entry" ? '<b style="color:' + col + '">' + esc(m.text) + '</b>'
+            : '<i class="trm-dot"></i><b style="color:' + col + '">' + esc(m.text) + '</b>') + '</div>';
+      });
+      if (lay.innerHTML !== html) lay.innerHTML = html;
+      TRM.raf = requestAnimationFrame(step);
+    };
+    TRM.raf = requestAnimationFrame(step);
   }
   function trmPos(r, ohlc) {
     var lg = r.side === "LONG", e = Number(r.entry);
     var tfs = ohlc && ohlc.length > 1 ? ohlc[1].time - ohlc[0].time : 3600;
     var t2 = r.open ? (ohlc && ohlc.length ? ohlc[ohlc.length - 1].time : r.opened_at) + tfs * 6 : Number(r.closed_at);
     if (t2 - r.opened_at < tfs * 3) t2 = r.opened_at + tfs * 3;
-    var tgt = r.tp2 || r.tp1, sl = r.sl;
+    var tgt = r.tp2 || r.tp1, sl = r.sl;   /* 30.12: рівня немає → його й не малюємо */
     return { type: lg ? "long" : "short", entry: e,
       target: tgt || e * (lg ? 1.0001 : 0.9999), stop: sl || e * (lg ? 0.9999 : 1.0001),
       noTarget: !tgt, noStop: !sl, tp1: r.tp2 && r.tp1 ? r.tp1 : null,
@@ -6215,6 +6241,7 @@
     var vr = null; try { vr = IW.chart.timeScale().getVisibleLogicalRange(); } catch (e) {}
     try { IW.series.setData(trmTint(c.ohlc)); IW.lastT = c.ohlc[c.ohlc.length - 1].time; } catch (e) {}
     try { IW.series.setMarkers(trmMarksMerge(IW.structMarks || [], c.ohlc)); } catch (e) {}
+    trmLblLoop();
     if (vr) { try { IW.chart.timeScale().setVisibleLogicalRange(vr); } catch (e) {} }
   }
   function trmDraw() {

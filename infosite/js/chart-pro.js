@@ -604,16 +604,21 @@
       
       pos.dom.labelTarget.innerHTML = "Ціль: " + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
       pos.dom.labelStop.innerHTML = "Стоп: " + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
-      /* 📌 30.12: об'єкт угоди — назви рівнів угоди, TP-1, «не виставлено» */
+      /* 📌 30.12: об'єкт угоди — назви рівнів угоди, TP-1 (рівня немає — не малюємо) */
       if (pos.names) {
         var nm = pos.names;
         pos.dom.labelEntry.innerHTML = '<span>' + (nm.entry || "Вхід") + '</span>: ' + fmtBar(pos.entry, IW) +
           (pos.noStop || pos.noTarget ? "" : '<br><span style="font-size:10px;opacity:0.8">Ризик/Прибуток: ' + rr.toFixed(2) + '</span>');
-        pos.dom.labelTarget.innerHTML = pos.noTarget ? '<span>' + (nm.target || "TP") + '</span>: <span>не виставлено</span>' :
+        pos.dom.labelTarget.innerHTML = pos.noTarget ? "" :
           '<span>' + (nm.target || "TP") + '</span>: ' + fmtBar(pos.target, IW) + " (" + targetPct.toFixed(2) + "%)";
-        pos.dom.labelStop.innerHTML = pos.noStop ? '<span>' + (nm.stop || "SL") + '</span>: <span>не виставлено</span>' :
+        pos.dom.labelStop.innerHTML = pos.noStop ? "" :
           '<span>' + (nm.stop || "SL") + '</span>: ' + fmtBar(pos.stop, IW) + " (" + stopPct.toFixed(2) + "%)";
       }
+      /* 30.12: рівня угоди не було → ні лінії, ні зони, ні підпису */
+      pos.dom.lineTarget.style.display = pos.noTarget ? "none" : "";
+      pos.dom.boxProfit.style.display = pos.noTarget ? "none" : "";
+      pos.dom.lineStop.style.display = pos.noStop ? "none" : "";
+      pos.dom.boxLoss.style.display = pos.noStop ? "none" : "";
       if (pos.dom.lineTp1) {
         var yT1 = pos.tp1 != null ? IW.series.priceToCoordinate(pos.tp1) : null;
         if (yT1 == null) pos.dom.lineTp1.style.display = "none";

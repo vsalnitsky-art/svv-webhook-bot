@@ -105,18 +105,19 @@ def test_js_tint_marks_and_position():
     app = _src('infosite/js/app.js')
     i = app.index('var TRM = {'); j = app.index('function trmClear()', i)
     js = app[i:j]
-    prog = ("var IW={};function curSym(){return 'BTCUSDT'}function snapSec(s){return s}\n" + js +
+    prog = ("var IW={};var document={documentElement:{getAttribute:function(){return 'dark'}}};function curSym(){return 'BTCUSDT'}function snapSec(s){return s}\n" + js +
             "\nTRM.sym='BTCUSDT';TRM.rows=[{side:'LONG',entry:100,opened_at:3600,closed_at:3*3600,pnl_pct:2,tp1_t:7200,book:'paper',sl:98,tp1:102,tp2:105}];"
             "var o=[0,1,2,3,4].map(function(k){return {time:k*3600,open:100,high:101,low:99,close:[99,99,101,99,99][k]}});"
             "var t=trmTint(o);"
             "console.log(JSON.stringify([t[0].color||null,t[1].color,t[2].color,t[3].color,t[4].color||null]));"
-            "console.log(JSON.stringify(trmMarks(TRM.rows,o).map(function(m){return m.text})));"
+            "console.log(JSON.stringify(trmMarks(TRM.rows,o).map(function(m){return [m.text,m.at,m.side]})));"
             "var p=trmPos(TRM.rows[0],o);console.log(JSON.stringify([p.type,p.stop,p.target,p.tp1,p.tag,p.time2]));")
     out = subprocess.run(['node', '-e', prog], capture_output=True, text=True, timeout=20)
     assert out.returncode == 0, out.stderr
     l = out.stdout.strip().split('\n')
-    assert l[0] == '[null,"#ff1744","#00e676","#ff1744",null]'
-    assert l[1] == '["LONG","TP-1","✕ +2.00%"]'
+    assert l[0] == '[null,"#fb2c36","#00bb7f","#fb2c36",null]'   # біржові кольори
+    # вхід — під свічкою, TP-1 і вихід — над свічкою; відсоток — кольором результату
+    assert l[1] == '[["▲ LONG","below","up"],["TP-1","above",""],["+2.00%","above","up"]]'
     assert l[2] == '["long",98,105,102,"trade",14400]'   # коротка угода — мін. 3 свічки
     assert "IW.series.setMarkers(trmMarksMerge(st.marks, o))" in app
     assert "IW.series.update(trmTintBar(bar))" in app
@@ -124,13 +125,15 @@ def test_js_tint_marks_and_position():
 
 def test_chart_pro_supports_trade_object():
     cp = _src('infosite/js/chart-pro.js')
-    assert 'class="pos-line tp1"' in cp and 'pos.tp1' in cp and 'не виставлено' in cp
+    assert 'class="pos-line tp1"' in cp and 'pos.tp1' in cp
+    assert 'не виставлено' not in cp                             # 30.12: рівня немає — нічого не пишемо
+    assert 'pos.dom.lineStop.style.display = pos.noStop ? "none" : ""' in cp
     assert 'if (pos.tag === "trade") return;' in cp            # клік не відкриває вікно заявки
     assert 'hb.color = d.color' in cp and 'ha.color = bar.color' in cp    # Heikin-Ashi лишає колір
     css = _src('infosite/css/style.css')
     assert '.pos-line.tp1' in css and '.pos-trade .pos-del' in css
     idx = _src('infosite/index.html')
-    assert 'js/app.js?v=420' in idx and 'js/chart-pro.js?v=233' in idx and 'css/style.css?v=409' in idx
+    assert 'js/app.js?v=421' in idx and 'js/chart-pro.js?v=234' in idx and 'css/style.css?v=410' in idx
 
 
 if __name__ == '__main__':

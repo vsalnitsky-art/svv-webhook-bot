@@ -3073,3 +3073,11 @@ html.vsv-boot::-webkit-scrollbar,html.vsv-boot body::-webkit-scrollbar{display:n
 .pos-line.tp1{pointer-events:none;cursor:default}.pos-line.tp1:after{background:transparent;border-top:1px dashed #ffd54f;height:0}
 .pos-line.tp1 .pos-label{border-color:#ffd54f;color:#ffd54f}
 .pos-trade .pos-del,.pos-trade .pos-resize{display:none}.pos-trade .pos-line{pointer-events:none;cursor:default}.pos-trade .pos-label{pointer-events:none}
+/* 30.12: позначки угод на графіку — вхід під свічкою, TP-1 / вихід над свічкою */
+.trm-lbls{position:absolute;inset:0;pointer-events:none;z-index:23;overflow:hidden}
+.trm-m{position:absolute;display:flex;flex-direction:column;align-items:center;gap:2px;transform:translateX(-50%);white-space:nowrap;font:700 9px/1 "IBM Plex Mono",monospace;text-shadow:0 0 3px #000,0 0 2px #000}
+.trm-m.below{margin-top:6px}
+.trm-m.above{transform:translate(-50%,-100%);flex-direction:column-reverse;margin-top:-6px}
+.trm-m.entry b{font-size:9.5px}
+.trm-dot{display:block;width:7px;height:7px;border-radius:50%;background:#ffd54f;box-shadow:0 0 0 1.5px rgba(0,0,0,.65),0 0 6px rgba(255,213,79,.85)}
+:root[data-theme="light"] .trm-m{text-shadow:0 0 2px #fff,0 0 2px #fff}
