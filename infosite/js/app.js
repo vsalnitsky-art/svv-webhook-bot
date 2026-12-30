@@ -1007,7 +1007,7 @@
       var s2 = c.getAttribute("data-utclose"), b2 = c.getAttribute("data-utbook");
       vsvAsk({ kind: "danger", icon: "i-x", title: "Закрити угоду · " + s2, sub: TR_BOOK[b2],
         note: "Угоду буде закрито за поточною ціною.", ok: "Закрити" })
-        .then(function (y) { if (y) utPost("/api/me/tm/close", { symbol: s2, book: b2 }, "✅ " + s2 + " " + trU("закрито")); });
+        .then(function (y) { if (y) { var q = utActReq("close", { symbol: s2, book: b2 }, !!IW.isAdmin); utPost(q.path, q.body, "✅ " + s2 + " " + trU("закрито")).then(function () { if (typeof loadPaper === "function") loadPaper(true); }); } });
       return;
     }
     // 🧾 15.12: шапка журналу — гармошка (клік по 🗑 не згортає)
@@ -1066,7 +1066,8 @@
       var body = { symbol: t.getAttribute("data-utsym"), book: t.getAttribute("data-utbook") };
       body[t.getAttribute("data-utlvl")] = raw;
       t.setAttribute("data-orig", raw);
-      utPost("/api/me/tm/levels", body, "✅ " + body.symbol + ": " + trU(raw === "" ? "рівень знято" : "рівень збережено"))
+      var lq = utActReq("levels", body, !!IW.isAdmin);
+      utPost(lq.path, lq.body, "✅ " + body.symbol + ": " + trU(raw === "" ? "рівень знято" : "рівень збережено"))
         .then(function () { if (typeof loadPaper === "function") loadPaper(true); });
       return;
     }
@@ -4410,14 +4411,27 @@
   }
   function ppFitTradeTables() { ppFitTradeTable("pp-open-body"); ppFitTradeTable("pp-closed-body"); }
   window.addEventListener("resize", ppFitTradeTables);
+  /* 30.12: адміністратор керує книгою бота, коли її відкриває термінал (права терміналу) */
+  function ppAdmManage(bk) { var b = (typeof TERM !== "undefined" && TERM && TERM.books) || []; return b.indexOf(bk) >= 0; }
+  /* ЧИСТА: шлях і тіло запиту дій над угодою. Адміністратор → торговий термінал
+     (Trade Manager бота), користувач → власний Trade Manager. */
+  function utActReq(kind, body, isAdm) {
+    if (!isAdm) return { path: "/api/me/tm/" + kind, body: body };
+    if (kind === "close") return { path: "/api/me/terminal/close", body: { symbol: body.symbol, book: body.book } };
+    var b = { symbol: body.symbol, book: body.book };
+    ["sl", "tp1", "tp2"].forEach(function (k) { if (body[k] !== undefined) b[k === "tp2" ? "tp" : k] = body[k] === "" ? 0 : Number(body[k]); });
+    return { path: "/api/me/terminal/levels", body: b };
+  }
   function ppRenderOpen(d) {
     // ✋ дії ➕ / ✕ — лише для ВЛАСНИХ тестових угод користувача (книга бота — перегляд)
     var bk = PP.book === "real" ? "real" : "paper";
     var act = !IW.isAdmin && (bk === "real" ? !!(UT.d && UT.d.has_key) : PP.src === "own"), th = $("#pp-open-act"), thb = $("#pp-open-bot");
+    /* 30.12: адміністратор веде угоди БОТА (його книги) — рівні й ✕ через торговий термінал */
+    var adm = !!IW.isAdmin && ppAdmManage(bk);
     /* Спільна 11-колонкова сітка для My / Bot / Real; права змінюють лише вміст комірок. */
     if (th) th.style.display = "";
     if (thb) thb.style.display = "";
-    if (act && utEditing($("#pp-open"))) return;   // не стираємо поле, яке зараз редагують
+    if ((act || adm) && utEditing($("#pp-open"))) return;   // не стираємо поле, яке зараз редагують
     var rows = d.positions || [], tb = $("#pp-open tbody"); $("#pp-open-n").textContent = rows.length;
     if (!rows.length) { vsvPreserveScroll(tb, function () { tb.innerHTML = '<tr><td colspan="11" class="muted">Відкритих угод немає</td></tr>'; ppFitTradeTable("pp-open-body"); }); return; }
     vsvPreserveScroll(tb, function () {
@@ -4426,13 +4440,15 @@
         '<td class="nw pp-side-cell"><span class="trade-side-ob">' + ppObMark(p, "4h") + ppObMark(p, "1h") + '</span>' + tradeSideHtml(p.side) + ppTrendMark(p) + "</td>" +
         '<td class="r pp-ec"><span class="pp-ec-e" title="Ціна входу">' + fmtPrice(p.entry_price) + '</span><span class="pp-ec-n" title="Поточна ціна">' + fmtPrice(p.current_price) + "</span></td>" +
         ppPnlCell(p, ppExh(p)) + ppAlertCell(p) +
-        (act ? '<td class="r">' + utLvlInput(p, bk, "sl", p.manual_sl) + '</td><td class="r">' + utLvlInput(p, bk, "tp1", p.manual_tp1, p.tp1_done) +
+        (act || adm ? '<td class="r">' + utLvlInput(p, bk, "sl", p.manual_sl) + '</td><td class="r">' + utLvlInput(p, bk, "tp1", p.manual_tp1, p.tp1_done) +
           '</td><td class="r">' + utLvlInput(p, bk, "tp2", p.manual_tp) + "</td>"
           : ppSlCell(p) + '<td class="r pp-tp1-price">' + ppLvl(p.manual_tp1, p.tp1_done) + lvlTp(p, "tp1") + '</td><td class="r pp-tp-price">' + ppLvl(lvlTpPx(p), false) + lvlTp(p, "tp2") + "</td>") +
         '<td class="r pp-timer" data-since="' + Math.floor(p.opened_at || 0) + '">' + (p.opened_at ? ppTimer(p.opened_at) : "—") + "</td>" +
         '<td class="c pp-bot-cell">' + (act ? utBotSw(p, bk) : '<span class="ut-bot-view" title="Книга бота: керування доступне лише для перегляду">' + uiIcon("i-bot") + "</span>") + "</td>" +
         '<td class="r nw pp-actions">' + (act ? '<button type="button" class="tglink-btn ut-act" data-utadd="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Додати до угоди (розмір — як у нової)" aria-label="Додати до угоди">' + uiIcon("i-plus") + '</button> ' +
-          '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Закрити угоду" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button>' : '<span class="muted">—</span>') + "</td></tr>";
+          '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Закрити угоду" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button>'
+          : adm ? '<button type="button" class="tglink-btn tr-del ut-act" data-utclose="' + esc(p.symbol || "") + '" data-utbook="' + bk + '" title="Закрити угоду бота" aria-label="Закрити угоду">' + uiIcon("i-x") + '</button>'
+          : '<span class="muted">—</span>') + "</td></tr>";
     }).join("");
     ppFitTradeTable("pp-open-body");
     });
@@ -6247,11 +6263,13 @@
   function trmDraw() {
     var c = IW.coin, VP = window.VSV_PRO;
     if (!c || !c.ohlc || !c.ohlc.length || c.symbol !== TRM.sym) return;
-    var sig = JSON.stringify([TRM.rows.map(function (r) { return [r.opened_at, r.closed_at, r.sl, r.tp1, r.tp2, r.tp1_t]; }), c.tf, c.ohlc[0].time]);
+    var sig = JSON.stringify([TRM.rows.map(function (r) { return [r.opened_at, r.closed_at, r.sl, r.tp1, r.tp2, r.tp1_t, !!r.manage]; }), c.tf, c.ohlc[0].time]);
     if (sig === TRM.sig) return;
     TRM.sig = sig;
     if (VP && VP.removeTag) VP.removeTag("trade");
-    if (VP && VP.place) TRM.rows.forEach(function (r) { VP.place(trmPos(r, c.ohlc)); });
+    /* відкрита угода, яку можна вести (manage) — її лінії малює торгова панель
+       (перетягування SL / TP-1 / TP-2, ✕ закрити); статичний об'єкт не ставимо */
+    if (VP && VP.place) TRM.rows.forEach(function (r) { if (!(r.open && r.manage)) VP.place(trmPos(r, c.ohlc)); });
     trmRepaint();
   }
   function trmLoad() {

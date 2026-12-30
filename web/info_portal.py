@@ -2847,6 +2847,26 @@ def trade_map_rows(closed, positions, symbol, book, prices=None, limit=TRADE_MAP
     return out
 
 
+def trade_manageable(perms, is_admin, book, tm) -> bool:
+    """📌 30.12 (ЧИСТА): відкриту угоду книги можна вести з графіка — тобто панель
+    торгівлі (`/api/me/terminal/*`) працює саме з цим Trade Manager: адміністратор →
+    TM бота; користувач → лише ВЛАСНИЙ TM (owner_uid), книга з прав терміналу."""
+    try:
+        from web.user_perms import terminal_books
+    except Exception:
+        try:
+            import importlib.util as _iu, os as _os
+            _sp = _iu.spec_from_file_location('_vsv_up', _os.path.join(_os.path.dirname(__file__), 'user_perms.py'))
+            _m = _iu.module_from_spec(_sp); _sp.loader.exec_module(_m)
+            terminal_books = _m.terminal_books
+        except Exception:
+            terminal_books = None
+    if terminal_books is None or book not in terminal_books(perms or {}):
+        return False
+    own = getattr(tm, 'owner_uid', None) is not None
+    return bool(is_admin) != own
+
+
 def fund_show_of(info, is_admin):
     """💰 ЧИСТА (30.12): чи показувати таблицю Funding на головній. Вибір
     людини (`fund_show`) сильніший; не вибирав — адміністратору ПОКАЗУЄМО
@@ -5376,7 +5396,11 @@ def register_info_portal(app):
                         px = None
                     except Exception:
                         px = None
-                rows += trade_map_rows(cl, pos, sym, book, {sym: px})
+                mg = trade_manageable(_perms(u), bool(getattr(u, 'is_admin', False)), book, tm)
+                for r0 in trade_map_rows(cl, pos, sym, book, {sym: px}):
+                    if r0.get('open'):
+                        r0['manage'] = mg
+                    rows.append(r0)
             except Exception:
                 continue
         r = jsonify({'ok': True, 'symbol': sym, 'trades': rows, 'ts': time.time()})

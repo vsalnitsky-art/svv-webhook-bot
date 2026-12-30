@@ -133,7 +133,7 @@ def test_chart_pro_supports_trade_object():
     css = _src('infosite/css/style.css')
     assert '.pos-line.tp1' in css and '.pos-trade .pos-del' in css
     idx = _src('infosite/index.html')
-    assert 'js/app.js?v=421' in idx and 'js/chart-pro.js?v=234' in idx and 'css/style.css?v=410' in idx
+    assert 'js/app.js?v=422' in idx and 'js/chart-pro.js?v=234' in idx and 'css/style.css?v=410' in idx
 
 
 if __name__ == '__main__':
