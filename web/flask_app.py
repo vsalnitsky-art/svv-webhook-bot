@@ -203,6 +203,18 @@ def _db_autoclean_loop():
 
 def create_app():
     """Create and configure Flask application"""
+    # 🧠 02.01.2027: версія алгоритму ШІ ставиться ДО будь-якого імпорту ШІ —
+    # «Алгоритм 1.0» = заморожені модулі detection/ai_v1/ під звичайними іменами.
+    try:
+        from detection import ai_algo as _aia
+        try:
+            _aia_db = get_db()
+        except Exception:
+            _aia_db = None             # БД ще немає → дефолт «1.0»
+        _aia_act, _aia_note = _aia.install(_aia.read(_aia_db))
+        print(f"[APP] 🧠 ШІ: {_aia.LABELS.get(_aia_act, _aia_act)}" + (f" ({_aia_note})" if _aia_note else ''))
+    except Exception as e:
+        print(f"[APP] ai_algo install failed: {e}")
     app = Flask(
         __name__,
         template_folder=os.path.join(os.path.dirname(os.path.dirname(__file__)), 'templates'),
@@ -6659,6 +6671,19 @@ def register_api_routes(app):
             return jsonify({'ok': True, 'ai': eng.update_ai_settings(body)})
         except Exception as e:
             return jsonify({'ok': False, 'error': str(e)}), 400
+
+    @app.route('/api/ai/algo', methods=['GET', 'POST'])
+    def api_ai_algo():
+        """🧠 Версія алгоритму ШІ: «Алгоритм 1.0» (заморожений) / новий.
+        Вибір пишеться в БД і діє після перезапуску бота."""
+        from detection import ai_algo
+        if request.method == 'POST':
+            body = request.get_json(silent=True) or {}
+            try:
+                ai_algo.save(get_db(), body.get('algo'))
+            except Exception as e:
+                return jsonify({'ok': False, 'error': str(e)}), 400
+        return jsonify({'ok': True, **ai_algo.state(get_db())})
 
     @app.route('/api/ai/etalon/clear', methods=['POST'])
     def api_ai_etalon_clear():

@@ -5242,6 +5242,11 @@ details[open] .sm-settings-summary::before { transform: rotate(90deg); }
         <label class="tm-toggle-switch" onclick="event.stopPropagation()" title="ШІ відкриває СВОЇ угоди за своїм сценарієм (ворота бота не діють). ВИМК (дефолт)."><input type="checkbox" id="aip-enabled" onchange="aipSave()"><span class="tm-toggle-slider"></span></label>
     </div>
     <div id="aip-body" style="background:rgba(167,139,250,0.03);border:1px solid rgba(167,139,250,0.22);border-radius:8px;padding:10px 12px;margin-bottom:12px">
+        <div id="aip-algo-row" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.74rem;margin-bottom:8px;padding:6px 8px;border:1px solid rgba(167,139,250,0.28);border-radius:6px;background:rgba(167,139,250,0.05)">
+            <span style="color:#c4b5fd;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:0.66rem">🧠 Алгоритм ШІ</span>
+            <span id="aip-algo-seg" style="display:inline-flex;border:1px solid #3b3f4a;border-radius:5px;overflow:hidden"></span>
+            <span id="aip-algo-st" style="color:#8b93a7"></span>
+        </div>
         <div id="aip-st" style="font-size:0.72rem;color:#8b93a7;margin-bottom:8px">—</div>
         <div class="aip-grid">
             <span title="Сетап на вхід. «💥 Пробій після стиснення (squeeze)» (E2) — найраніший тригер; решта спрацьовують пізніше">Вхід на: <span id="aip-scen"></span></span>
@@ -8160,6 +8165,36 @@ function aipChip(el) {
     if (el.dataset.aipSide && !document.querySelector('[data-aip-side].on')) el.classList.add('on');
     aipSave();
 }
+// 🧠 02.01.2027: версія алгоритму ШІ («Алгоритм 1.0» заморожений / новий). Діє після перезапуску.
+let _aipAlgo = null;
+function aipAlgoPaint(d) {
+    _aipAlgo = d;
+    const seg = document.getElementById('aip-algo-seg'), st = document.getElementById('aip-algo-st');
+    if (!seg || !d || !d.algos) return;
+    seg.innerHTML = d.algos.map(a => {
+        const on = a.key === d.chosen;
+        return `<span onclick="aipAlgoSet('${a.key}')" style="cursor:pointer;padding:3px 10px;font-weight:${on ? 700 : 400};background:${on ? 'rgba(167,139,250,0.28)' : 'transparent'};color:${on ? '#ede9fe' : '#8b93a7'}">${a.label}</span>`;
+    }).join('');
+    const act = (d.algos.find(a => a.key === d.active) || {}).label || d.active;
+    if (st) st.innerHTML = d.restart
+        ? `<span style="color:#fbbf24">⚠ обрано «${(d.algos.find(a => a.key === d.chosen) || {}).label}» — діє після перезапуску бота (botupdate); зараз працює «${act}»</span>`
+        : `<span style="color:#4ade80">● працює: ${act}</span>` + (d.active === '1.0' ? ' <span style="color:#8b93a7">— заморожена копія, нові правки ШІ на неї не впливають</span>' : '');
+}
+async function aipAlgoLoad() {
+    try { const r = await fetch('/api/ai/algo'); const d = await r.json(); if (d.ok) aipAlgoPaint(d); } catch (e) {}
+}
+async function aipAlgoSet(k) {
+    if (!_aipAlgo || k === _aipAlgo.chosen) return;
+    const lbl = (_aipAlgo.algos.find(a => a.key === k) || {}).label || k;
+    if (!confirm(`Перемкнути ШІ на «${lbl}»?\nЗміна почне діяти після перезапуску бота (botupdate).`)) return;
+    try {
+        const r = await fetch('/api/ai/algo', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({algo: k})});
+        const d = await r.json();
+        if (!r.ok || !d.ok) { alert('Не збережено: ' + (d.error || r.status)); return; }
+        aipAlgoPaint(d);
+    } catch (e) { alert('Немає звʼязку з сервером'); }
+}
+setTimeout(aipAlgoLoad, 800);
 async function aipSave() {
     const g = id => document.getElementById(id);
     const n = (id, d) => { const v = parseFloat((g(id) || {}).value); return isFinite(v) ? v : d; };

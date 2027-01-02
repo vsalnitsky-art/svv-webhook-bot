@@ -1,0 +1,453 @@
+{
+ "algo": "1.0",
+ "saved": "2027-01-02",
+ "ai_defaults": {
+  "enabled": true,
+  "exit_enabled": true,
+  "exit_mode": "confirmed",
+  "min_charge": 35,
+  "scenarios": [
+   "E1",
+   "E2",
+   "E3"
+  ],
+  "brain_lead": "auto",
+  "flip_dec_guard": true,
+  "ctx_gate": true,
+  "ctx_rev_min": 2,
+  "ctx_brk_max": 1,
+  "ctx_wait": true,
+  "ctx_wait_min": 240,
+  "dec_gate": true,
+  "dec_against_min": 65,
+  "ctx_wait_run_r": 1.0,
+  "allow_long": true,
+  "allow_short": true,
+  "book": "auto",
+  "real_from_wl": true,
+  "real_from_scan": true,
+  "banner_filter": "off",
+  "banner_off_v1": true,
+  "max_open": 50,
+  "max_per_30m": 25,
+  "flip_cooldown_min": 180,
+  "hold_pot": 40,
+  "sl_fallback_pct": 2.0,
+  "sl_source": "ob",
+  "sl_enabled": false,
+  "struct_sl": true,
+  "sl_ob15_only": true,
+  "struct_sl_buf_pct": 0.1,
+  "loss_hard_only": true,
+  "loss_sl_only": false,
+  "loss_sl_off_v1": true,
+  "profit_trail": "learn",
+  "trail_variant": "1/0.5",
+  "profit_lock": true,
+  "lock_arm_pct": 1.0,
+  "lock_arm_v2": true,
+  "lock_keep": 0.5,
+  "sl_min_pct": 0.8,
+  "sl_max_pct": 2.0,
+  "sl_cap_v2": true,
+  "risk_sizing": true,
+  "risk_ref_pct": 2.0,
+  "liq_share": 0.8,
+  "stop_liq": true,
+  "stop_liq_atr": 0.3,
+  "e4_own": true,
+  "stop_learn": true,
+  "rr_gate": false,
+  "min_conf": 40,
+  "chase_btc_pct": 2.0,
+  "loss_cooldown_min": 60,
+  "burst_max": 3,
+  "burst_min": 10,
+  "btc_climax_h": 3.0,
+  "rdy_filter": "off",
+  "discharge_confirm": true,
+  "discharge_bars": 1,
+  "discharge_tf": "15m",
+  "dis_vobf_v1": true,
+  "dis_15m_v1": true,
+  "dir_vob5": true,
+  "discharge_bars_15m": 2,
+  "false_start_exit": true,
+  "vob5_confirm": true,
+  "thesis_mode": "off",
+  "thesis_wait_min": 120,
+  "thesis_pull_pct": 25,
+  "thesis_runaway_r": 1.0,
+  "vob5_wait_min": 30,
+  "vob5_wait_v2": true,
+  "exh_exit": true,
+  "learning_enabled": true,
+  "brain_mode": true,
+  "brain_all_scenarios": true,
+  "etalon_enabled": true,
+  "etalon_min_r": 1.5,
+  "etalon_min_sim": 0.35,
+  "etalon_min_p": 0.6,
+  "mem_gate": true,
+  "mem_skip_r": -0.1,
+  "mem_skip_p": 0.25,
+  "cleanup_enabled": true,
+  "self_learning": true
+ },
+ "ai_memory": {
+  "BANNER_KEYS": [
+   "old",
+   "new",
+   "ctr",
+   "fc",
+   "pull",
+   "dec",
+   "rdy",
+   "sbr",
+   "smc",
+   "smc_scan",
+   "smc_wl",
+   "dcc",
+   "f1h",
+   "f4h"
+  ],
+  "CTX_KEYS": [
+   "x_dec",
+   "x_ctx",
+   "x_t4",
+   "x_e200",
+   "x_btcp",
+   "x_btc4",
+   "x_rdns",
+   "x_smc",
+   "x_rdy",
+   "x_vob",
+   "x_flip",
+   "x_e1",
+   "x_e2",
+   "x_e3",
+   "x_e4",
+   "x_bwith",
+   "x_bagainst",
+   "x_b_old",
+   "x_b_new",
+   "x_b_ctr",
+   "x_b_fc",
+   "x_b_pull",
+   "x_b_dec",
+   "x_b_rdy",
+   "x_b_sbr",
+   "x_b_smc",
+   "x_b_smc_scan",
+   "x_b_smc_wl",
+   "x_b_dcc",
+   "x_b_f1h",
+   "x_b_f4h"
+  ],
+  "DEF_RISK": 1.0,
+  "ENTRY_W": 1.0,
+  "ETALON_W": 4.0,
+  "EXIT_ADJUSTABLE": [
+   "close",
+   "giveback",
+   "target",
+   "time",
+   "opp_vob",
+   "ai_exit"
+  ],
+  "EXIT_EARLY_MAX": 0.5,
+  "EXIT_HORIZON_SEC": 86400,
+  "EXIT_MIN_N": 20,
+  "GATE_EDGE_R": 0.05,
+  "GATE_MIN_N": 30,
+  "HIST_KEEP": [
+   "px",
+   "charge",
+   "lean",
+   "risk",
+   "ob_risk",
+   "oi4",
+   "fund",
+   "btc24",
+   "ex",
+   "flow_raw",
+   "ctx_n",
+   "ctx_parts",
+   "btc4"
+  ],
+  "HIST_SRC": "hist",
+  "HIST_W": 0.5,
+  "HORIZON_SEC": 28800,
+  "KNN_K": 30,
+  "KNN_MIN_N": 60,
+  "KNN_POOL": 150000,
+  "LEAD_ADVISORY": [
+   "context",
+   "decision",
+   "conf",
+   "btc_climax",
+   "chase",
+   "banner",
+   "rdy_flat",
+   "rdy_against",
+   "rdy_off",
+   "discharge",
+   "etalon",
+   "retry",
+   "episode",
+   "flip"
+  ],
+  "LEAD_HALF_MIN": 15,
+  "LEAD_MIN_N": 40,
+  "LEARN_LIMIT": 600000,
+  "LOSS_MIN_N": 12,
+  "LOSS_RIGHT_MIN": 0.6,
+  "MEM_MAX_MB": 4096,
+  "MEM_MIN_REAL": 0,
+  "MEM_SKIP_P": 0.25,
+  "MEM_SKIP_R": -0.1,
+  "MEM_TARGET_MB": 4096,
+  "MISS_D2": 0.0625,
+  "NEVER": [
+   "master",
+   "side_off",
+   "limit",
+   "brain",
+   "rr",
+   "charge",
+   "burst",
+   "decision",
+   "memory"
+  ],
+  "OVERRIDABLE": [
+   "etalon",
+   "retry",
+   "episode",
+   "rdy_flat",
+   "rdy_against",
+   "rdy_off",
+   "discharge",
+   "conf",
+   "flip",
+   "chase",
+   "cooldown",
+   "btc_climax",
+   "banner",
+   "context"
+  ],
+  "SCEN_EDGE_R": 0.1,
+  "SCEN_MIN_N": 30,
+  "SCEN_MIN_WR": 33.0,
+  "SHRINK": 20,
+  "STOPX_DEFAULT": [
+   "ob_min4",
+   "be02"
+  ],
+  "STOPX_MIN_N": 200,
+  "SWEEP_MIN_N": 30,
+  "TRADE_W": 3.0,
+  "WIN_R": 1.5,
+  "_CLASSES": [
+   [
+    "memory",
+    [
+     "🧠 ШІ"
+    ]
+   ],
+   [
+    "master",
+    [
+     "ШІ вимкнено головним"
+    ]
+   ],
+   [
+    "side_off",
+    [
+     "вимкнено в налаштуваннях ШІ"
+    ]
+   ],
+   [
+    "limit",
+    [
+     "— ліміт",
+     "ліміт "
+    ]
+   ],
+   [
+    "brain",
+    [
+     "🧠 мозок не пустив"
+    ]
+   ],
+   [
+    "rr",
+    [
+     "🛑 стоп з"
+    ]
+   ],
+   [
+    "banner",
+    [
+     "🧭 банер SMC Forecast",
+     "🧭 SMC Forecast"
+    ]
+   ],
+   [
+    "etalon",
+    [
+     "🏆🧠"
+    ]
+   ],
+   [
+    "retry",
+    [
+     "повтор відкриття",
+     "спроби відкриття"
+    ]
+   ],
+   [
+    "episode",
+    [
+     "вже була угода ШІ"
+    ]
+   ],
+   [
+    "rdy_flat",
+    [
+     "без напрямку (⚖)",
+     "вкладці ⚖"
+    ]
+   ],
+   [
+    "rdy_against",
+    [
+     "VSV-Готовність LONG, а вхід",
+     "VSV-Готовність SHORT, а вхід",
+     "вкладці LONG VSV",
+     "вкладці SHORT VSV"
+    ]
+   ],
+   [
+    "rdy_off",
+    [
+     "VSV-Готовність вимкнено",
+     "немає в таблиці VSV-Готовність"
+    ]
+   ],
+   [
+    "discharge",
+    [
+     "💥 розряд не підтверджено"
+    ]
+   ],
+   [
+    "conf",
+    [
+     "🎯 впевненість"
+    ]
+   ],
+   [
+    "flip",
+    [
+     "перевертання"
+    ]
+   ],
+   [
+    "chase",
+    [
+     "🏃 погоня"
+    ]
+   ],
+   [
+    "cooldown",
+    [
+     "⏸ пауза після збитку"
+    ]
+   ],
+   [
+    "burst",
+    [
+     "🧲 пачка"
+    ]
+   ],
+   [
+    "btc_climax",
+    [
+     "🌋 BTC"
+    ]
+   ],
+   [
+    "charge",
+    [
+     "монета не в роботі ШІ"
+    ]
+   ],
+   [
+    "context",
+    [
+     "🧭 контекст"
+    ]
+   ],
+   [
+    "decision",
+    [
+     "🧠 Decision проти"
+    ]
+   ]
+  ]
+ },
+ "ai_brain": {
+  "ANOM_GATE": 0.3,
+  "ATR_MAX_PCT": 3.0,
+  "ATR_MIN_PCT": 0.02,
+  "CHARGE_HOLDABLE": [
+   "close",
+   "time"
+  ],
+  "CLOSE_CONFIRMED": [
+   "invalid",
+   "false_start",
+   "structure",
+   "lost",
+   "scenario",
+   "combo",
+   "all",
+   "close",
+   "reversal",
+   "giveback",
+   "target",
+   "time",
+   "opp_vob"
+  ],
+  "FALLBACK_TARGET_R": 2.2,
+  "GIVEBACK_PEAK_R": 1.0,
+  "GIVEBACK_SHARE": 0.5,
+  "HOLD_BLOCK": 0.6,
+  "LOSS_HARD": [
+   "invalid",
+   "false_start",
+   "lost"
+  ],
+  "LOSS_SL_ONLY_UA": "закриває лише SL (ШІ угоду в мінусі не контролює)",
+  "LOST_R": 0.1,
+  "MIN_NET_RR": 1.3,
+  "MODEL_MIN_P": 0.5,
+  "MOMENTUM_AGAINST": -0.25,
+  "OPP_VOB_AS_EVIDENCE": false,
+  "OPP_VOB_MIN_R": 0.3,
+  "OPP_VOB_TF_SEC": 300,
+  "PROTECTIVE": [
+   "invalid",
+   "false_start",
+   "structure",
+   "lost",
+   "scenario",
+   "combo",
+   "all"
+  ],
+  "X6_ATR_K": 0.3,
+  "X6_ATR_N": 14,
+  "X6_SWING": 5,
+  "X6_TF_SEC": 900
+ }
+}
