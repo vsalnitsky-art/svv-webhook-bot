@@ -106,4 +106,36 @@ def state(db=None) -> dict:
     act = active()
     return {'active': act, 'chosen': ch, 'restart': ch != act,
             'algos': [{'key': k, 'label': LABELS[k]} for k in ALGOS],
-            'active_label': LABELS.get(act, act), 'frozen': sorted(FROZEN_DIR)}
+            'active_label': LABELS.get(act, act), 'frozen': sorted(FROZEN_DIR),
+            'tm_methods': len(_tm_patched)}
+
+
+# ── 02.01.2027: методи ШІ з trade_manager (вихід, фіксація, трейл, стоп, ai_open) ──
+TM_FROZEN = {'1.0': 'tm_ai_1_0.py'}
+_tm_patched = []
+
+
+def patch_tm(tm_module, algo=None):
+    """«1.0» → методи TradeManager з ai_v1/tm_ai_1_0.py (виконуються в просторі
+    імен trade_manager, тож константи й хелпери — ті самі). Returns кількість."""
+    global _tm_patched
+    a = algo_norm(algo) if algo is not None else active()
+    f = TM_FROZEN.get(a)
+    if not f or tm_module is None:
+        return 0
+    p = os.path.join(_HERE, FROZEN_DIR[a], f)
+    src = open(p, encoding='utf-8').read()
+    ns = {}
+    exec(compile(src, p, 'exec'), tm_module.__dict__, ns)
+    cls = tm_module.TradeManager
+    done = []
+    for name in ns.get('FROZEN_METHODS', ()):
+        if name in ns['TMAI10'].__dict__:
+            setattr(cls, name, ns['TMAI10'].__dict__[name])
+            done.append(name)
+    _tm_patched = done
+    return len(done)
+
+
+def tm_patched():
+    return list(_tm_patched)

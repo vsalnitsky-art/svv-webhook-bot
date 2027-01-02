@@ -54,3 +54,14 @@
 розряду / Funding / QM / тез, історія бірж (`storage/ai_memory_hist.json.gz`),
 калібрування аномалій (живі + рік історії ×½), база еталонів / антибаза.
 ⚠️ Дані (пам'ять, еталони) спільні для обох версій — заморожено лише КОД.
+
+## 02.01.2027 — методи ШІ Trade Manager теж заморожено
+`tm_ai_1_0.py` — 25 методів TradeManager дослівно (вихід ШІ `_ai_exit_reason` /
+`_ai_exit_tick`, 🔒 `_ai_lock_tick`, трейл `_ai_trail_tick`, 🎯 кульмінація
+`_exh_exit_tick` / `exh_exit_step` / `trade_exh_for`, стоп і нагляд SL
+`_ai_sl_guard` / `_ai_sl_ob15_guard` / `ai_stop_level`, `ai_open`,
+`_ai_plan_follow`, `set_ai_escort`, нотатки утримання…). При «1.0»
+`ai_algo.patch_tm()` ставить їх на клас TradeManager (простір імен — сам
+trade_manager). Спільні для всіх угод частини (монітор, Manual SL/TP-1,
+беззбиток після TP-1, розмір угоди) НЕ заморожено.
+Повна резервна копія всього коду — ZIP `svv_full_backup_ai_1_0.zip` (див. CLAUDE.md).

@@ -213,6 +213,12 @@ def create_app():
             _aia_db = None             # БД ще немає → дефолт «1.0»
         _aia_act, _aia_note = _aia.install(_aia.read(_aia_db))
         print(f"[APP] 🧠 ШІ: {_aia.LABELS.get(_aia_act, _aia_act)}" + (f" ({_aia_note})" if _aia_note else ''))
+        if _aia_act == '1.0':
+            try:                       # 02.01: методи ШІ Trade Manager — теж «1.0»
+                import detection.trade_manager as _aia_tm
+                print(f"[APP] 🧠 ШІ 1.0: методів Trade Manager заморожено — {_aia.patch_tm(_aia_tm)}")
+            except Exception as _aia_e:
+                print(f"[APP] ⚠️ ШІ 1.0: методи Trade Manager не заморожено: {_aia_e}")
     except Exception as e:
         print(f"[APP] ai_algo install failed: {e}")
     app = Flask(
